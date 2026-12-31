@@ -1,13 +1,15 @@
-//! The photo sky's sun: `sun_mask.slang`'s search run on the CPU over the decoded faces, and the yaw that turns the sky under it.
+//! The photo sky under the scene's Sun: `sun_mask.slang`'s search for the photo's own, run on the CPU over the decoded
+//! faces, the yaw that turns the sky under the light, and the ground that light falls on.
 
 use std::f32::consts::{PI, TAU};
 
 use glam::Vec3;
 
+use crate::atmosphere::GROUND_ALBEDO;
 use crate::color::{aces_tonemap_inverse, srgb_to_linear};
 
 /// The environment the search reads: the bake's 128-texel cube, as `ENV_SIZE`.
-const ENVIRONMENT_EDGE: usize = 128;
+pub const ENVIRONMENT_EDGE: usize = 128;
 /// The bake's `ENV_MIPS`: the coarse grid reads mip 4, the fine grid and the ring mip 2.
 const ENVIRONMENT_MIPS: usize = 5;
 /// The most sub-texel taps per environment texel, as `fs_skybox_to_cube` takes.
@@ -19,6 +21,8 @@ const COARSE_LONGITUDES: i32 = 36;
 /// tan(1.5 degrees): the fine grid's step.
 const FINE_STEP: f32 = 0.026_185_92;
 const FINE_HALF: i32 = 6;
+/// The disk the bake masks, 10 degrees; its cap fades out between there and the ring.
+const DISK_COS: f32 = 0.984_807_7;
 const RING_COS: f32 = 0.978_147_6;
 const RING_SIN: f32 = 0.207_911_69;
 const RING_TAPS: usize = 16;
@@ -35,6 +39,14 @@ pub trait SkyRadiance {
 pub struct SunMask {
     pub dir: Vec3,
     pub ring: Vec3,
+}
+
+impl SunMask {
+    /// `sun_masked`: the `radiance` a sky keeps towards `dir`, no more than the ring's inside the sun's disk.
+    pub fn masked(&self, radiance: Vec3, dir: Vec3) -> Vec3 {
+        let t = ((dir.dot(self.dir) - RING_COS) / (DISK_COS - RING_COS)).clamp(0.0, 1.0);
+        radiance.lerp(radiance.min(self.ring), t * t * (3.0 - 2.0 * t))
+    }
 }
 
 /// A sun outshines its sky in every channel; a photo's blue glow around it only in green and blue.
@@ -146,6 +158,36 @@ impl PhotoEnvironment {
                 }
             }
         }
+        Some(Self::with_mips(texels))
+    }
+
+    /// The environment a sky of `radiance`, by unit direction, gives with one look a texel.
+    pub fn of(radiance: impl Fn(Vec3) -> Vec3) -> Self {
+        let mut texels = Vec::with_capacity(6 * ENVIRONMENT_EDGE * ENVIRONMENT_EDGE);
+        let centre = |x: usize| (x as f32 + 0.5) / ENVIRONMENT_EDGE as f32;
+        for face in 0..6 {
+            for y in 0..ENVIRONMENT_EDGE {
+                for x in 0..ENVIRONMENT_EDGE {
+                    let dir = cube_direction(face, centre(x), centre(y));
+                    texels.push(radiance(dir.normalize()));
+                }
+            }
+        }
+        Self::with_mips(texels)
+    }
+
+    /// The sun as a unit direction in the cube's frame; `None` when the sky shows none.
+    pub fn sun(&self) -> Option<Vec3> {
+        let dir = find_sun(self).dir;
+        (dir != Vec3::ZERO).then_some(dir)
+    }
+
+    /// The full-size texels, face by face and row by row.
+    pub fn texels(&self) -> &[Vec3] {
+        &self.mips[0].texels
+    }
+
+    fn with_mips(texels: Vec<Vec3>) -> Self {
         let mut mips = Vec::with_capacity(ENVIRONMENT_MIPS);
         let mut level = CubeLevel {
             edge: ENVIRONMENT_EDGE,
@@ -157,7 +199,7 @@ impl PhotoEnvironment {
             level = next;
         }
         mips.push(level);
-        Some(Self { mips })
+        Self { mips }
     }
 }
 
@@ -207,6 +249,19 @@ impl SkyRadiance for PhotoEnvironment {
     }
 }
 
+/// `cube_direction` before it is normalized: where the middle of a cube of half-edge 1 sees `u`, `v` of a face.
+pub fn cube_direction(face: usize, u: f32, v: f32) -> Vec3 {
+    let (a, b) = (2.0 * u - 1.0, 1.0 - 2.0 * v);
+    match face {
+        0 => Vec3::new(1.0, b, -a),
+        1 => Vec3::new(-1.0, b, a),
+        2 => Vec3::new(a, 1.0, -b),
+        3 => Vec3::new(a, -1.0, b),
+        4 => Vec3::new(a, b, 1.0),
+        _ => Vec3::new(-a, b, -1.0),
+    }
+}
+
 /// The face and its uv that `dir` looks at, in the OpenGL and WebGPU order the faces are stored in.
 fn face_uv(dir: Vec3) -> (usize, f32, f32) {
     let a = dir.abs();
@@ -236,15 +291,20 @@ fn face_uv(dir: Vec3) -> (usize, f32, f32) {
 
 /// The photo's sun as a unit direction in the cube's frame; `None` when the photo shows none.
 pub fn photo_sun(faces: [&[u8]; 6], size: u32) -> Option<Vec3> {
-    let environment = PhotoEnvironment::new(faces, size)?;
-    let dir = find_sun(&environment).dir;
-    (dir != Vec3::ZERO).then_some(dir)
+    PhotoEnvironment::new(faces, size)?.sun()
 }
 
 /// The yaw about +Y, in radians, that puts the photo's sun under `light_towards`.
 pub fn sky_yaw(photo_sun: Vec3, light_towards: Vec3) -> f32 {
     let yaw = azimuth(light_towards) - azimuth(photo_sun);
     (yaw + PI).rem_euclid(TAU) - PI
+}
+
+/// The radiance of level ground under `sunlight` from `towards_sun`, of any length: what a photo sky, whose own ground
+/// is as dark whatever the Sun does, lights a scene with from below. The computed sky's table holds the same ground.
+pub fn ground_light(towards_sun: Vec3, sunlight: Vec3) -> Vec3 {
+    let height = towards_sun.normalize_or_zero().y.max(0.0);
+    sunlight * height * (GROUND_ALBEDO / PI)
 }
 
 /// The cube direction a drawn direction looks up once the sky turns by `yaw`, as `sky.slang` turns it.
@@ -262,6 +322,7 @@ mod tests {
     use glam::Vec2;
 
     use super::*;
+    use crate::atmosphere::{Atmosphere, SkyInputs};
 
     struct DiskSky {
         sky: Vec3,
@@ -299,20 +360,6 @@ mod tests {
         }
     }
 
-    /// The direction a texel looks at, as `cube_direction` in `ibl.slang`.
-    fn texel_dir(face: usize, u: f32, v: f32) -> Vec3 {
-        let (a, b) = (2.0 * u - 1.0, 1.0 - 2.0 * v);
-        match face {
-            0 => Vec3::new(1.0, b, -a),
-            1 => Vec3::new(-1.0, b, a),
-            2 => Vec3::new(a, 1.0, -b),
-            3 => Vec3::new(a, -1.0, b),
-            4 => Vec3::new(a, b, 1.0),
-            _ => Vec3::new(-a, b, -1.0),
-        }
-        .normalize()
-    }
-
     /// Six RGBA8 faces: `sun_byte` within `radius` of `sun`, `sky_byte` elsewhere.
     fn photo(edge: usize, sun: Vec3, radius: f32, sky_byte: u8, sun_byte: u8) -> Vec<Vec<u8>> {
         let cos = radius.cos();
@@ -323,7 +370,7 @@ mod tests {
                     for x in 0..edge {
                         let u = (x as f32 + 0.5) / edge as f32;
                         let v = (y as f32 + 0.5) / edge as f32;
-                        let byte = if texel_dir(face, u, v).dot(sun) > cos {
+                        let byte = if cube_direction(face, u, v).normalize().dot(sun) > cos {
                             sun_byte
                         } else {
                             sky_byte
@@ -365,6 +412,46 @@ mod tests {
                 1e-5,
                 1e-4,
             );
+            let radiance = Vec3::from_slice(&floats(&input["radiance"]));
+            let masked = mask.masked(radiance, Vec3::from_slice(&floats(&input["dir"])));
+            assert_within(name, masked, &case["outputs"]["sun_masked"], 1e-4, 1e-3);
+        }
+    }
+
+    #[test]
+    fn a_cube_direction_and_its_place_are_the_shaders() {
+        let doc: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../shaders/tests/vectors/sky_table.json"
+        ))
+        .expect("the vectors parse");
+        let cases = doc["cases"].as_array().expect("a cases list");
+        assert!(cases.len() >= 20, "the vectors lost their cases");
+        for case in cases {
+            let name = case["name"].as_str().expect("a case name");
+            let input = &case["inputs"];
+            let face = floats(&input["face"])[0] as usize;
+            let uv = floats(&input["uv"]);
+            let dir = cube_direction(face, uv[0], uv[1]);
+            let want = &case["outputs"]["cube_direction"];
+            assert_within(name, dir.normalize(), want, 1e-6, 1e-5);
+            let (back, u, v) = face_uv(dir);
+            assert_eq!(back, face, "{name}");
+            assert!(
+                (u - uv[0]).abs() + (v - uv[1]).abs() < 1e-5,
+                "{name}: {u}, {v}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_sky_by_direction_fills_the_cube_it_is_read_from() {
+        let sky = PhotoEnvironment::of(|dir| dir);
+        assert_eq!(sky.texels().len(), 6 * ENVIRONMENT_EDGE * ENVIRONMENT_EDGE);
+        for dir in [Vec3::X, Vec3::NEG_Z, Vec3::new(0.3, -0.8, 0.4).normalize()] {
+            for lod in [0.0, 2.0] {
+                let seen = sky.radiance(dir, lod);
+                assert!((seen - dir).length() < 1e-2, "{seen} towards {dir}");
+            }
         }
     }
 
@@ -401,5 +488,42 @@ mod tests {
         let drawn_flat = Vec2::new(drawn.x, drawn.z).normalize();
         let light_flat = Vec2::new(light.x, light.z).normalize();
         assert!(drawn_flat.dot(light_flat) > 0.999_99);
+    }
+
+    #[test]
+    fn the_ground_sends_back_its_share_of_the_light_that_falls_on_it() {
+        let sunlight = Vec3::new(5.0, 4.0, 2.0);
+        let overhead = ground_light(Vec3::Y * 7.0, sunlight);
+        assert!((overhead - sunlight * 0.3 / PI).length() < 1e-6);
+        let at_30_degrees = ground_light(Vec3::new(3.0_f32.sqrt(), 1.0, 0.0), sunlight);
+        assert!((at_30_degrees - 0.5 * overhead).length() < 1e-6);
+        assert_eq!(
+            ground_light(Vec3::new(1.0, -0.2, 0.0), sunlight),
+            Vec3::ZERO,
+            "a set Sun"
+        );
+        assert_eq!(
+            ground_light(Vec3::ZERO, sunlight),
+            Vec3::ZERO,
+            "no direction"
+        );
+    }
+
+    /// The computed sky draws this ground and what the sky itself lights it with, which is blue.
+    #[test]
+    fn the_computed_sky_stands_over_the_same_ground() {
+        let towards_sun = Vec3::new(0.5, 0.8, 0.3);
+        let sky = Atmosphere::new(&SkyInputs {
+            haze: 0.0,
+            towards_sun,
+            light: Vec3::splat(5.0),
+        });
+        let ground = ground_light(towards_sun, sky.sunlight());
+        let drawn = sky.radiance(Vec3::NEG_Y, towards_sun) / ground;
+        assert!((1.0..1.1).contains(&drawn.x), "in red {drawn}");
+        assert!(
+            (1.0..1.5).contains(&drawn.z) && drawn.z > drawn.x,
+            "in blue {drawn}"
+        );
     }
 }

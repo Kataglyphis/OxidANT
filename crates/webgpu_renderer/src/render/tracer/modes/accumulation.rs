@@ -1,6 +1,8 @@
 //! When the path tracer's running mean starts over: the C++ `PathTracingHistoryKey`, plus what the C++ resets elsewhere.
 
 use glam::{Mat4, Vec3, Vec4};
+use kataglyphis_render_core::denoise::DenoiseView;
+use kataglyphis_render_core::fog::FogParams;
 
 use super::settings::TraceSettings;
 use crate::render::clouds::{cloud_shadow_inputs, CloudParams, CloudSettings};
@@ -17,6 +19,8 @@ pub struct AccumulationKey {
     pub light_dir: Vec3,
     /// Colour and intensity: the sun's radiance and the sky's sun disk.
     pub light_color_intensity: Vec4,
+    /// How wide the sun is, as the tangent of its angular radius.
+    pub sun_tan_radius: f32,
     /// How strongly the sky lights a path: the raster's ambient strength times its environment intensity.
     pub sky_light: f32,
     pub settings: TraceSettings,
@@ -30,6 +34,7 @@ pub struct AccumulationKey {
     pub sky: (u64, u32),
     /// The clouds that shadow the sun, [`cloud_shadow_shape`]'s; `None` while they cast no shadow.
     pub clouds: Option<CloudParams>,
+    pub fog: FogParams,
 }
 
 /// The clouds as the sun's shadow depends on them, the wind left out: under wind the mean averages the moving shadow.
@@ -37,17 +42,38 @@ pub fn cloud_shadow_shape(clouds: &CloudSettings) -> Option<CloudParams> {
     (clouds.enabled && clouds.shadows).then(|| cloud_shadow_inputs(clouds.params()))
 }
 
+impl AccumulationKey {
+    /// Whether `other` sees the same scene under the same light, from wherever.
+    fn differs_by_the_camera(&self, other: &Self) -> bool {
+        let (view_proj, eye) = (self.view_proj, self.eye);
+        Self {
+            view_proj,
+            eye,
+            fog: other.fog.seen_from(&self.fog),
+            ..*other
+        } == *self
+    }
+}
+
 /// How many samples the accumulation holds, and the key they were traced under.
 #[derive(Clone, Debug, Default)]
 pub struct Accumulation {
     key: Option<AccumulationKey>,
     samples: u64,
+    view: DenoiseView,
 }
 
 impl Accumulation {
     /// Opens a frame under `key` and returns the samples it adds to: none after a change or a reset.
     pub fn begin(&mut self, key: AccumulationKey) -> u64 {
         if self.key != Some(key) {
+            // A mean without a sample drew nothing that could go on.
+            let only_the_camera = self.samples > 0
+                && self
+                    .key
+                    .is_some_and(|last| last.differs_by_the_camera(&key));
+            self.view
+                .start(key.view_proj, only_the_camera, self.samples);
             self.key = Some(key);
             self.samples = 0;
         }
@@ -64,6 +90,11 @@ impl Accumulation {
         *self = Self::default();
     }
 
+    /// What the denoiser may join the mean with.
+    pub fn view(&self) -> DenoiseView {
+        self.view
+    }
+
     /// Samples per pixel in the mean.
     pub fn samples(&self) -> u64 {
         self.samples
@@ -72,7 +103,7 @@ impl Accumulation {
 
 #[cfg(test)]
 mod tests {
-    use kataglyphis_render_core::sun::SunSettings;
+    use kataglyphis_render_core::sun::{tan_radius, SunSettings};
 
     use super::*;
     use crate::render::tracer::modes::settings::FurnaceSettings;
@@ -85,6 +116,7 @@ mod tests {
             size: (64, 48),
             light_dir: sun.direction,
             light_color_intensity: sun.light_color_intensity(),
+            sun_tan_radius: tan_radius(sun.angular_size),
             sky_light: sun.ambient,
             settings: TraceSettings::default(),
             scene: 1,
@@ -92,6 +124,7 @@ mod tests {
             environment: 0,
             sky: (0, 0),
             clouds: None,
+            fog: FogParams::default(),
         }
     }
 
@@ -115,15 +148,18 @@ mod tests {
 
     #[test]
     fn every_premise_of_the_mean_starts_it_over() {
-        let edits: [fn(&mut AccumulationKey); 16] = [
+        let edits: [fn(&mut AccumulationKey); 20] = [
             |k| k.view_proj = Mat4::from_translation(Vec3::X * 1e-3),
             |k| k.eye.x += 1e-3,
             |k| k.size.0 += 1,
             |k| k.light_dir.z += 0.01,
             |k| k.light_color_intensity.w -= 1.0,
+            |k| k.sun_tan_radius = 0.0,
             |k| k.sky_light = 1.0,
             |k| k.settings.samples_per_pixel = 4,
             |k| k.settings.max_bounces = 1,
+            |k| k.settings.sample_sky = false,
+            |k| k.settings.sample_emitters = false,
             |k| k.settings.furnace = Some(FurnaceSettings::default()),
             |k| k.scene += 1,
             |k| k.lights ^= 1,
@@ -136,6 +172,7 @@ mod tests {
                 denser.density = 0.9;
                 k.clouds = cloud_shadow_shape(&denser);
             },
+            |k| k.fog.air[0] = 0.1,
         ];
         let base = key();
         for edit in edits {
@@ -216,6 +253,41 @@ mod tests {
             ..capped
         };
         assert_ne!(cloud_shadow_shape(&fewer), cloud_shadow_shape(&capped));
+    }
+
+    #[test]
+    fn only_a_moved_camera_lets_the_denoiser_keep_the_last_view() {
+        let last_view_after = |edit: fn(&mut AccumulationKey)| {
+            let mut accumulation = Accumulation::default();
+            accumulation.begin(key());
+            accumulation.add(8);
+            let mut changed = key();
+            edit(&mut changed);
+            accumulation.begin(changed);
+            let view = accumulation.view();
+            (view.uniforms((1, 1), 0, 0).last[0], view.stream())
+        };
+        let moved = |k: &mut AccumulationKey| {
+            k.view_proj = Mat4::from_translation(Vec3::X);
+            k.eye.x += 1.0;
+            k.fog.eye[0] += 1.0;
+            k.fog.axis[2] -= 0.1;
+        };
+        assert_eq!(last_view_after(moved), (1, 9), "other numbers go on");
+        assert_eq!(last_view_after(|k| k.light_dir.z += 0.01), (0, 1));
+        assert_eq!(last_view_after(|k| k.scene += 1), (0, 1));
+        assert_eq!(last_view_after(|k| k.fog.air[0] = 0.1), (0, 1));
+    }
+
+    #[test]
+    fn a_view_that_drew_nothing_is_not_kept() {
+        let mut accumulation = Accumulation::default();
+        accumulation.begin(key());
+        accumulation.begin(AccumulationKey {
+            view_proj: Mat4::from_translation(Vec3::X),
+            ..key()
+        });
+        assert_eq!(accumulation.view().uniforms((1, 1), 0, 0).last[0], 0);
     }
 
     #[test]

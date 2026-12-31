@@ -1,7 +1,7 @@
 //! Main entry point for Kataglyphis.
 
 #![doc = include_str!("../README.md")]
-#![doc(html_logo_url = "https://rust.jonasheinle.de/logo.png")]
+#![doc(html_logo_url = "https://rust.jonasheinle.de/api/logo.png")]
 // The owner's hard gate on function size; clippy.toml holds the limit.
 #![warn(clippy::too_many_lines)]
 
@@ -14,6 +14,9 @@ pub use kataglyphis_core::detection::Detection;
 pub use kataglyphis_core::logging;
 pub use kataglyphis_telemetry::resource_monitor;
 pub mod platform;
+mod profiling_load;
+#[cfg(any(target_os = "linux", target_os = "android", windows))]
+mod profiling_operators;
 pub mod texture_abi;
 pub mod utils;
 
@@ -22,6 +25,8 @@ pub use kataglyphis_inference::ort_ext;
 #[cfg(any(target_os = "linux", windows))]
 pub use kataglyphis_inference::ort_runtime;
 
+// Its dispatcher has a line for every function of `api`, and the generator writes it.
+#[expect(clippy::too_many_lines)]
 mod frb_generated;
 #[cfg(not(target_arch = "wasm32"))]
 pub use kataglyphis_inference::person_detection;
@@ -29,7 +34,13 @@ pub use kataglyphis_inference::person_detection;
 pub use kataglyphis_text as text;
 
 #[cfg(desktop)]
-mod detection_history;
+use kataglyphis_core::detection_history;
+#[cfg(all(test, any(target_os = "linux", windows)))]
+#[path = "../crates/inference/tests/common/endless.rs"]
+#[allow(dead_code)]
+mod endless;
+#[cfg(any(target_os = "linux", windows))]
+mod knowledge_host;
 #[cfg(desktop)]
 mod session_slot;
 #[cfg(desktop)]

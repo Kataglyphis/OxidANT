@@ -49,7 +49,7 @@ fn a_named_migraphx_fails_with_what_was_looked_for_and_auto_runs_on_the_cpu() {
 
     // Every image without the plugin sets the variable to the empty string.
     std::env::set_var(MIGRAPHX.root_variable, "");
-    assert!(!PluginEp(&MIGRAPHX).is_available().unwrap());
+    assert!(!PluginEp::first(&MIGRAPHX).is_available().unwrap());
     let missing = named_request_fails(&model);
     assert!(
         missing.reason.contains("has no module libmigraphx-ep.so")
@@ -71,7 +71,7 @@ fn a_named_migraphx_fails_with_what_was_looked_for_and_auto_runs_on_the_cpu() {
 
     // A file ONNX Runtime cannot load stands for a module that cannot register, as AMD's without a card.
     std::fs::write(&in_root, b"not a module").unwrap();
-    assert!(PluginEp(&MIGRAPHX).is_available().unwrap());
+    assert!(PluginEp::first(&MIGRAPHX).is_available().unwrap());
     let refused = named_request_fails(&model);
     assert!(
         refused.reason.contains("failed to register")

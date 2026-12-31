@@ -8,7 +8,7 @@ use kataglyphis_text::agent::{
 };
 use kataglyphis_text::{
     CancelToken, ChatMessage, FinishReason, GenerationOptions, GenerationResult, TextBackend,
-    TextError, ToolCall, ToolSpec,
+    TextError, ToolCall, ToolChoice, ToolSpec,
 };
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -29,7 +29,7 @@ impl Clock for FakeClock {
     }
 }
 
-/// Answers each turn with the next of `turns`: calls by tool name, or words; the last turn repeats.
+/// Answers each turn with the next of `turns`: calls by tool name, `words`, or a `thought` without any; the last turn repeats.
 struct FakeModel {
     turns: Vec<Vec<&'static str>>,
     seen: Rc<RefCell<Vec<Vec<ChatMessage>>>>,
@@ -38,6 +38,8 @@ struct FakeModel {
     tokens: usize,
     /// Each turn's `max_millis`, as the loop passed it.
     budgets: Rc<RefCell<Vec<Option<u64>>>>,
+    /// How many tools each turn offered.
+    offered: Rc<RefCell<Vec<usize>>>,
     /// Each turn's `enable_thinking`.
     thinking: Rc<RefCell<Vec<Option<bool>>>>,
     /// Ends a turn at its `max_millis` with `length`, as GenAI and the endpoint do.
@@ -55,6 +57,7 @@ impl TextBackend for FakeModel {
         let turn = self.seen.borrow().len().min(self.turns.len() - 1);
         self.seen.borrow_mut().push(messages.to_vec());
         self.budgets.borrow_mut().push(options.max_millis);
+        self.offered.borrow_mut().push(options.tools.len());
         self.thinking.borrow_mut().push(options.enable_thinking);
         let allowed = options.max_millis.unwrap_or(u64::MAX);
         if self.honors_time && allowed < self.model_millis {
@@ -70,13 +73,14 @@ impl TextBackend for FakeModel {
                 thinking_chars: 0,
                 thinking: String::new(),
                 tool_calls: Vec::new(),
+                server_reason: None,
             });
         }
         self.clock.pass(self.model_millis);
         let names = &self.turns[turn];
         let calls: Vec<ToolCall> = names
             .iter()
-            .filter(|n| **n != "words")
+            .filter(|n| !["words", "thought"].contains(n))
             .enumerate()
             .map(|(i, name)| ToolCall {
                 id: format!("t{turn}c{i}"),
@@ -84,7 +88,11 @@ impl TextBackend for FakeModel {
                 arguments: r#"{"what":"cat"}"#.into(),
             })
             .collect();
-        let text = if calls.is_empty() { "all done" } else { "" };
+        let text = if names.contains(&"words") {
+            "all done"
+        } else {
+            ""
+        };
         if !text.is_empty() {
             on_text(text);
         }
@@ -102,15 +110,17 @@ impl TextBackend for FakeModel {
             completion_tokens: self.tokens.min(options.max_new_tokens as usize),
             time_to_first_token_ms: 0.0,
             decode_tokens_per_second: 0.0,
-            thinking_chars: 0,
+            thinking_chars: if names.contains(&"thought") { 7 } else { 0 },
             thinking: String::new(),
             tool_calls: if cut { Vec::new() } else { calls },
+            server_reason: None,
         })
     }
 }
 
 /// `look` reads, `move` acts; each call costs `tool_millis` on the clock.
 struct FakeTools {
+    offered: &'static [&'static str],
     ran: Rc<RefCell<Vec<String>>>,
     clock: FakeClock,
     tool_millis: u64,
@@ -118,7 +128,7 @@ struct FakeTools {
 
 impl ToolRegistry for FakeTools {
     fn tools(&self) -> Vec<ToolSpec> {
-        ["look", "move"]
+        self.offered
             .iter()
             .map(|name| ToolSpec {
                 name: (*name).into(),
@@ -166,10 +176,12 @@ fn run(turns: Vec<Vec<&'static str>>, options: AgentOptions) -> Run {
             model_millis: 10,
             tokens: 4,
             budgets: Rc::default(),
+            offered: Rc::default(),
             thinking: Rc::default(),
             honors_time: false,
         },
         tools: FakeTools {
+            offered: &["look", "move"],
             ran: Rc::default(),
             clock: clock.clone(),
             tool_millis: 1,
@@ -250,6 +262,7 @@ fn a_fixed_call_sequence_reads_freely_asks_before_acting_and_ends_in_words() {
         ]
     );
     assert_eq!(r.finish(), Some(AgentFinish::Stop));
+    assert!(!r.agent.ran_out_of_time());
     let last = r.model.seen.borrow().last().unwrap().clone();
     let answers: Vec<_> = last
         .iter()
@@ -316,6 +329,36 @@ fn the_step_budget_ends_a_model_that_keeps_calling() {
         (r.model.seen.borrow().len(), r.finish()),
         (3, Some(AgentFinish::Budget))
     );
+    assert!(!r.agent.ran_out_of_time(), "steps, not time, ended it");
+    r.clock.pass(AgentOptions::default().max_millis);
+    assert!(!r.agent.ran_out_of_time(), "judged at the end, not now");
+}
+
+/// LFM2.5 spent all its turns on calls and never answered (2026-12-25); without tools the last turn has only words left.
+#[test]
+fn the_last_turn_offers_no_tools_unless_the_host_forces_a_call() {
+    let offered = |max_steps, tool_choice| {
+        let mut r = run(
+            vec![vec!["look"], vec!["look"], vec!["words"]],
+            AgentOptions {
+                max_steps,
+                generation: GenerationOptions {
+                    tool_choice,
+                    ..GenerationOptions::default()
+                },
+                ..AgentOptions::default()
+            },
+        );
+        assert_eq!(r.go(), Progress::Finished);
+        let turns = r.model.offered.borrow().clone();
+        (turns, r.finish())
+    };
+    let (stop, budget) = (Some(AgentFinish::Stop), Some(AgentFinish::Budget));
+    assert_eq!(offered(3, ToolChoice::Auto), (vec![2, 2, 0], stop));
+    assert_eq!(offered(4, ToolChoice::Auto), (vec![2, 2, 2], stop));
+    // The only turn of a run has no tool's answer yet, so its call still runs.
+    assert_eq!(offered(1, ToolChoice::Auto), (vec![2], budget));
+    assert_eq!(offered(2, ToolChoice::Required), (vec![2, 2], budget));
 }
 
 #[test]
@@ -342,6 +385,7 @@ fn the_token_budget_caps_the_last_turn_and_ends_the_run() {
         })
         .collect();
     assert_eq!(steps, [10, 6, 2]);
+    assert!(!r.agent.ran_out_of_time(), "tokens, not time, ended it");
 }
 
 #[test]
@@ -360,6 +404,7 @@ fn the_time_budget_ends_the_run_between_moves() {
         3,
         "10 ms a turn and 1 ms a call pass 25 ms in the third turn"
     );
+    assert!(r.agent.ran_out_of_time());
 }
 
 #[test]
@@ -408,6 +453,10 @@ fn a_generation_its_own_time_budget_ends_ends_the_run_as_budget() {
         "not length: time cut it"
     );
     assert_eq!(r.clock.now_millis(), 120);
+    assert!(r.agent.ran_out_of_time());
+    // Judged at the end: time that passes after it does not turn the answer into a time-out, nor back.
+    r.clock.pass(1000);
+    assert!(r.agent.ran_out_of_time());
 }
 
 #[test]
@@ -462,6 +511,80 @@ fn a_failed_generation_ends_the_run_with_its_kind() {
     assert!(
         matches!(r.events.last(), Some(AgentEvent::Failed { failure_kind, .. }) if failure_kind == "endpoint_unreachable")
     );
+}
+
+/// A last reply without words fails the run where the host named its budget setting; `/ask` words such a reply itself.
+#[test]
+fn a_reply_that_only_thought_fails_the_run_of_a_host_that_names_its_budget() {
+    let ends = |budget_knob, max_tokens| {
+        let mut r = run(
+            vec![vec!["look"], vec!["thought"]],
+            AgentOptions {
+                max_tokens,
+                budget_knob,
+                ..AgentOptions::default()
+            },
+        );
+        assert_eq!(r.go(), Progress::Finished);
+        r.events.pop()
+    };
+    let done = |finish| Some(AgentEvent::Done { finish });
+    let unnamed = AgentOptions::default().budget_knob;
+    assert_eq!(ends(unnamed, 2048), done(AgentFinish::Stop));
+    assert_eq!(
+        ends(Some("max_new_tokens"), 2048),
+        Some(AgentEvent::Failed {
+            failure_kind: "no_answer".into(),
+            message:
+                "the model gave no answer (finish_reason stop): it only thought (7 characters of \
+                      thinking, 4 tokens); switch thinking off"
+                    .into(),
+        })
+    );
+    // The first turn leaves 2 of the run's 6 tokens, so the run's own limit cuts the second.
+    assert_eq!(ends(Some("max_new_tokens"), 6), done(AgentFinish::Budget));
+}
+
+/// A chat is one turn without tools: a call that nothing can run or answer leaves its reader with nothing.
+#[test]
+fn a_call_is_no_answer_in_the_last_turn_of_a_run_without_tools() {
+    let offers = |offered, turns, max_steps, budget_knob| {
+        let mut r = run(
+            turns,
+            AgentOptions {
+                max_steps,
+                budget_knob,
+                ..AgentOptions::default()
+            },
+        );
+        r.tools.offered = offered;
+        assert_eq!(r.go(), Progress::Finished);
+        r.events
+    };
+    let ends = |turns, max_steps, budget_knob| offers(&[], turns, max_steps, budget_knob);
+    let knob = Some("max_new_tokens");
+    let chat = ends(vec![vec!["thought", "look"]], 1, knob);
+    assert_eq!(chat.len(), 2, "no call is reported: {chat:?}");
+    assert_eq!(
+        chat[1],
+        AgentEvent::Failed {
+            failure_kind: "no_answer".into(),
+            message: "the model gave no answer (finish_reason tool_calls): it only thought (7 characters of \
+                      thinking, 4 tokens); switch thinking off"
+                .into(),
+        }
+    );
+    let last = |events: Vec<AgentEvent>| events.last().cloned();
+    let done = |finish| Some(AgentEvent::Done { finish });
+    let words = vec![vec!["words", "look"]];
+    assert_eq!(last(ends(words, 1, knob)), done(AgentFinish::Budget));
+    // With a turn left the model reads that there is no such tool, and answers.
+    let told = vec![vec!["look"], vec!["words"]];
+    assert_eq!(last(ends(told, 2, knob)), done(AgentFinish::Stop));
+    let unnamed = ends(vec![vec!["look"]], 1, None);
+    assert_eq!(last(unnamed), done(AgentFinish::Budget));
+    let offered = offers(&["look"], vec![vec!["look"]], 1, knob);
+    assert_eq!(last(offered), done(AgentFinish::Budget), "its tool ran");
 }
 
 /// Natively the loop waits on its control: a cancel from another thread ends the wait for an approval.
@@ -545,6 +668,7 @@ fn the_timer_ends_a_generation_that_ignores_its_time_budget() {
                 thinking_chars: 0,
                 thinking: String::new(),
                 tool_calls: Vec::new(),
+                server_reason: None,
             })
         }
     }
@@ -572,4 +696,5 @@ fn the_timer_ends_a_generation_that_ignores_its_time_budget() {
     );
     assert!(!r.control.is_cancelled(), "the timer is no user's cancel");
     assert!(r.control.is_timed_out());
+    assert!(r.agent.ran_out_of_time());
 }

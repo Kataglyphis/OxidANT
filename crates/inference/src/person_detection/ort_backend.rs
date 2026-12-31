@@ -1,248 +1,137 @@
 use anyhow::{anyhow, Result};
 use log::info;
-use ort::session::builder::SessionBuilder;
 use ort::session::Session;
 
+use super::adapters::{entries_of, Entry};
+use super::devices::DeviceProbe;
 use super::model_utils::validate_model_path;
-use crate::ort_ext::OrtResultExt;
-use crate::provider::ProviderUnavailable;
 use kataglyphis_core::config;
+use kataglyphis_ort::device::{
+    provider_label, providers_for_device, try_device, with_provider, Device, NAMED,
+};
+use kataglyphis_ort::ort_ext::{OrtResultExt, Provider};
+use kataglyphis_ort::session::{create_session, LoadError, Settings};
 
 const DEFAULT_INPUT_DIMS: (u32, u32) = (640, 640);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Device {
-    Cpu,
-    Auto,
-    Cuda,
-    Migraphx,
-    Directml,
-    Xnnpack,
-    Dnnl,
+/// The threads for `device`'s provider's own pool. XNNPACK keeps the one it computes on without a count: nobody has
+/// measured more of them beside ONNX Runtime's spinning pool yet.
+fn provider_threads(device: Device) -> usize {
+    match device {
+        Device::Dnnl => config::ort_intra_threads(),
+        _ => 0,
+    }
 }
 
-/// Every name [`Device::parse`] takes on this target but `auto`, `cpu` first.
-#[cfg(target_os = "linux")]
-pub(super) const NAMED: &[&str] = &["cpu", "cuda", "migraphx", "xnnpack", "dnnl"];
-#[cfg(windows)]
-pub(super) const NAMED: &[&str] = &["cpu", "cuda", "directml", "xnnpack", "dnnl"];
-/// The image's Android ORT carries XNNPACK alone beside the CPU (hub `build-android.sh`).
-#[cfg(target_os = "android")]
-pub(super) const NAMED: &[&str] = &["cpu", "xnnpack"];
+/// The detector's session, its threads and spinning from the environment.
+fn detector_session(
+    path: &std::path::Path,
+    provider: Option<&dyn Provider>,
+    card: Option<i32>,
+    profile: Option<&std::path::Path>,
+) -> Result<Session> {
+    let settings = Settings {
+        intra_threads: config::ort_intra_threads(),
+        inter_threads: None,
+        spin: config::ort_spin_enabled(),
+        parallel: false,
+        memory_pattern: true,
+        profile,
+    };
+    create_session(path, provider, card, &settings).map_err(LoadError::into_reason)
+}
 
-/// What `auto` tries before the CPU: XNNPACK on Android (TP-W5.3), DirectML alone on Windows (owner, M2), else CUDA
-/// then MIGraphX.
-fn auto_devices(windows: bool) -> &'static [Device] {
-    if cfg!(target_os = "android") {
-        &[Device::Xnnpack]
-    } else if windows {
-        &[Device::Directml]
+/// The session of `auto`: the fastest device here, timed once and then kept; on Android the first that loads.
+fn load_fastest(path: &std::path::Path) -> Result<(Session, &'static str)> {
+    static MEASURING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // Two loads at once would slow each other's runs.
+    let _alone = MEASURING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let providers = providers_for_device(Device::Auto, 0)?;
+    let names: Vec<_> = providers
+        .iter()
+        .map(|provider| provider_label(Some(provider.name())))
+        .chain([provider_label(None)])
+        .collect();
+    let load =
+        |index: usize| detector_session(path, providers.get(index).map(|p| p.as_ref()), None, None);
+    // Android has no graphics card to choose, and an emulator needs minutes for the runs.
+    let (session, index) = if cfg!(target_os = "android") {
+        super::fastest::first_that_loads(&names, load)?
     } else {
-        &[Device::Cuda, Device::Migraphx]
-    }
-}
-
-impl Device {
-    pub(super) fn parse(value: &str) -> Result<Self> {
-        match value {
-            "cpu" => Ok(Self::Cpu),
-            "auto" => Ok(Self::Auto),
-            "cuda" if !cfg!(target_os = "android") => Ok(Self::Cuda),
-            "migraphx" if cfg!(target_os = "linux") => Ok(Self::Migraphx),
-            "directml" if cfg!(windows) => Ok(Self::Directml),
-            "xnnpack" => Ok(Self::Xnnpack),
-            "dnnl" if !cfg!(target_os = "android") => Ok(Self::Dnnl),
-            _ => Err(anyhow!(
-                "Unsupported KATAGLYPHIS_ORT_DEVICE='{value}' on this platform"
-            )),
-        }
-    }
-
-    /// A named provider: it runs or the load fails, never a silent CPU session.
-    pub(super) fn is_explicit(self) -> bool {
-        !matches!(self, Self::Cpu | Self::Auto)
-    }
-}
-
-/// The short label a session reports: `cpu` without a registered provider.
-pub(super) fn provider_label(provider: Option<&str>) -> &'static str {
-    match provider {
-        None => "cpu",
-        Some("CUDAExecutionProvider") => "cuda",
-        Some("MIGraphX") => "migraphx",
-        Some("DmlExecutionProvider") => "directml",
-        Some("XnnpackExecutionProvider") => "xnnpack",
-        Some("DnnlExecutionProvider") => "dnnl",
-        Some(_) => "other",
-    }
-}
-
-fn register_provider(
-    builder: &mut SessionBuilder,
-    provider: &dyn crate::ort_ext::Provider,
-) -> Result<()> {
-    require_available(provider)?;
-    if provider.name() == "CUDAExecutionProvider" {
-        super::cuda_probe::require_kernel(provider.name())?;
-    }
-    // Registering AMD's module already asks HIP for its devices, so the probe goes first.
-    #[cfg(target_os = "linux")]
-    if provider.name() == crate::ort_plugin::MIGRAPHX.name {
-        super::hip_probe::require_answer(provider.name())?;
-    }
-    // A listed provider whose library cannot load (the image's DNNL without libdnnl.so.3) is unavailable too.
-    provider
-        .register(builder)
-        .map_err(|err| ProviderUnavailable {
-            provider: provider.name(),
-            reason: format!("failed to register: {err}"),
-        })?;
-    info!("ORT {} registered", provider.name());
-    Ok(())
-}
-
-/// A plugin registered as a detector session gets it, on a builder no session uses: GenAI then appends it by name.
-#[cfg(target_os = "linux")]
-pub(crate) fn register_plugin(plugin: &'static crate::ort_plugin::PluginLibrary) -> Result<()> {
-    let mut unused = Session::builder(crate::ort_runtime::environment()?)
-        .with_ort_context("Failed to create ORT SessionBuilder")?;
-    register_provider(&mut unused, &crate::ort_plugin::PluginEp(plugin))
-}
-
-fn require_available(provider: &dyn crate::ort_ext::Provider) -> Result<()> {
-    // GetAvailableProviders never lists a plugin: its module on disk makes it available.
-    #[cfg(target_os = "linux")]
-    if let Some(plugin) = crate::ort_plugin::named(provider.name()) {
-        return crate::ort_plugin::module(plugin).map(drop);
-    }
-    require_provider_available(
-        provider.name(),
-        provider.is_available().map_err(|err| anyhow!("{err}")),
-    )
-}
-
-fn require_provider_available(name: &'static str, available: Result<bool>) -> Result<()> {
-    if !available? {
-        return Err(ProviderUnavailable {
-            provider: name,
-            reason: "is absent from the loaded ONNX Runtime".into(),
-        }
-        .into());
-    }
-    Ok(())
-}
-
-#[cfg(any(windows, test))]
-fn parse_directml_device_id(value: Option<&str>) -> Result<Option<i32>> {
-    let Some(value) = value else { return Ok(None) };
-    let id = value
-        .trim()
-        .parse::<i32>()
-        .map_err(|_| anyhow!("KATAGLYPHIS_DIRECTML_DEVICE_ID must be a non-negative integer"))?;
-    if id < 0 {
-        return Err(anyhow!(
-            "KATAGLYPHIS_DIRECTML_DEVICE_ID must be a non-negative integer"
-        ));
-    }
-    Ok(Some(id))
-}
-
-fn providers_for_device(device: Device) -> Result<Vec<Box<dyn crate::ort_ext::Provider>>> {
-    use crate::ort_ext::Builtin;
-    use ort::ep::CUDA;
-
-    if device == Device::Directml && !cfg!(windows) {
-        return Err(anyhow!("DirectML is available only on Windows"));
-    }
-    if device == Device::Migraphx && !cfg!(target_os = "linux") {
-        return Err(anyhow!("MIGraphX is available only on Linux"));
-    }
-    // The chain ONNX Runtime builds oneDNN on x86_64 only.
-    if device == Device::Dnnl && !cfg!(target_arch = "x86_64") {
-        return Err(ProviderUnavailable {
-            provider: "DnnlExecutionProvider",
-            reason: "is built only into the x86_64 chain ONNX Runtime".into(),
-        }
-        .into());
-    }
-    let mut providers: Vec<Box<dyn crate::ort_ext::Provider>> = Vec::new();
-    if device == Device::Auto {
-        for named in auto_devices(cfg!(windows)) {
-            providers.extend(providers_for_device(*named)?);
-        }
-        return Ok(providers);
-    }
-    if device == Device::Cuda {
-        providers.push(Box::new(Builtin(CUDA::default())));
-    }
-    #[cfg(target_os = "linux")]
-    if device == Device::Migraphx {
-        providers.push(Box::new(crate::ort_plugin::PluginEp(
-            &crate::ort_plugin::MIGRAPHX,
-        )));
-    }
-    if device == Device::Xnnpack {
-        providers.push(Box::new(Builtin(ort::ep::XNNPACK::default())));
-    }
-    if device == Device::Dnnl {
-        providers.push(Box::new(Builtin(ort::ep::OneDNN::default())));
-    }
-    #[cfg(windows)]
-    if device == Device::Directml {
-        let value = match std::env::var("KATAGLYPHIS_DIRECTML_DEVICE_ID") {
-            Ok(value) => Some(value),
-            Err(std::env::VarError::NotPresent) => None,
-            Err(std::env::VarError::NotUnicode(_)) => {
-                return Err(anyhow!("KATAGLYPHIS_DIRECTML_DEVICE_ID must be Unicode"));
-            }
+        let kept = super::fastest::Kept {
+            file: auto_device_file(),
+            key: auto_key(path, &names),
         };
-        let mut provider = ort::ep::DirectML::default();
-        if let Some(id) = parse_directml_device_id(value.as_deref())? {
-            provider = provider.with_device_id(id);
-        }
-        providers.push(Box::new(Builtin(provider)));
-    }
-
-    Ok(providers)
+        super::fastest::fastest(&names, &kept, load, time_session)?
+    };
+    Ok((session, names[index]))
 }
 
-fn try_device<T>(
-    device: Device,
-    mut attempt: impl FnMut(Option<&dyn crate::ort_ext::Provider>) -> Result<T>,
-) -> Result<T> {
-    for provider in providers_for_device(device)? {
-        match attempt(Some(provider.as_ref())) {
-            Ok(value) => return Ok(value),
-            Err(err) if device.is_explicit() => return Err(err),
-            Err(err) => log::warn!("ORT {} failed: {err:#}", provider.name()),
-        }
-    }
-    attempt(None)
+/// In the user's cache directory.
+fn auto_device_file() -> Option<std::path::PathBuf> {
+    config::user_cache_dir().map(|cache| cache.join("kataglyphis").join("auto-device"))
 }
 
-fn with_provider(
-    mut builder: SessionBuilder,
-    provider: &dyn crate::ort_ext::Provider,
-) -> Result<SessionBuilder> {
-    if provider.name() == "DmlExecutionProvider" {
-        builder = builder
-            .with_memory_pattern(false)
-            .with_ort_context("Failed to disable ORT memory patterns for DirectML")?;
-    }
-    register_provider(&mut builder, provider)?;
-    Ok(builder)
+/// What the timed answer depends on, in one line.
+fn auto_key(path: &std::path::Path, names: &[&str]) -> String {
+    let size = std::fs::metadata(path).map_or(0, |file| file.len());
+    let cards: Vec<_> = names.iter().flat_map(|name| entries_of(name)).collect();
+    format!(
+        "{} {} {size} {cards:?} {} threads {}",
+        env!("CARGO_PKG_VERSION"),
+        // Not its folder: an AppImage mounts itself under a new name at every start.
+        super::model_file_name(&path.to_string_lossy()),
+        config::ort_intra_threads(),
+        ort::info(),
+    )
+    .replace(['\n', '\r'], " ")
 }
 
-/// Each of [`NAMED`] on a one-kernel session, no model: `Ok` when it registers and computes `Relu(-1)`.
-pub(super) fn probe() -> Vec<(&'static str, Result<()>)> {
-    NAMED.iter().map(|&name| (name, probe_one(name))).collect()
+fn time_session(session: &mut Session) -> Result<std::time::Duration> {
+    let (width, height) = extract_ort_input_dims(session).unwrap_or(DEFAULT_INPUT_DIMS);
+    let (width, height) = (width as usize, height as usize);
+    let empty = vec![0.0_f32; 3 * width * height];
+    super::fastest::median_run(|| {
+        let input = ort::value::TensorRef::from_array_view(([1, 3, height, width], &*empty))
+            .with_ort_context("Failed to create ORT input tensor")?;
+        session
+            .run(ort::inputs![input])
+            .map(drop)
+            .with_ort_context("Failed to run ONNX model (ort)")
+    })
 }
 
-fn probe_one(name: &str) -> Result<()> {
-    crate::ort_runtime::ensure_ort_loaded()?;
-    let providers = providers_for_device(Device::parse(name)?)?;
-    let ran = super::cuda_probe::run_one_kernel(|builder| match providers.first() {
-        Some(provider) => with_provider(builder, provider.as_ref()).map_err(|e| format!("{e:#}")),
+/// Each device of this host on a one-kernel session, no model: it loads when it registers and computes `Relu(-1)`.
+pub(super) fn probe() -> Vec<DeviceProbe> {
+    probe_entries(NAMED.iter().flat_map(|name| entries_of(name)), probe_one)
+}
+
+fn probe_entries(
+    entries: impl IntoIterator<Item = Entry>,
+    loads: impl Fn(Device) -> Result<()>,
+) -> Vec<DeviceProbe> {
+    entries
+        .into_iter()
+        .filter_map(|(name, adapter)| {
+            let device = Device::parse(&name).ok()?;
+            Some(DeviceProbe {
+                name,
+                kind: device.kind(),
+                adapter,
+                error: loads(device).err().map(|e| format!("{e:#}")),
+            })
+        })
+        .collect()
+}
+
+fn probe_one(device: Device) -> Result<()> {
+    kataglyphis_ort::ort_runtime::ensure_ort_loaded()?;
+    let providers = providers_for_device(device, 0)?;
+    let ran = kataglyphis_ort::run_one_kernel(|builder| match providers.first() {
+        Some(provider) => with_provider(builder, provider.as_ref(), device.card(), None)
+            .map_err(|e| format!("{e:#}")),
         None => Ok(builder),
     });
     one_kernel_verdict(ran)
@@ -254,37 +143,6 @@ fn one_kernel_verdict(ran: Result<f32, String>) -> Result<()> {
         Ok(value) => Err(anyhow!("computed Relu(-1) = {value}, not 0")),
         Err(reason) => Err(anyhow!(reason)),
     }
-}
-
-fn create_session(
-    path: &std::path::Path,
-    provider: Option<&dyn crate::ort_ext::Provider>,
-    profile: Option<&std::path::Path>,
-) -> Result<Session> {
-    // A new builder for each provider: a failed append leaves its options behind, and AMD's plugin refuses another provider's.
-    let mut builder = Session::builder(crate::ort_runtime::environment()?)
-        .with_ort_context("Failed to create ORT SessionBuilder")?;
-    if let Some(prefix) = profile {
-        builder = builder
-            .with_profiling(prefix)
-            .with_ort_context("Failed to enable ORT profiling")?;
-    }
-    if let Some(provider) = provider {
-        builder = with_provider(builder, provider)?;
-    }
-    // Spinning suits back-to-back inference runs.
-    builder = builder
-        .with_intra_op_spinning(config::ort_spin_enabled())
-        .with_ort_context("Failed to set ORT intra-op spinning")?;
-    let threads = config::ort_intra_threads();
-    if threads > 0 {
-        builder = builder
-            .with_intra_threads(threads)
-            .with_ort_context("Failed to set ORT intra-op threads")?;
-    }
-    builder
-        .commit_from_file(path)
-        .with_ort_context("Failed to load ONNX model (ort)")
 }
 
 pub(super) struct OrtLoad {
@@ -300,13 +158,25 @@ pub(super) fn load_ort_session(
     device: Device,
 ) -> Result<OrtLoad> {
     let canonical_path = validate_model_path(model_path)?;
-    crate::ort_runtime::ensure_ort_loaded()?;
+    kataglyphis_ort::ort_runtime::ensure_ort_loaded()?;
 
     info!("ORT device request: {device:?}");
-    let (session, provider) = try_device(device, |provider| {
-        let session = create_session(&canonical_path, provider, profile)?;
-        Ok((session, provider_label(provider.map(|p| p.name()))))
-    })?;
+    let on = |device: Device| {
+        try_device(device, provider_threads(device), |provider| {
+            let session = detector_session(&canonical_path, provider, device.card(), profile)?;
+            Ok((session, provider_label(provider.map(|p| p.name()))))
+        })
+    };
+    let (session, provider) = match (device, profile) {
+        (Device::Auto, None) => load_fastest(&canonical_path)?,
+        // A profile covers the session's whole life, so the timed one cannot be the profiled one.
+        (Device::Auto, Some(_)) => {
+            let (timed, name) = load_fastest(&canonical_path)?;
+            drop(timed);
+            on(Device::parse(name)?)?
+        }
+        _ => on(device)?,
+    };
     info!(
         "ORT session created on {provider} from model file: {}",
         canonical_path.display()
@@ -359,32 +229,9 @@ mod dims_tests {
 
 #[cfg(test)]
 mod device_tests {
-    use super::{
-        auto_devices, one_kernel_verdict, parse_directml_device_id, probe, provider_label,
-        providers_for_device, require_provider_available, try_device, Device, NAMED,
-    };
-    use crate::provider::ProviderUnavailable;
-
-    #[test]
-    fn auto_is_directml_alone_on_windows_and_cuda_then_migraphx_elsewhere() {
-        assert_eq!(auto_devices(true), [Device::Directml]);
-        if cfg!(target_os = "android") {
-            assert_eq!(auto_devices(false), [Device::Xnnpack]);
-        } else {
-            assert_eq!(auto_devices(false), [Device::Cuda, Device::Migraphx]);
-        }
-        let names: Vec<_> = providers_for_device(Device::Auto)
-            .unwrap()
-            .iter()
-            .map(|p| p.name())
-            .collect();
-        let expected: &[&str] = if cfg!(windows) {
-            &["DmlExecutionProvider"]
-        } else {
-            &["CUDAExecutionProvider", "MIGraphX"]
-        };
-        assert_eq!(names, expected);
-    }
+    use super::{one_kernel_verdict, probe, probe_entries, provider_threads, Device, NAMED};
+    use crate::person_detection::DeviceKind;
+    use kataglyphis_ort::device::{providers_for_device, require_available};
 
     #[test]
     fn the_probe_passes_only_a_kernel_that_computed_zero() {
@@ -398,240 +245,83 @@ mod device_tests {
     #[test]
     fn the_probe_tries_every_named_device_and_the_cpu_loads() {
         let probes = probe();
-        let names: Vec<_> = probes.iter().map(|(name, _)| *name).collect();
-        assert_eq!(names, NAMED);
+        // A host with a second card has more entries; the plain names are always there, in their order.
+        let plain = probes.iter().map(|p| p.name.as_str());
+        let plain: Vec<_> = plain.filter(|name| !name.contains(':')).collect();
+        assert_eq!(plain, NAMED);
         assert_eq!(NAMED[0], "cpu");
         for name in NAMED.iter().filter(|&&n| n != "cpu") {
             assert!(Device::parse(name).unwrap().is_explicit(), "{name}");
         }
-        match crate::ort_runtime::ensure_ort_loaded() {
-            Ok(_) => assert!(probes[0].1.is_ok(), "{:?}", probes[0].1),
+        match kataglyphis_ort::ort_runtime::ensure_ort_loaded() {
+            Ok(_) => assert_eq!(probes[0].error, None),
             // Without the chain ORT nothing loads, the CPU neither.
-            Err(_) => assert!(probes.iter().all(|(_, result)| result.is_err())),
+            Err(_) => assert!(probes.iter().all(|p| p.error.is_some())),
         }
     }
 
     #[test]
     fn the_probe_refuses_a_device_this_onnx_runtime_cannot_register() {
         let probes = probe();
-        for (name, result) in &probes {
-            let refused_before_a_session = providers_for_device(Device::parse(name).unwrap())
-                .map(|providers| {
-                    providers
-                        .first()
-                        .is_some_and(|p| super::require_available(p.as_ref()).is_err())
-                })
-                .unwrap_or(true);
+        for probe in &probes {
+            let refused_before_a_session =
+                providers_for_device(Device::parse(&probe.name).unwrap(), 0)
+                    .map(|providers| {
+                        providers
+                            .first()
+                            .is_some_and(|p| require_available(p.as_ref()).is_err())
+                    })
+                    .unwrap_or(true);
             if refused_before_a_session {
-                let error = result.as_ref().unwrap_err().to_string();
-                assert!(!error.is_empty(), "{name}");
+                assert!(
+                    probe.error.as_ref().is_some_and(|e| !e.is_empty()),
+                    "{probe:?}"
+                );
             }
         }
     }
 
     #[test]
-    fn unavailable_provider_or_availability_error_is_rejected() {
-        assert!(require_provider_available("test", Ok(true)).is_ok());
-        let absent = require_provider_available("test", Ok(false)).unwrap_err();
-        assert!(absent.to_string().contains("absent"));
-        assert_eq!(
-            absent
-                .downcast_ref::<ProviderUnavailable>()
-                .unwrap()
-                .provider,
-            "test"
-        );
-        assert!(
-            require_provider_available("test", Err(anyhow::anyhow!("availability failed")))
-                .unwrap_err()
-                .to_string()
-                .contains("availability failed")
-        );
-    }
-
-    #[test]
-    fn selects_cpu_or_explicit_gpu_without_silent_fallback() {
-        assert_eq!(Device::parse("cpu").unwrap(), Device::Cpu);
-        assert_eq!(Device::parse("auto").unwrap(), Device::Auto);
-        assert!(!Device::Cpu.is_explicit());
-        assert!(providers_for_device(Device::Cpu).unwrap().is_empty());
-        assert_eq!(
-            providers_for_device(Device::Cuda).unwrap()[0].name(),
-            "CUDAExecutionProvider"
-        );
-        if cfg!(target_os = "linux") {
-            assert_eq!(
-                providers_for_device(Device::Migraphx).unwrap()[0].name(),
-                "MIGraphX"
-            );
-        }
-        if cfg!(windows) {
-            assert_eq!(
-                providers_for_device(Device::Directml).unwrap()[0].name(),
-                "DmlExecutionProvider"
-            );
-        } else {
-            assert!(providers_for_device(Device::Directml).is_err());
-        }
-        assert!(!Device::Auto.is_explicit());
-        assert!(Device::parse("cuda").unwrap().is_explicit());
-        assert!(Device::parse("unknown").is_err());
-        assert_eq!(Device::parse("migraphx").is_ok(), cfg!(target_os = "linux"));
-        assert_eq!(Device::parse("directml").is_ok(), cfg!(windows));
-    }
-
-    #[test]
-    fn a_card_without_a_kernel_stops_a_named_cuda_and_leaves_auto_the_cpu() {
-        let attempt_without_a_gpu = |attempts: &mut Vec<Option<&'static str>>,
-                                     p: Option<&dyn crate::ort_ext::Provider>|
-         -> anyhow::Result<()> {
-            attempts.push(p.map(|p| p.name()));
-            match p {
-                Some(p) => Err(ProviderUnavailable {
-                    provider: p.name(),
-                    reason: "has no kernel".into(),
-                }
-                .into()),
-                None => Ok(()),
-            }
-        };
-        let mut attempts = Vec::new();
-        let named = try_device(Device::Cuda, |p| attempt_without_a_gpu(&mut attempts, p));
-        assert!(named.unwrap_err().to_string().contains("has no kernel"));
-        assert_eq!(attempts, [Some("CUDAExecutionProvider")]);
-        let mut attempts = Vec::new();
-        try_device(Device::Auto, |p| attempt_without_a_gpu(&mut attempts, p)).unwrap();
-        let first = providers_for_device(Device::Auto).unwrap()[0].name();
-        assert_eq!(attempts.first(), Some(&Some(first)));
-        assert_eq!(attempts.last(), Some(&None));
-    }
-
-    #[test]
-    fn cpu_accelerators_are_explicit_and_never_fall_back() {
-        for (name, device, provider) in [
-            ("xnnpack", Device::Xnnpack, "XnnpackExecutionProvider"),
-            ("dnnl", Device::Dnnl, "DnnlExecutionProvider"),
-        ] {
-            assert_eq!(Device::parse(name).unwrap(), device);
-            assert!(device.is_explicit());
-            let mut attempts = Vec::new();
-            let result: anyhow::Result<()> = try_device(device, |p| {
-                attempts.push(p.map(|p| p.name()));
-                Err(anyhow::anyhow!("session initialization failed"))
-            });
-            assert!(result.is_err());
-            match providers_for_device(device) {
-                Ok(providers) => {
-                    assert_eq!(providers.len(), 1);
-                    assert_eq!(providers[0].name(), provider);
-                    assert_eq!(attempts, [Some(provider)], "no CPU retry for {name}");
-                }
-                Err(error) => {
-                    assert_eq!(name, "dnnl");
-                    assert_ne!(std::env::consts::ARCH, "x86_64", "{error:#}");
-                    assert_eq!(
-                        error
-                            .downcast_ref::<ProviderUnavailable>()
-                            .unwrap()
-                            .provider,
-                        provider
-                    );
-                    assert!(attempts.is_empty());
-                }
-            }
-        }
-        assert!(Device::Cuda.is_explicit() && !Device::Auto.is_explicit());
-    }
-
-    #[test]
-    fn sessions_name_their_provider_and_plain_sessions_are_cpu() {
-        assert_eq!(provider_label(None), "cpu");
-        assert_eq!(provider_label(Some("XnnpackExecutionProvider")), "xnnpack");
-        assert_eq!(provider_label(Some("DnnlExecutionProvider")), "dnnl");
-        assert_eq!(provider_label(Some("CUDAExecutionProvider")), "cuda");
-        assert_eq!(provider_label(Some("MIGraphX")), "migraphx");
-        assert_eq!(provider_label(Some("MIGraphXExecutionProvider")), "other");
-        assert_eq!(provider_label(Some("DmlExecutionProvider")), "directml");
-        assert_eq!(provider_label(Some("TensorrtExecutionProvider")), "other");
-    }
-
-    #[test]
-    fn directml_device_id_is_optional_and_strict() {
-        assert_eq!(parse_directml_device_id(None).unwrap(), None);
-        assert_eq!(parse_directml_device_id(Some("0")).unwrap(), Some(0));
-        assert_eq!(parse_directml_device_id(Some(" 2 ")).unwrap(), Some(2));
-        for invalid in ["", "-1", "x", "2147483648"] {
-            assert!(
-                parse_directml_device_id(Some(invalid)).is_err(),
-                "{invalid}"
-            );
-        }
-    }
-
-    #[test]
-    fn advertised_gpu_devices_match_the_platform_provider_implementation() {
-        let manifest = include_str!("../../Cargo.toml");
-        let entry = manifest
-            .lines()
-            .skip_while(|line| line.trim() != "[package.metadata.kataglyphis]")
-            .skip(1)
-            .take_while(|line| !line.trim().starts_with('['))
-            .find_map(|line| line.trim().strip_prefix("ort-devices = "))
-            .expect("missing GPU device capability marker");
-        let devices: Vec<&str> = entry
-            .strip_prefix('[')
-            .and_then(|value| value.strip_suffix(']'))
-            .expect("GPU device marker must be a TOML string array")
-            .split(',')
-            .map(|value| {
-                value
-                    .trim()
-                    .strip_prefix('"')
-                    .and_then(|value| value.strip_suffix('"'))
-                    .expect("GPU device marker must contain quoted strings")
+    fn a_probe_names_the_kind_the_card_and_each_device_s_own_reason() {
+        let entries = [
+            ("cpu".to_owned(), None),
+            ("cuda".to_owned(), Some("RTX 2080".to_owned())),
+            ("cuda:1".to_owned(), Some("RTX 5090".to_owned())),
+        ];
+        let probes = probe_entries(entries, |device| match device {
+            Device::Cuda(None) => Err(anyhow::anyhow!("no kernel for this card")),
+            _ => Ok(()),
+        });
+        let said: Vec<_> = probes
+            .iter()
+            .map(|p| {
+                (
+                    p.name.as_str(),
+                    p.kind,
+                    p.adapter.as_deref(),
+                    p.error.as_deref(),
+                )
             })
             .collect();
-        assert_eq!(devices, ["cuda", "migraphx", "directml"]);
-        for (name, supported, provider) in [
-            ("cuda", true, "CUDAExecutionProvider"),
-            ("migraphx", cfg!(target_os = "linux"), "MIGraphX"),
-            ("directml", cfg!(windows), "DmlExecutionProvider"),
-        ] {
-            let parsed = Device::parse(name);
-            assert_eq!(parsed.is_ok(), supported, "incorrect support for {name}");
-            if let Ok(device) = parsed {
-                assert!(device.is_explicit());
-                assert_eq!(providers_for_device(device).unwrap()[0].name(), provider);
-            }
-        }
+        assert_eq!(
+            said,
+            [
+                ("cpu", DeviceKind::Cpu, None, None),
+                (
+                    "cuda",
+                    DeviceKind::Gpu,
+                    Some("RTX 2080"),
+                    Some("no kernel for this card")
+                ),
+                ("cuda:1", DeviceKind::Gpu, Some("RTX 5090"), None),
+            ]
+        );
     }
 
     #[test]
-    fn auto_retries_after_session_creation_fails_but_explicit_gpu_does_not() {
-        let mut attempts = Vec::new();
-        let result = try_device(Device::Auto, |provider| {
-            attempts.push(provider.map(|p| p.name()));
-            if provider.is_some() {
-                Err(anyhow::anyhow!("session initialization failed"))
-            } else {
-                Ok(())
-            }
-        });
-        assert!(result.is_ok());
-        assert_eq!(attempts.last(), Some(&None));
-        assert!(attempts.len() > 1);
-
-        for device in [Device::Cuda, Device::Migraphx] {
-            if device == Device::Migraphx && !cfg!(target_os = "linux") {
-                continue;
-            }
-            let mut attempts = 0;
-            let result: anyhow::Result<()> = try_device(device, |_| {
-                attempts += 1;
-                Err(anyhow::anyhow!("session initialization failed"))
-            });
-            assert!(result.is_err());
-            assert_eq!(attempts, 1);
-        }
+    fn onednn_gets_the_detector_s_threads_and_xnnpack_keeps_its_one() {
+        let ours = kataglyphis_core::config::ort_intra_threads();
+        assert_eq!(provider_threads(Device::Dnnl), ours);
+        assert_eq!(provider_threads(Device::Xnnpack), 0);
     }
 }

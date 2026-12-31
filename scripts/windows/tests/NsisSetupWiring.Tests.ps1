@@ -17,6 +17,11 @@ BeforeAll {
     function Get-SetupGateCall($Ast, [string]$Name) {
       return @(Get-TestAstCommands -Ast $Ast -Name $Name | Where-Object { $_.Extent.Text.Contains('$setupFile') })
     }
+    # The commands named $Name inside the function $Function, in source order.
+    function Get-FunctionCommands($Ast, [string]$Function, [string]$Name) {
+      $commands = @(Get-TestAstFunction -Ast $Ast -Name $Function | ForEach-Object { Get-TestAstCommands -Ast $_ -Name $Name })
+      return @($commands | Sort-Object { $_.Extent.StartOffset })
+    }
 }
 
 Describe 'NSIS setup wiring' {
@@ -29,28 +34,28 @@ Describe 'NSIS setup wiring' {
 
   It 'starts gui from the setup, the MSI and the MSIX shortcut alike' {
     $script:setup['ShortcutArguments'] | Should -Be "'gui'"
-    (Get-RepoXmlElement $script:repoRoot 'wix\main.wxs' 'Shortcut' 'ApplicationStartMenuShortcut').GetAttribute('Arguments') | Should -Be 'gui'
+    (Get-PackageBinding -Ast $script:ast -Name 'Invoke-MsiPackage').WixVariables.Contains("ShortcutArguments = 'gui'") | Should -Be $true
     $application = Get-RepoXmlElement $script:repoRoot 'packaging\msix\AppxManifest.template.xml' 'Application' 'App'
     $application.GetAttribute('Parameters', 'http://schemas.microsoft.com/appx/manifest/uap/windows10/10') | Should -Be 'gui'
   }
 
-  It 'stops on an installed MSI through wix/main.wxs''s own UpgradeCode' {
+  It 'stops on an installed MSI by the UpgradeCode that the MSI carries' {
     $script:setup['MsiUpgradeCode'] | Should -Be '$identity.UpgradeCode'
+    (Get-PackageBinding -Ast $script:ast -Name 'Invoke-MsiPackage').WixVariables.Contains('UpgradeCode = $identity.UpgradeCode;') | Should -Be $true
     # No Manufacturer: the MSIX publisher's display name stands in, for the MSI and the setup alike.
-    $prelude = "param(`$wxs)`n`$config = @{ Msi = @{ WxsFile = `$wxs; ProductName = 'OxidANT'; OutputName = 'kataglyphis_cli' } }`n" +
-      "`$workspacePath = '$script:repoRoot'; `$binary = 'kataglyphis_cli'; `$msixDisplayName = 'unused'; `$msixPublisherDisplayName = 'Kataglyphis'"
+    $prelude = "param(`$code)`n`$config = @{ Msi = @{ UpgradeCode = `$code; ProductName = 'OxidANT'; OutputName = 'kataglyphis_cli' } }`n" +
+      "`$binary = 'kataglyphis_cli'; `$msixDisplayName = 'unused'; `$msixPublisherDisplayName = 'Kataglyphis'"
     $text = Get-Content -LiteralPath $script:scriptPath -Raw
-    $null = Import-FunctionModule -Text $text -Dir $TestDrive -FunctionName 'Get-MsiIdentity' -Prelude $prelude -ArgumentList @('wix/main.wxs')
-    $wixCode = (Get-RepoXmlElement $script:repoRoot 'wix\main.wxs' 'Package').GetAttribute('UpgradeCode')
+    $code = (Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot '..\Build-Windows.config.psd1')).Msi.UpgradeCode
+    $null = Import-FunctionModule -Text $text -Dir $TestDrive -FunctionName 'Get-MsiIdentity' -Prelude $prelude -ArgumentList @($code)
     $identity = Get-MutMsiIdentity
-    $identity.UpgradeCode | Should -Be "{$($wixCode.Trim('{}').ToUpperInvariant())}"
+    # Pinned on purpose: under another code, neither a new MSI nor the setup finds a released one.
+    $identity.UpgradeCode | Should -BeExactly '{E8B9F4A1-2C3D-4E5F-A6B7-8C9D0E1F2A3B}'
     $identity.Manufacturer | Should -Be 'Kataglyphis'
     $identity.ProductName | Should -Be 'OxidANT'
 
-    $wxs = Join-Path $TestDrive 'no-code.wxs'
-    Set-Content -LiteralPath $wxs -Value "<Wix xmlns='http://wixtoolset.org/schemas/v4/wxs'><Package Name='x' /></Wix>"
-    $null = Import-FunctionModule -Text $text -Dir $TestDrive -FunctionName 'Get-MsiIdentity' -Prelude $prelude -ArgumentList @($wxs)
-    Assert-Throws -Body { Get-MutMsiIdentity } -MessagePattern 'names no Package UpgradeCode'
+    $null = Import-FunctionModule -Text $text -Dir $TestDrive -FunctionName 'Get-MsiIdentity' -Prelude $prelude -ArgumentList @('E8B9F4A1')
+    Assert-Throws -Body { Get-MutMsiIdentity } -MessagePattern 'is no upgrade code'
   }
 
   It 'signs with the per-build certificate, its password only in the environment' {
@@ -63,12 +68,22 @@ Describe 'NSIS setup wiring' {
     $try[0].Finally.Extent.Text.Contains('Remove-Item -LiteralPath $signing.Pfx') | Should -Be $true
   }
 
-  It 'grades the written setup with the licence, ONNX Runtime and MSVC runtime gates' {
-    (Get-SetupGateCall $script:ast 'Invoke-BuildExternal').Count | Should -Be 1
-    (Get-SetupGateCall $script:ast 'Assert-PayloadOrtLicenses').Count | Should -Be 1
+  It 'grades the written setup with the licence and MSVC runtime gates' {
+    (Get-SetupGateCall $script:ast 'Assert-PayloadTexts').Count | Should -Be 1
     (Get-SetupGateCall $script:ast 'Assert-PackageMsvcRuntimeNotice').Count | Should -Be 1
     $script:setup['PayloadDir'] | Should -Be '$payloadDir'
     $script:setup['OutFile'].Contains('packages\') | Should -Be $true
+  }
+
+  It 'ships the MSVC runtime notice in the MSI and the MSIX, after their licence tree, and grades both' {
+    foreach ($functionName in 'Invoke-MsiPackagingStep', 'Invoke-MsixPackagingStep') {
+      $tree = @(Get-FunctionCommands $script:ast $functionName 'Add-ThirdPartyLicenses')
+      $copy = @(Get-FunctionCommands $script:ast $functionName 'Copy-MsvcRuntimeNotice')
+      $tree.Count | Should -Be 1
+      $copy.Count | Should -Be 1
+      $copy[0].Extent.StartOffset | Should -BeGreaterThan $tree[0].Extent.StartOffset
+      (Get-FunctionCommands $script:ast $functionName 'Assert-PackageMsvcRuntimeNotice').Count | Should -Be 1
+    }
   }
 
   It 'ships no setup from a GPU candidate' {

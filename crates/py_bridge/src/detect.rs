@@ -2,8 +2,8 @@
 //! it, the one name that may fall back.
 
 use anyhow::{bail, Result};
-use kataglyphis_core::detection::Detection;
-use kataglyphis_inference::person_detection::PersonDetector;
+pub use kataglyphis_core::detection::Detection;
+use kataglyphis_inference::person_detection::{self, PersonDetector};
 
 /// The lowest score a detection may have, as the app's `detect_rgba` floor.
 pub const SCORE_FLOOR: f32 = 0.25;
@@ -11,7 +11,7 @@ pub const SCORE_FLOOR: f32 = 0.25;
 /// Every device name [`Detector::load`] takes on this target: `auto`, the ORT devices, then `tract`.
 pub fn devices() -> Vec<&'static str> {
     let mut names = vec!["auto"];
-    names.extend_from_slice(kataglyphis_inference::person_detection::ort_devices());
+    names.extend_from_slice(person_detection::ort_devices());
     names.push("tract");
     names
 }
@@ -35,7 +35,8 @@ impl Detector {
     /// Loads `model_path` on `device`; a named ORT device runs or fails, never a silent CPU session.
     pub fn load(model_path: &str, device: &str) -> Result<Self> {
         let device = device.trim().to_ascii_lowercase();
-        if !devices().contains(&device.as_str()) {
+        // A name past the list is a further card's, such as `cuda:1`.
+        if device != "tract" && person_detection::known_device(&device).is_err() {
             bail!(
                 "unknown device '{device}'; this build takes {}",
                 devices().join(", ")
@@ -98,18 +99,18 @@ impl Detector {
     }
 }
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_os = "android", windows))]
 fn load_ort(model_path: &str, device: &str) -> Result<PersonDetector> {
     PersonDetector::with_ort_device(model_path, device)
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
 fn load_ort(_model_path: &str, device: &str) -> Result<PersonDetector> {
     bail!("this build has no ONNX Runtime for device '{device}'")
 }
 
 /// ORT's own `auto` (the GPU it probes, else the CPU), then tract with ORT's reason.
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_os = "android", windows))]
 fn load_auto(model_path: &str) -> Result<(PersonDetector, Option<String>)> {
     match PersonDetector::with_ort_device(model_path, "auto") {
         Ok(detector) => Ok((detector, None)),
@@ -122,7 +123,7 @@ fn load_auto(model_path: &str) -> Result<(PersonDetector, Option<String>)> {
     }
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
 fn load_auto(model_path: &str) -> Result<(PersonDetector, Option<String>)> {
     Ok((
         PersonDetector::with_backend(model_path, Some("tract"))?,

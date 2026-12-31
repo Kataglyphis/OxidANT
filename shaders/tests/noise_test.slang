@@ -12,6 +12,8 @@ void noise_test_main(uint3 tid : SV_DispatchThreadID)
     float4 x = inputs.f32x4();
     float freq = inputs.f32();
     int octaves = inputs.i32();
+    uint2 pixel = uint2(inputs.u32(), 0u);
+    pixel.y = inputs.u32();
 
     VectorOutputs outputs = vector_outputs(tid.x);
     outputs.put(mod289(x.xyz));
@@ -20,4 +22,5 @@ void noise_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(taylorInvSqrt(x));
     outputs.put(snoise(p));
     outputs.put(fbm(p, freq, octaves));
+    outputs.put(bayer_rank(pixel));
 }

@@ -12,8 +12,8 @@ pub(crate) const PAGE_READY: &str = "webgpuDemoReady";
 pub(crate) const PAGE_FAILED: &str = "webgpuDemoFailed";
 /// The page's hook for a GPU device lost while the demo ran; only a reload makes a new one.
 pub(crate) const PAGE_LOST: &str = "webgpuDemoLost";
-/// The page's hook for a dropped file, which no picker entry names.
-pub(crate) const PAGE_DROPPED: &str = "webgpuDemoDropped";
+/// The page's hook for the end of a load, good or failed: its argument is the model on screen, which the picker then names.
+pub(crate) const PAGE_SCENE: &str = "webgpuDemoScene";
 
 /// More device pixels per CSS pixel than this, a phone's canvas, steers the render scale whatever the preset.
 pub(crate) const DENSE_PIXEL_RATIO: f64 = 2.0;
@@ -21,6 +21,11 @@ pub(crate) const DENSE_PIXEL_RATIO: f64 = 2.0;
 /// A phone's backing store, three times its CSS size: nine times the pixels a desktop canvas of that size shades.
 pub(crate) fn dense_backing_store(device_pixel_ratio: f64) -> bool {
     device_pixel_ratio > DENSE_PIXEL_RATIO
+}
+
+/// True once per load, at the first frame without it; `was_loading` keeps the last frame's answer.
+pub(crate) fn load_ended(was_loading: &mut bool, loading: bool) -> bool {
+    std::mem::replace(was_loading, loading) && !loading
 }
 
 /// `set_demo_view`'s mode names, in the editor's order.
@@ -78,6 +83,8 @@ pub(crate) struct DemoReport {
     pub(crate) skybox: bool,
     /// Whether the drawn frame runs FXAA.
     pub(crate) fxaa: bool,
+    /// The effects of [`StudioApp::apply_demo_effects`] are all on.
+    pub(crate) effects: bool,
     /// idle, building, ready or failed.
     pub(crate) trace: &'static str,
     /// The tracer's status line, or why a traced pick rasters.
@@ -87,6 +94,8 @@ pub(crate) struct DemoReport {
     /// The loaded model's library name, and whether another one is loading.
     pub(crate) model: String,
     pub(crate) loading: bool,
+    /// The running load's fetched share, when its length is known.
+    pub(crate) progress: Option<f32>,
     /// The last load's error, or empty.
     pub(crate) notice: String,
     /// The editor's layout: docked, compact or hidden.
@@ -108,6 +117,13 @@ impl StudioApp {
         self.renderer.raster_path = view.path;
         self.renderer.clouds.enabled = view.clouds;
         self.controller.auto_orbit = false;
+    }
+
+    /// The effects that no default draws, all on or all off: the computed sky, height fog and temporal anti-aliasing.
+    pub(crate) fn apply_demo_effects(&mut self, on: bool) {
+        self.renderer.atmosphere.enabled = on;
+        self.renderer.fog.enabled = on;
+        self.renderer.temporal = on;
     }
 
     /// Turns the orbit camera to `yaw_deg` and `pitch_deg` and stops the idle spin, so a test frames the sky too.
@@ -151,6 +167,9 @@ impl StudioApp {
             clouds: self.renderer.clouds.enabled,
             skybox: self.renderer.skybox_loaded(),
             fxaa: self.renderer.fxaa_runs(),
+            effects: self.renderer.atmosphere.enabled
+                && self.renderer.fog.enabled
+                && self.renderer.temporal,
             trace,
             detail: self
                 .renderer
@@ -164,6 +183,7 @@ impl StudioApp {
                 .map(|model| model.name.clone())
                 .unwrap_or_default(),
             loading: self.is_loading(),
+            progress: self.load_progress().and_then(|load| load.fraction),
             notice: match self.notice() {
                 Some(super::Notice::Error(text)) => text.clone(),
                 _ => String::new(),
@@ -281,19 +301,25 @@ mod dom {
         for (key, value) in camera_fields {
             let _ = js_sys::Reflect::set(&camera, &JsValue::from_str(key), &value);
         }
-        let fields: [(&str, JsValue); 19] = [
+        let progress = report.progress.map(f64::from);
+        let fields: [(&str, JsValue); 21] = [
             ("drawn", report.drawn.into()),
             ("picked", report.picked.into()),
             ("path", report.path.into()),
             ("clouds", report.clouds.into()),
             ("skybox", report.skybox.into()),
             ("fxaa", report.fxaa.into()),
+            ("effects", report.effects.into()),
             ("trace", report.trace.into()),
             ("detail", report.detail.as_str().into()),
             ("samples", JsValue::from_f64(report.samples as f64)),
             ("viewport", viewport.into()),
             ("model", report.model.as_str().into()),
             ("loading", report.loading.into()),
+            (
+                "progress",
+                progress.map_or(JsValue::NULL, JsValue::from_f64),
+            ),
             ("notice", report.notice.as_str().into()),
             ("layout", report.layout.into()),
             ("touch", report.touch.into()),
@@ -334,6 +360,7 @@ mod dom {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::palette as pal;
 
     const PAGE: &str = include_str!("../../web/index.html");
     const WORKER: &str = include_str!("../../web/sw.js");
@@ -341,13 +368,65 @@ mod tests {
 
     #[test]
     fn the_page_defines_every_hook_the_demo_calls() {
-        for hook in [PAGE_READY, PAGE_FAILED, PAGE_DROPPED, PAGE_LOST] {
+        for hook in [PAGE_READY, PAGE_FAILED, PAGE_SCENE, PAGE_LOST] {
             assert!(PAGE.contains(&format!("window.{hook} = ")), "{hook}");
         }
-        assert!(
-            PAGE.contains("selectedIndex = -1"),
-            "a drop must clear the picker, or its scene cannot be picked again"
+    }
+
+    #[test]
+    fn the_page_lists_the_library_in_its_order_and_one_place_for_a_visitors_file() {
+        let values: Vec<&str> = PAGE
+            .lines()
+            .filter_map(|line| {
+                line.trim()
+                    .strip_prefix(r#"<option value=""#)?
+                    .split('"')
+                    .next()
+            })
+            .collect();
+        let library = crate::app::library::ModelLibrary::web("");
+        let rows: Vec<&str> = library
+            .entries()
+            .iter()
+            .map(|e| e.display.as_str())
+            .collect();
+        assert_eq!(
+            values, rows,
+            "the page asks for a row by its option's index and names the loaded one by its value"
         );
+        assert!(
+            PAGE.contains(r#"<option id="own" hidden disabled></option>"#),
+            "a visitor's file is no row: without an option of its own the startup scene could not be picked again"
+        );
+    }
+
+    #[test]
+    fn the_page_and_its_manifest_wear_the_brands_dark_colours() {
+        assert!(PAGE.contains(":root { color-scheme: dark; }"));
+        for own in ["--kg-page:", "--kg-panel:", "--kg-text:", "border-radius"] {
+            assert!(
+                !PAGE.contains(own),
+                "brand.css sets {own}, for the editor too"
+            );
+        }
+        let [r, g, b, _] = pal::BASE.to_array();
+        let base = format!("#{r:02x}{g:02x}{b:02x}");
+        assert!(PAGE.contains(&format!(r#"<meta name="theme-color" content="{base}">"#)));
+        let manifest: serde_json::Value =
+            serde_json::from_str(MANIFEST).expect("manifest.json parses");
+        for key in ["background_color", "theme_color"] {
+            assert_eq!(manifest[key], base.as_str(), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_load_ends_once_and_only_after_it_ran() {
+        let mut was_loading = false;
+        let ends: Vec<bool> = [false, true, true, false, false, true, false]
+            .into_iter()
+            .map(|loading| load_ended(&mut was_loading, loading))
+            .collect();
+        assert_eq!(ends, [false, false, false, true, false, false, true]);
     }
 
     #[test]
@@ -356,8 +435,10 @@ mod tests {
         assert!(PAGE.contains(r#"<meta name="demo-version" content="__DEMO_VERSION__">"#));
         assert!(PAGE.contains("register('./sw.js', { updateViaCache: 'none' })"));
         assert!(PAGE.contains("import(`./pkg/kataglyphis_webgpu_renderer.js${query}`)"));
+        assert!(PAGE.contains("fetch(`./pkg/kataglyphis_webgpu_renderer_bg.wasm${query}`)"));
         assert!(
-            PAGE.contains("module_or_path: `./pkg/kataglyphis_webgpu_renderer_bg.wasm${query}`")
+            PAGE.contains(r#"<meta name="demo-wasm-bytes" content="__DEMO_WASM_BYTES__">"#),
+            "the start screen counts towards the size the stage script stamps"
         );
         assert!(WORKER.contains("`./pkg/kataglyphis_webgpu_renderer.js?v=${VERSION}`"));
         assert!(WORKER.contains("`./pkg/kataglyphis_webgpu_renderer_bg.wasm?v=${VERSION}`"));
@@ -367,12 +448,39 @@ mod tests {
         );
     }
 
+    const MASKABLE_ICON: &[u8] = include_bytes!("../../web/icons/icon-maskable-512.png");
+
+    /// Android cuts it to a shape of its own, which keeps the circle four fifths wide and nothing else for sure.
+    #[test]
+    fn the_maskable_icon_fills_its_square_and_draws_inside_the_safe_circle() {
+        let icon = image::load_from_memory(MASKABLE_ICON)
+            .expect("a PNG")
+            .into_rgba8();
+        let (width, height) = icon.dimensions();
+        // The steel and the ant are lighter than any place of the tile behind them.
+        let drawn = |pixel: &image::Rgba<u8>| pixel.0[..3].iter().any(|value| *value > 0x48);
+        let safe = 0.4 * f64::from(width);
+        let mut inside = 0;
+        for (x, y, pixel) in icon.enumerate_pixels() {
+            assert_eq!(pixel.0[3], 255, "a hole at {x}, {y}");
+            let from = |at: u32, side: u32| f64::from(at) + 0.5 - f64::from(side) / 2.0;
+            if drawn(pixel) {
+                inside += 1;
+                let reach = from(x, width).hypot(from(y, height));
+                assert!(reach < safe, "{x}, {y} is {reach:.1} from the middle");
+            }
+        }
+        assert!(inside > 10_000, "only {inside} pixels are drawn");
+    }
+
     #[test]
     fn every_file_the_worker_precaches_ships_and_each_icon_has_its_declared_size() {
         // Embedded, not read from CARGO_MANIFEST_DIR: a staged cross-built suite runs without the tree.
-        const SHIPPED: [(&str, &[u8]); 5] = [
+        const SHIPPED: [(&str, &[u8]); 8] = [
             ("index.html", include_bytes!("../../web/index.html")),
             ("manifest.json", include_bytes!("../../web/manifest.json")),
+            ("brand.css", include_bytes!("../../web/brand.css")),
+            ("sky-compass.js", include_bytes!("../../web/sky-compass.js")),
             (
                 "icons/icon-192.png",
                 include_bytes!("../../web/icons/icon-192.png"),
@@ -381,6 +489,7 @@ mod tests {
                 "icons/icon-512.png",
                 include_bytes!("../../web/icons/icon-512.png"),
             ),
+            ("icons/icon-maskable-512.png", MASKABLE_ICON),
             ("icons/icon.svg", include_bytes!("../../web/icons/icon.svg")),
         ];
         let shipped = |path: &str| SHIPPED.iter().find(|(name, _)| *name == path).map(|f| f.1);
@@ -388,7 +497,9 @@ mod tests {
             .lines()
             .filter_map(|line| line.trim().strip_prefix("'./")?.strip_suffix("',"))
             .collect();
-        assert!(precached.contains(&"index.html"), "{precached:?}");
+        for file in ["index.html", "brand.css", "sky-compass.js"] {
+            assert!(precached.contains(&file), "{file} in {precached:?}");
+        }
         for path in &precached {
             assert!(
                 shipped(path).is_some(),
@@ -499,6 +610,18 @@ mod tests {
     }
 
     #[test]
+    fn the_demos_effects_switch_together_and_the_mean_takes_fxaas_place() {
+        let Some(mut app) = super::super::frame::tests::studio() else {
+            return;
+        };
+        for on in [true, false] {
+            app.apply_demo_effects(on);
+            let report = app.demo_report();
+            assert_eq!((report.effects, report.fxaa), (on, !on));
+        }
+    }
+
+    #[test]
     fn a_phones_dense_canvas_steers_the_scale_and_a_desktop_keeps_its_preset() {
         assert!(!dense_backing_store(1.0));
         assert!(!dense_backing_store(DENSE_PIXEL_RATIO), "a 200 % laptop");
@@ -531,9 +654,10 @@ mod tests {
             (
                 report.model.as_str(),
                 report.loading,
+                report.progress,
                 report.notice.as_str()
             ),
-            ("Colosseum", false, "")
+            ("Colosseum", false, None, "")
         );
         assert_eq!(
             (report.layout, report.touch, report.menu_height),

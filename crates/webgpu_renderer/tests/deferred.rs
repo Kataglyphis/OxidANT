@@ -6,9 +6,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glam::Vec4;
+use kataglyphis_render_core::framing::NEAR_FAR_RATIO;
 use kataglyphis_webgpu_renderer::render::forward::{RasterPath, ShaderSources};
 use kataglyphis_webgpu_renderer::render::fxaa::FxaaMode;
-use kataglyphis_webgpu_renderer::scene::{AlphaMode, CpuSampler, CpuTextureRef, Vertex};
+use kataglyphis_webgpu_renderer::scene::{
+    AlphaMode, CpuSampler, CpuTextureRef, MaterialLayers, Vertex,
+};
 use kataglyphis_webgpu_renderer::{
     load_gltf, CpuMaterial, CpuPrimitive, CpuScene, CpuTexture, EquirectImage, ForwardRenderer,
     GpuContext, OrbitCamera,
@@ -226,6 +229,31 @@ fn deferred_matches_forward_on_the_shadowed_plane() {
         low_sun,
     );
     assert_parity("cube_on_plane", &p);
+}
+
+/// Deferred rebuilds each position from the depth. Between planes as far apart as the framing fits them, a depth from
+/// 0 to 1 is too coarse for that: the shadow lookup strays into the surface, and stripes cross the lit faces. It left
+/// this view 22 levels off away from the edges, where 0.09 are left.
+#[test]
+fn deferred_matches_forward_between_the_planes_the_framing_fits() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let far = 20.0;
+    let camera = OrbitCamera {
+        yaw_deg: 90.0,
+        pitch_deg: 25.0,
+        radius: 11.0,
+        near: far / NEAR_FAR_RATIO,
+        far,
+        ..OrbitCamera::default()
+    };
+    let front_sun = |_: &GpuContext, renderer: &mut ForwardRenderer| {
+        renderer.light_dir_ambient = Vec4::new(0.55, 1.0, 0.65, 0.15);
+        renderer.shadows.strength = 1.0;
+    };
+    let p = measure(&gpu, &scene("moving_parts.gltf"), &camera, front_sun);
+    assert_parity("moving_parts, framed", &p);
 }
 
 #[test]
@@ -591,6 +619,102 @@ fn a_double_sided_mask_card_shows_its_back_in_deferred() {
     );
 }
 
+/// A tinted, half-strength dielectric crosses the G-buffer: both paths shade it alike, and unlike the plain one.
+#[test]
+fn deferred_matches_forward_on_a_tinted_dielectric() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let mut scene = scene("cube.gltf");
+    let mut shade = |dielectric: [f32; 4]| {
+        for primitive in &mut scene.primitives {
+            primitive.material.metallic_factor = 0.0;
+            primitive.material.roughness_factor = 0.3;
+            primitive.material.dielectric = dielectric;
+        }
+        let p = measure(&gpu, &scene, &OrbitCamera::default(), |_, _| {});
+        assert_parity("a dielectric cube", &p);
+        let mut renderer = ForwardRenderer::new(&gpu, W, H);
+        renderer.upload_scene(&gpu, &scene);
+        frame(
+            &gpu,
+            &mut renderer,
+            RasterPath::Deferred,
+            &OrbitCamera::default(),
+        )
+    };
+    let plain = shade([0.04, 0.04, 0.04, 1.0]);
+    let tinted = shade([0.5, 0.1, 0.0, 0.5]);
+    let changed = pixels(&plain)
+        .iter()
+        .zip(pixels(&tinted))
+        .filter(|(a, b)| max_channel_diff(a, b) > 8)
+        .count();
+    assert!(changed > 500, "the tint changed only {changed} pixels");
+}
+
+/// The G-buffer has no room for layers, so deferred draws layered surfaces again over their own depth: as forward does,
+/// behind what hides them and cut out where their mask says so.
+#[test]
+fn deferred_matches_forward_on_layered_surfaces() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let mut on_plane = scene("cube_on_plane.gltf");
+    let count = on_plane.primitives.len();
+    assert!(count > 1, "the scene needs one surface before another");
+    let coated = |material: &mut CpuMaterial, clearcoat: f32| {
+        material.metallic_factor = 0.0;
+        material.roughness_factor = 0.8;
+        material.layers = MaterialLayers {
+            clearcoat,
+            clearcoat_roughness: 0.25,
+            ..MaterialLayers::NONE
+        };
+    };
+    let draw = |scene: &CpuScene, name: &str| {
+        let camera = OrbitCamera::default();
+        assert_parity(name, &measure(&gpu, scene, &camera, |_, _| {}));
+        let mut renderer = ForwardRenderer::new(&gpu, W, H);
+        renderer.upload_scene(&gpu, scene);
+        frame(&gpu, &mut renderer, RasterPath::Deferred, &camera)
+    };
+    let mut bare = on_plane.clone();
+    for primitive in &mut bare.primitives {
+        coated(&mut primitive.material, 0.0);
+    }
+    let bare = draw(&bare, "bare surfaces");
+    for only in 0..count {
+        for (i, primitive) in on_plane.primitives.iter_mut().enumerate() {
+            coated(&mut primitive.material, if i == only { 1.0 } else { 0.0 });
+        }
+        let frame = draw(&on_plane, &format!("coat on surface {only} alone"));
+        let changed = pixels(&bare)
+            .iter()
+            .zip(pixels(&frame))
+            .filter(|(a, b)| max_channel_diff(a, b) > 4)
+            .count();
+        assert!(changed > 500, "coat {only} changed {changed} pixels");
+    }
+    let mut brushed = scene("cube.gltf");
+    for primitive in &mut brushed.primitives {
+        primitive.material.metallic_factor = 1.0;
+        primitive.material.roughness_factor = 0.4;
+        primitive.material.layers.anisotropy = 0.8;
+        primitive.material.layers.anisotropy_rotation = 0.6;
+    }
+    draw(&brushed, "a brushed cube");
+    let mut cut = back_facing_card(true);
+    coated(&mut cut.material, 0.0);
+    cut.material.layers.sheen_color = [0.2, 0.4, 0.9];
+    cut.material.layers.sheen_roughness = 0.6;
+    let cut = CpuScene {
+        primitives: vec![cut],
+        ..CpuScene::default()
+    };
+    draw(&cut, "a cutout with a sheen");
+}
+
 /// An unlit material is exactly its base colour on the deferred path too, whatever the light does.
 #[test]
 fn an_unlit_material_ignores_the_light_in_deferred() {
@@ -862,11 +986,11 @@ fn each_path_holds_only_its_own_targets_and_deferred_clouds_alias_the_gbuffer() 
     };
     let forward = bytes_of(RasterPath::Forward);
     let deferred = bytes_of(RasterPath::Deferred);
-    // Bloom's pair 16 and SSAO's pair 2 bytes a half-size pixel, on either path.
-    let post = 18 * (w / 2) * (h / 2);
+    // Bloom's pair 16 and SSAO's pair 16 bytes a half-size pixel, on either path.
+    let post = 32 * (w / 2) * (h / 2);
     // MSAA HDR 32 and depth 16, HDR 8, depth 4, SSAO's prepass depth 4, spread 8, clouds 8 and FXAA's input 4.
     assert_eq!(forward, 84 * w * h + post);
-    // HDR 8, depth 4, the G-buffer 20 and FXAA's input 4; the clouds' 8 reuse the G-buffer normal's texture.
-    assert_eq!(deferred, 36 * w * h + post);
+    // HDR 8, depth 4, the G-buffer 24 and FXAA's input 4; the clouds' 8 reuse the G-buffer normal's texture.
+    assert_eq!(deferred, 40 * w * h + post);
     assert_eq!(bytes_of(RasterPath::Forward), forward);
 }

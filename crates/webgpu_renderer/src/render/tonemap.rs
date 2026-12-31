@@ -11,47 +11,18 @@ use crate::render::pipeline_desc::{self, FullscreenPipeline};
 
 // The ACES pair lives in render_core, which the C++ engine's bridge links; these paths keep their names.
 pub use kataglyphis_render_core::color::{aces_tonemap, aces_tonemap_inverse, ACES_COEFFICIENTS};
-
-/// The display transform the tonemap applies, `tonemappers.slang`'s `TONEMAPPER_*` in this order.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Tonemapper {
-    /// Narkowicz's ACES fit; the photo skybox enters as its inverse whatever the pick.
-    #[default]
-    Aces,
-    /// Khronos PBR Neutral: a base colour under unit white light shows unchanged below its compression.
-    PbrNeutral,
-    /// Troy Sobotka's AgX with its default look: highlights desaturate towards white.
-    Agx,
-}
-
-impl Tonemapper {
-    /// The editor's order.
-    pub const ALL: [Self; 3] = [Self::Aces, Self::PbrNeutral, Self::Agx];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Aces => "ACES",
-            Self::PbrNeutral => "PBR Neutral",
-            Self::Agx => "AgX",
-        }
-    }
-
-    /// The value `TonemapUniforms.display.x` carries.
-    pub fn shader_index(self) -> u32 {
-        match self {
-            Self::Aces => 0,
-            Self::PbrNeutral => 1,
-            Self::Agx => 2,
-        }
-    }
-}
+pub use kataglyphis_render_core::picture_settings::Tonemapper;
 
 /// What the tonemap shows and how it encodes it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DisplaySettings {
     pub tonemapper: Tonemapper,
     /// An 8x8 Bayer dither in the encoded domain, so an 8-bit target shows no bands in a gradient.
     pub dither: bool,
+    /// Colours along an edge of the bound colour table, 0 without one, and how much of its grade shows.
+    pub table: (u32, f32),
+    /// Encodes the picture as it is, a debug view's: no exposure, bloom, tonemapper or dither.
+    pub plain: bool,
 }
 
 impl Default for DisplaySettings {
@@ -59,9 +30,14 @@ impl Default for DisplaySettings {
         Self {
             tonemapper: Tonemapper::Aces,
             dither: true,
+            table: (0, 0.0),
+            plain: false,
         }
     }
 }
+
+/// `tonemap.slang`'s `DISPLAY_PLAIN`.
+const DISPLAY_PLAIN: u32 = 2;
 
 /// `tonemap.slang`'s `TonemapUniforms`.
 #[repr(C)]
@@ -91,6 +67,26 @@ impl TonemapShaders {
     }
 }
 
+/// `size` texels along each axis of a 3D texture that [`TonemapPass`] reads its colours from.
+pub(crate) fn color_table(device: &wgpu::Device, size: u32) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        // TEXTURE_2D_SHAPE_OK: a cube of colours.
+        label: Some("color_table"),
+        size: wgpu::Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: size,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D3,
+        // Its texels as the file has them; the shader blends them itself.
+        format: wgpu::TextureFormat::Rgba32Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
+
 pub struct TonemapPass {
     pipeline: wgpu::RenderPipeline,
     /// What `pipeline` and the FXAA pass are built from.
@@ -104,6 +100,8 @@ pub struct TonemapPass {
     /// Whether the shader must gamma-encode itself: WebGPU canvases have no sRGB surface format.
     encode_srgb: bool,
     output_format: wgpu::TextureFormat,
+    /// The brightest an HDR surface shows in paper whites; 0 draws the SDR picture.
+    hdr_peak: f32,
     /// Built the first frame FXAA filters, and kept.
     fxaa: Option<FxaaPass>,
 }
@@ -135,6 +133,13 @@ impl TonemapPass {
                 // Exposure stays on the GPU, so no frame waits on a readback.
                 bind_layout::storage_buffer(5, wgpu::ShaderStages::FRAGMENT, true),
                 bind_layout::texture_2d(6, wgpu::ShaderStages::FRAGMENT, true),
+                bind_layout::texture(
+                    7,
+                    wgpu::ShaderStages::FRAGMENT,
+                    wgpu::TextureSampleType::Float { filterable: false },
+                    wgpu::TextureViewDimension::D3,
+                    false,
+                ),
             ],
         });
 
@@ -164,8 +169,14 @@ impl TonemapPass {
             bound_inputs: None,
             encode_srgb: !output_format.is_srgb(),
             output_format,
+            hdr_peak: 0.0,
             fxaa: None,
         }
+    }
+
+    /// Lets the highlights run up to `peak` paper whites from the next frame on; 0 is SDR.
+    pub fn set_hdr_peak(&mut self, peak: f32) {
+        self.hdr_peak = peak;
     }
 
     /// Rebuilds from `shaders` unless built from them already; the bind group and its inputs stay.
@@ -205,6 +216,12 @@ impl TonemapPass {
             .prepare(gpu, input, width, height);
     }
 
+    /// Lets the last frame's targets go, while another pass tonemaps.
+    pub fn release_inputs(&mut self) {
+        (self.bind_group, self.bound_inputs) = (None, None);
+        self.release_fxaa();
+    }
+
     /// Lets FXAA's intermediate go, on a frame that does not filter.
     pub fn release_fxaa(&mut self) {
         if let Some(fxaa) = self.fxaa.as_mut() {
@@ -236,23 +253,25 @@ impl TonemapPass {
         let uniforms = TonemapUniforms {
             params: [
                 bloom_strength,
-                // params.y: SSAO, which the scene passes apply to the ambient light since it stopped compositing here.
-                0.0,
+                display.table.1.clamp(0.0, 1.0),
                 if clouds { 1.0 } else { 0.0 },
                 // params.w: `encode_srgb`, fixed at creation but carried in the spare slot.
                 if self.encode_srgb { 1.0 } else { 0.0 },
             ],
             display: [
                 display.tonemapper.shader_index(),
-                u32::from(display.dither),
-                0,
-                0,
+                match (display.plain, display.dither) {
+                    (true, _) => DISPLAY_PLAIN,
+                    (false, dither) => u32::from(dither),
+                },
+                display.table.0,
+                self.hdr_peak.to_bits(),
             ],
         };
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
     }
 
-    /// (Re)binds the HDR, bloom, exposure and cloud inputs; call whenever they are recreated.
+    /// (Re)binds the HDR, bloom, exposure and cloud inputs and the colour table; call whenever they are recreated.
     pub fn set_input(
         &mut self,
         gpu: &GpuContext,
@@ -260,6 +279,7 @@ impl TonemapPass {
         bloom_view: &wgpu::TextureView,
         exposure_buffer: &wgpu::Buffer,
         cloud_view: &wgpu::TextureView,
+        table_view: &wgpu::TextureView,
     ) {
         self.bound_inputs = None;
         self.bind_group = Some(gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -289,6 +309,10 @@ impl TonemapPass {
                 wgpu::BindGroupEntry {
                     binding: 6,
                     resource: wgpu::BindingResource::TextureView(cloud_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::TextureView(table_view),
                 },
             ],
         }));

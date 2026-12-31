@@ -191,6 +191,10 @@ def cos(x: Real) -> Real:
     return Real(math.cos(x.v))
 
 
+def atan2(y: Real, x: Real) -> Real:
+    return Real(math.atan2(y.v, x.v))
+
+
 def floor(x: Real) -> Real:
     return Real(math.floor(x.v))
 
@@ -315,10 +319,11 @@ def geometry_smith_k(n_dot_v: Real, n_dot_l: Real, k: Real) -> Real:
     return g1 * g2
 
 
-def fresnel_schlick(cos_theta: Real, f0: Vec) -> Vec:
+def fresnel_schlick(cos_theta: Real, reflectance: Vec) -> Vec:
     if not 0.0 <= 1.0 - cos_theta.v <= 1.0:
         visit("fresnel clamp")
-    return f0 + (1.0 - f0) * pow_(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0)
+    grazing = Vec(reflectance.w, reflectance.w, reflectance.w)
+    return reflectance.xyz + (grazing - reflectance.xyz) * pow_(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0)
 
 
 @dataclass
@@ -329,14 +334,14 @@ class Surface:
     albedo: Vec
     metallic: Real
     roughness: Real
-    f0: Vec
+    reflectance: Vec
 
 
-def ggx_single_scatter(n_dot_v: Real, n_dot_l: Real, n_dot_h: Real, h_dot_v: Real, roughness: Real, f0: Vec,
-                       k: Real) -> Vec:
+def ggx_single_scatter(n_dot_v: Real, n_dot_l: Real, n_dot_h: Real, h_dot_v: Real, roughness: Real,
+                       reflectance: Vec, k: Real) -> Vec:
     d = distribution_ggx(n_dot_h, roughness)
     g = geometry_smith_k(n_dot_v, n_dot_l, k)
-    f = fresnel_schlick(h_dot_v, f0)
+    f = fresnel_schlick(h_dot_v, reflectance)
     return f * (d * g) / rmax(4.0 * n_dot_v * n_dot_l, 1e-6)
 
 
@@ -367,14 +372,14 @@ def ggx_energy(n_dot_v: Real, roughness: Real) -> Vec:
     return ggx_energy_fit(ggx_energy_coordinates(n_dot_v, roughness))
 
 
-def multiscatter_gain(energy: Vec, f0: Vec) -> Vec:
+def multiscatter_gain(energy: Vec, reflectance: Vec) -> Vec:
     if (energy.x + energy.y).v < f32(1e-3):
         visit("gain floor")
-    return 1.0 + f0 * (1.0 / rmax(energy.x + energy.y, 1e-3) - 1.0)
+    return 1.0 + reflectance.xyz * (1.0 / rmax(energy.x + energy.y, 1e-3) - 1.0)
 
 
-def specular_albedo(energy: Vec, f0: Vec) -> Vec:
-    return multiscatter_gain(energy, f0) * (f0 * energy.x + energy.y)
+def specular_albedo(energy: Vec, reflectance: Vec) -> Vec:
+    return multiscatter_gain(energy, reflectance) * (reflectance.xyz * energy.x + reflectance.w * energy.y)
 
 
 def brdf_smith_k(s: Surface, radiance: Vec, k: Real) -> Vec:
@@ -387,9 +392,10 @@ def brdf_smith_k(s: Surface, radiance: Vec, k: Real) -> Vec:
     h_dot_v = rmax(dot(h, s.v), 0.0)
     r = min_roughness(s.roughness)
     energy = ggx_energy(n_dot_v, r)
-    single = ggx_single_scatter(n_dot_v, n_dot_l, n_dot_h, h_dot_v, r, s.f0, k)
-    specular = multiscatter_gain(energy, s.f0) * single
-    diffuse = each(saturate, 1.0 - specular_albedo(energy, s.f0)) * (1.0 - s.metallic) * lambert_diffuse(s.albedo)
+    single = ggx_single_scatter(n_dot_v, n_dot_l, n_dot_h, h_dot_v, r, s.reflectance, k)
+    specular = multiscatter_gain(energy, s.reflectance) * single
+    diffuse = each(saturate, 1.0 - specular_albedo(energy, s.reflectance)) * (1.0 - s.metallic)
+    diffuse = diffuse * lambert_diffuse(s.albedo)
     return (diffuse + specular) * radiance * n_dot_l
 
 
@@ -477,110 +483,10 @@ def fbm(p: Vec, freq: Real, octaves: int) -> Real:
     return noise
 
 
-# ---- common/path_estimator.slang ----
-
-
-def path_rng_seed(pixel_index: int, stream: int) -> int:
-    return (pixel_index + stream * 2654435769) & M32
-
-
-def rng_next(state: int) -> tuple[Real, int]:
-    state = (state * 747796405 + 1) & M32
-    word = (((state >> ((state >> 28) + 4)) ^ state) * 277803737) & M32
-    word = (word >> 22) ^ word
-    return Real(float(word)) / 4294967295.0, state
-
-
-def russian_roulette_survives(bounce: int, throughput: Vec, rng: int) -> tuple[bool, Vec, int]:
-    if bounce < 3:
-        visit("roulette not yet")
-        return True, throughput, rng
-    survival = clamp(rmax(throughput.x, rmax(throughput.y, throughput.z)), 0.05, 0.95)
-    drawn, rng = rng_next(rng)
-    if below(survival, drawn, "roulette"):
-        visit("roulette ends the path")
-        return False, throughput, rng
-    visit("roulette keeps the path")
-    return True, throughput / survival, rng
-
-
-def orthonormal_basis(n: Vec) -> tuple[Vec, Vec]:
-    s = real(1.0 if n.z.v >= 0.0 else -1.0)
-    a = -1.0 / (s + n.z)
-    c = n.x * n.y * a
-    return Vec(1.0 + s * n.x * n.x * a, s * c, -s * n.x), Vec(c, s + n.y * n.y * a, -n.y)
-
-
-def sample_ggx_visible_normal(v: Vec, alpha: Real, u: Vec) -> Vec:
-    vh = normalize(Vec(alpha * v.x, alpha * v.y, v.z))
-    length_squared = vh.x * vh.x + vh.y * vh.y
-    if length_squared.v > 0.0:
-        t1 = Vec(-vh.y, vh.x, 0.0) / sqrt(length_squared)
-    else:
-        visit("view along the normal")
-        t1 = Vec(1.0, 0.0, 0.0)
-    t2 = cross(vh, t1)
-    r = sqrt(u.x)
-    phi = 2.0 * real(PI) * u.y
-    p1 = r * cos(phi)
-    p2 = r * sin(phi)
-    s = 0.5 * (1.0 + vh.z)
-    p2 = (1.0 - s) * sqrt(rmax(1.0 - p1 * p1, 0.0)) + s * p2
-    nh = t1 * p1 + t2 * p2 + vh * sqrt(rmax(1.0 - p1 * p1 - p2 * p2, 0.0))
-    return normalize(Vec(alpha * nh.x, alpha * nh.y, rmax(nh.z, 1e-6)))
-
-
-def ggx_visible_normal_pdf(n_dot_v: Real, n_dot_h: Real, alpha: Real) -> Real:
-    a2 = alpha * alpha
-    d = n_dot_h * n_dot_h * (a2 - 1.0) + 1.0
-    ndf = a2 / (PI * d * d)
-    g1 = 2.0 * n_dot_v / (n_dot_v + sqrt(a2 + (1.0 - a2) * n_dot_v * n_dot_v))
-    return ndf * g1 / (4.0 * n_dot_v)
-
-
-def specular_lobe_probability(albedo: Vec, metallic: Real, f0: Vec, n_dot_v: Real) -> Real:
-    luma = Vec(0.2126, 0.7152, 0.0722)
-    fresnel = fresnel_schlick(n_dot_v, f0)
-    specular = dot(fresnel, luma)
-    diffuse = dot((1.0 - fresnel) * (1.0 - metallic) * albedo, luma)
-    return clamp(specular / rmax(specular + diffuse, 1e-6), 0.1, 1.0)
-
-
-def bounce_direction(s: Surface, specular: Real, rng: int) -> tuple[Vec, int]:
-    t, b = orthonormal_basis(s.n)
-    lobe, rng = rng_next(rng)
-    if below(lobe, specular, "lobe"):
-        visit("specular lobe")
-        local = Vec(dot(s.v, t), dot(s.v, b), dot(s.v, s.n))
-        u0, rng = rng_next(rng)
-        u1, rng = rng_next(rng)
-        h = sample_ggx_visible_normal(local, s.roughness * s.roughness, Vec(u0, u1))
-        return reflect(-s.v, t * h.x + b * h.y + s.n * h.z), rng
-    visit("diffuse lobe")
-    u0, rng = rng_next(rng)
-    theta = 2.0 * real(PI) * u0
-    u1, rng = rng_next(rng)
-    z = 2.0 * u1 - 1.0
-    r = sqrt(rmax(1.0 - z * z, 0.0))
-    direction = s.n + Vec(r * cos(theta), r * sin(theta), z)
-    return (s.n if below(dot(direction, direction), 1e-8, "lobe tip") else direction), rng
-
-
-def sample_bounce(s: Surface, face_normal: Vec, rng: int) -> tuple[Vec, Vec, int]:
-    """`s.l` is unused and `s.f0` is overwritten: the bounce derives f0 from the albedo itself."""
-    s.f0 = Vec(0.04, 0.04, 0.04) + (s.albedo - Vec(0.04, 0.04, 0.04)) * s.metallic
-    n_dot_v = rmax(dot(s.n, s.v), 1e-4)
-    specular = specular_lobe_probability(s.albedo, s.metallic, s.f0, n_dot_v)
-    direction, rng = bounce_direction(s, specular, rng)
-    s.l = normalize(direction)
-    n_dot_l = dot(s.n, s.l)
-    if not below(0.0, n_dot_l, "below the surface") or not below(0.0, dot(face_normal, s.l), "below the face"):
-        visit("the path ends below a surface")
-        return s.l, Vec(0.0, 0.0, 0.0), rng
-    n_dot_h = rmax(dot(s.n, normalize(s.v + s.l)), 0.0)
-    pdf = specular * ggx_visible_normal_pdf(n_dot_v, n_dot_h, s.roughness * s.roughness)
-    pdf = pdf + (1.0 - specular) * n_dot_l / PI
-    return s.l, brdf_sampled(s) / rmax(pdf, 1e-6), rng
+def bayer_rank(x: int, y: int) -> int:
+    y &= 7
+    v = (x & 7) ^ y
+    return ((v & 1) << 5) | ((y & 1) << 4) | ((v & 2) << 2) | ((y & 2) << 1) | ((v & 4) >> 1) | ((y & 4) >> 2)
 
 
 # ---- common/hdr_safe.slang ----
@@ -590,6 +496,14 @@ HDR_MAX = 65000.0
 
 def bits_to_f32(word: int) -> float:
     return struct.unpack("<f", struct.pack("<I", word & M32))[0]
+
+
+def clamp_sample(radiance: Vec, limit: Real) -> Vec:
+    peak = rmax(radiance.x, rmax(radiance.y, radiance.z))
+    if limit.v > 0.0 and below(limit, peak, "the sample against the firefly clamp"):
+        visit("a firefly clamped")
+        return radiance * (limit / peak)
+    return radiance
 
 
 def hdr_safe(words: Sequence[int]) -> Vec:
@@ -668,8 +582,9 @@ def mul_mat_vec(rows: Sequence[Vec], v: Vec) -> Vec:
 
 
 def camera_ray(clip_to_world: Sequence[Vec], ndc: Vec) -> tuple[Vec, Vec, Real]:
-    near = mul_mat_vec(clip_to_world, Vec(ndc.x, ndc.y, 0.0, 1.0))
-    far = mul_mat_vec(clip_to_world, Vec(ndc.x, ndc.y, 1.0, 1.0))
+    # The depth is reversed: 1 on the near plane, 0 on the far one.
+    near = mul_mat_vec(clip_to_world, Vec(ndc.x, ndc.y, 1.0, 1.0))
+    far = mul_mat_vec(clip_to_world, Vec(ndc.x, ndc.y, 0.0, 1.0))
     origin = near.xyz / near.w
     span = far.xyz / far.w - origin
     return origin, normalize(span), sqrt(dot(span, span))
@@ -703,8 +618,9 @@ def hemisphere_irradiance(n: Vec) -> Vec:
 # ---- common/ambient.slang ----
 
 
-def ambient_split_sum(irradiance: Vec, reflection: Vec, albedo: Vec, metallic: Real, f0: Vec, energy: Vec) -> Vec:
-    spec = specular_albedo(energy, f0)
+def ambient_split_sum(irradiance: Vec, reflection: Vec, albedo: Vec, metallic: Real, reflectance: Vec,
+                      energy: Vec) -> Vec:
+    spec = specular_albedo(energy, reflectance)
     diffuse = each(saturate, 1.0 - spec) * (1.0 - metallic) * albedo * irradiance
     return diffuse + reflection * spec
 
@@ -712,7 +628,7 @@ def ambient_split_sum(irradiance: Vec, reflection: Vec, albedo: Vec, metallic: R
 def analytic_ambient(s: Surface, energy: Vec) -> Vec:
     irradiance = hemisphere_irradiance(s.n)
     reflection = lerp(sky_gradient(reflect(-s.v, s.n)), irradiance, s.roughness * s.roughness)
-    return ambient_split_sum(irradiance, reflection, s.albedo, s.metallic, s.f0, energy)
+    return ambient_split_sum(irradiance, reflection, s.albedo, s.metallic, s.reflectance, energy)
 
 
 # ---- common/gltf_material.slang ----

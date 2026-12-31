@@ -57,6 +57,7 @@ pub mod ffi {
     #[derive(Clone, Copy, Debug, PartialEq)]
     struct QualityKnobs {
         raster_path: RasterPath,
+        temporal: bool,
         fxaa: FxaaMode,
         ssao_strength: f32,
         bloom_strength: f32,
@@ -65,6 +66,7 @@ pub mod ffi {
         shadow_resolution: u32,
         shadow_cascades: u32,
         pcf_radius: u32,
+        soft_edges: bool,
         scale: f32,
         auto_scale: bool,
     }
@@ -165,6 +167,7 @@ fn bridged(knobs: &CoreKnobs) -> ffi::QualityKnobs {
             CoreRasterPath::Forward => ffi::RasterPath::Forward,
             CoreRasterPath::Deferred => ffi::RasterPath::Deferred,
         },
+        temporal: knobs.temporal,
         fxaa: match knobs.fxaa {
             CoreFxaaMode::Off => ffi::FxaaMode::Off,
             CoreFxaaMode::Deferred => ffi::FxaaMode::Deferred,
@@ -176,6 +179,7 @@ fn bridged(knobs: &CoreKnobs) -> ffi::QualityKnobs {
         shadow_resolution: knobs.shadow_resolution,
         shadow_cascades: knobs.shadow_cascades,
         pcf_radius: knobs.pcf_radius,
+        soft_edges: knobs.soft_edges,
         scale: knobs.render_scale.scale,
         auto_scale: knobs.render_scale.auto,
     }
@@ -196,6 +200,7 @@ fn core(knobs: ffi::QualityKnobs) -> Option<CoreKnobs> {
     };
     Some(CoreKnobs {
         raster_path,
+        temporal: knobs.temporal,
         fxaa,
         ssao_strength: knobs.ssao_strength,
         bloom_strength: knobs.bloom_strength,
@@ -203,6 +208,7 @@ fn core(knobs: ffi::QualityKnobs) -> Option<CoreKnobs> {
         shadow_resolution: knobs.shadow_resolution,
         shadow_cascades: knobs.shadow_cascades,
         pcf_radius: knobs.pcf_radius,
+        soft_edges: knobs.soft_edges,
         render_scale: RenderScale {
             scale: knobs.scale,
             auto: knobs.auto_scale,
@@ -238,11 +244,12 @@ mod tests {
         let ultra = row(ffi::QualityPreset::Ultra).knobs;
         assert_eq!(
             (
+                ultra.temporal,
                 ultra.shadow_resolution,
                 ultra.shadow_cascades,
                 ultra.pcf_radius
             ),
-            (4096, 3, 3)
+            (true, 4096, 3, 3)
         );
     }
 
@@ -260,6 +267,12 @@ mod tests {
         let mut high = row(ffi::QualityPreset::High).knobs;
         high.scale = 0.9;
         assert!(matching_preset(high).custom, "a fixed scale is compared");
+        let mut smoothed = row(ffi::QualityPreset::High).knobs;
+        smoothed.temporal = true;
+        assert!(matching_preset(smoothed).custom);
+        let mut hard_edged = row(ffi::QualityPreset::High).knobs;
+        hard_edged.soft_edges = false;
+        assert!(matching_preset(hard_edged).custom);
         let mut stray = row(ffi::QualityPreset::High).knobs;
         stray.fxaa = ffi::FxaaMode { repr: 7 };
         assert!(matching_preset(stray).custom);
@@ -269,7 +282,7 @@ mod tests {
     }
 
     #[test]
-    fn every_fxaa_mode_crosses_to_render_cores() {
+    fn every_fxaa_mode_crosses_to_render_cores_and_back() {
         let mut knobs = row(ffi::QualityPreset::High).knobs;
         for (mode, core_mode) in [
             (ffi::FxaaMode::Off, CoreFxaaMode::Off),
@@ -277,7 +290,8 @@ mod tests {
             (ffi::FxaaMode::Always, CoreFxaaMode::Always),
         ] {
             knobs.fxaa = mode;
-            assert_eq!(core(knobs).map(|knobs| knobs.fxaa), Some(core_mode));
+            let crossed = core(knobs).unwrap();
+            assert_eq!((crossed.fxaa, bridged(&crossed).fxaa), (core_mode, mode));
         }
     }
 

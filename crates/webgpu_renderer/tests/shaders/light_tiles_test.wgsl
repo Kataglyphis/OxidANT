@@ -65,7 +65,7 @@ fn tile_lights_0( grid_1 : PatternGrid_0,  fragCoord_0 : vec2<f32>,  tileW_0 : u
     }
     var entry_0 : vec2<u32> = PatternGrid_entry_0(grid_1, min(u32(fragCoord_0.y) / u32(16), tileH_0 - u32(1)) * tileW_0 + min(u32(fragCoord_0.x) / u32(16), tileW_0 - u32(1)));
     var _S4 : u32 = entry_0.x;
-    if(_S4 <= u32(32))
+    if((_S4 <= u32(32)))
     {
         lights_1.count_1 = _S4;
         lights_1.offset_0 = entry_0.y;
@@ -93,23 +93,16 @@ fn VectorInputs_u32_0( this_2 : ptr<function, VectorInputs_0>) -> u32
     return word_0;
 }
 
-fn VectorInputs_u32_1( this_3 : ptr<function, VectorInputs_0>) -> u32
+fn VectorInputs_f32_0( this_3 : ptr<function, VectorInputs_0>) -> f32
 {
-    var word_1 : u32 = vectorInputs_0[(*this_3).at_1];
-    (*this_3).at_1 = (*this_3).at_1 + u32(1);
-    return word_1;
-}
-
-fn VectorInputs_f32_0( this_4 : ptr<function, VectorInputs_0>) -> f32
-{
-    var _S5 : u32 = VectorInputs_u32_1(&((*this_4)));
+    var _S5 : u32 = VectorInputs_u32_0(&((*this_3)));
     return (bitcast<f32>((_S5)));
 }
 
-fn VectorInputs_f32x2_0( this_5 : ptr<function, VectorInputs_0>) -> vec2<f32>
+fn VectorInputs_f32x2_0( this_4 : ptr<function, VectorInputs_0>) -> vec2<f32>
 {
-    var x_0 : f32 = VectorInputs_f32_0(&((*this_5)));
-    var y_0 : f32 = VectorInputs_f32_0(&((*this_5)));
+    var x_0 : f32 = VectorInputs_f32_0(&((*this_4)));
+    var y_0 : f32 = VectorInputs_f32_0(&((*this_4)));
     return vec2<f32>(x_0, y_0);
 }
 
@@ -132,10 +125,10 @@ fn vector_outputs_0( case_index_1 : u32) -> VectorOutputs_0
     return outputs_0;
 }
 
-fn VectorOutputs_put_0( this_6 : ptr<function, VectorOutputs_0>,  word_2 : u32)
+fn VectorOutputs_put_0( this_5 : ptr<function, VectorOutputs_0>,  word_1 : u32)
 {
-    vectorOutputs_0[(*this_6).at_2] = word_2;
-    (*this_6).at_2 = (*this_6).at_2 + u32(1);
+    vectorOutputs_0[(*this_5).at_2] = word_1;
+    (*this_5).at_2 = (*this_5).at_2 + u32(1);
     return;
 }
 

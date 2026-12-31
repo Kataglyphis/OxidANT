@@ -103,10 +103,14 @@ mod tests {
 
         assert_eq!(done.files, 2);
         assert_eq!(done.raw_bytes, (script.len() + wasm.len()) as u64);
+        let size = |file: &str| std::fs::metadata(web.path().join(file)).unwrap().len();
+        let written = size("main.dart.js.gz") + size("canvaskit/skwasm.wasm.gz");
+        assert_eq!(done.gz_bytes, written);
         let js = std::fs::read(web.path().join("main.dart.js.gz")).unwrap();
         assert_eq!(gunzip(&js), script.as_bytes());
         let nested = std::fs::read(web.path().join("canvaskit/skwasm.wasm.gz")).unwrap();
         assert_eq!(gunzip(&nested), wasm);
+        assert_eq!(done.gz_bytes, (js.len() + nested.len()) as u64);
         // Under 1 KiB, and an image: the server sends both as they are.
         assert!(!web.path().join("index.html.gz").exists());
         assert!(!web.path().join("cat.png.gz").exists());

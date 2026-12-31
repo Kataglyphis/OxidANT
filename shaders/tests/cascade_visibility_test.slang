@@ -9,14 +9,31 @@ struct RampTaps : IShadowTaps
 {
     float lit(float2 uv, float reference)
     {
-        return saturate(0.5 + 2.0 * (uv.x - 0.5) - 4.0 * (reference - 0.5));
+        return ramp(uv, reference);
+    }
+
+    float depth(float2 uv)
+    {
+        return ramp_depth(uv);
     }
 };
 
+float ramp(float2 uv, float reference)
+{
+    return saturate(0.5 + 2.0 * (uv.x - 0.5) - 4.0 * (reference - 0.5));
+}
+
+float ramp_depth(float2 uv)
+{
+    return saturate(0.3 + 0.4 * uv.x);
+}
+
 // Cascades 1 and 2 span 8/3 and 8 times the input box in x and y, as each coarser cascade covers more.
-struct ScaledSpaces : ICascadeSpaces
+struct ScaledMap : ICascadeMap
 {
     float4x4 lightSpace;
+    float biasScale;
+    float2 step;
 
     float4x4 light_space(int cascade)
     {
@@ -25,6 +42,27 @@ struct ScaledSpaces : ICascadeSpaces
         m[0] = m[0] * scale;
         m[1] = m[1] * scale;
         return m;
+    }
+
+    // Each coarser layer half as lit, so the fade between two shows.
+    float lit(int cascade, float2 uv, float reference)
+    {
+        return ramp(uv, reference) / float(1 << cascade);
+    }
+
+    float depth(int cascade, float2 uv)
+    {
+        return ramp_depth(uv);
+    }
+
+    float bias_scale(int cascade)
+    {
+        return biasScale * float(cascade + 1);
+    }
+
+    float2 texel()
+    {
+        return step;
     }
 };
 
@@ -46,6 +84,7 @@ void cascade_visibility_test_main(uint3 tid : SV_DispatchThreadID)
     float biasScale = inputs.f32();
     float2 texel = inputs.f32x2();
     int radius = inputs.i32();
+    float sunTan = inputs.f32();
 
     float4x4 lightSpace = float4x4(row0, row1, row2, row3);
     CascadeHit hit = cascade_hit(lightSpace, world);
@@ -59,7 +98,11 @@ void cascade_visibility_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(cascade_bias(nDotL, biasScale));
     // y in NDC's direction on both targets only while the slope takes the target's sign.
     outputs.put(cascade_depth_slope(lightSpace, n) * float2(1.0, fullscreen_ndc_uv_y_sign()));
-    outputs.put(cascade_visibility(taps, lightSpace, hit, n, nDotL, biasScale, texel, radius));
-    ScaledSpaces spaces = { lightSpace };
-    outputs.put(uint(find_cascade(spaces, world, viewDepth, splits, count).cascade + 1));
+    outputs.put(cascade_cone_reach(lightSpace));
+    outputs.put(light_rows(cascade_depth_slope(lightSpace, n)));
+    outputs.put(cascade_visibility(taps, lightSpace, hit, n, nDotL, biasScale, texel, radius, sunTan));
+    ScaledMap map = { lightSpace, biasScale, texel };
+    outputs.put(uint(find_cascade(map, world, viewDepth, splits, count).cascade + 1));
+    outputs.put(cascade_fade(viewDepth, splits, select_cascade(viewDepth, splits, count), count));
+    outputs.put(cascaded_visibility(map, world, viewDepth, splits, count, n, nDotL, radius, sunTan));
 }

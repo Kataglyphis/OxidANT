@@ -16,12 +16,41 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 import shader_model as sm
 import shader_model_lighting as sl
+import shader_vectors_anisotropy
+import shader_vectors_blend_chance
+import shader_vectors_box_cull
+import shader_vectors_bvh
 import shader_vectors_clouds
+import shader_vectors_color_lut
+import shader_vectors_contact
+import shader_vectors_debug_view
+import shader_vectors_denoise
+import shader_vectors_emitters
+import shader_vectors_estimator
+import shader_vectors_fog
+import shader_vectors_gtao
+import shader_vectors_hdr_display
+import shader_vectors_layers
+import shader_vectors_lens
 import shader_vectors_lighting
+import shader_vectors_particles
 import shader_vectors_path
+import shader_vectors_pose
 import shader_vectors_post
+import shader_vectors_ray_cone
+import shader_vectors_screen_reflection
+import shader_vectors_shadow
+import shader_vectors_sheen
+import shader_vectors_sky_table
+import shader_vectors_sky_view
+import shader_vectors_sky_visibility
+import shader_vectors_specular_aa
 import shader_vectors_sun
+import shader_vectors_temporal
+import shader_vectors_thin_film
 import shader_vectors_tiles
+import shader_vectors_traced_occlusion
+import shader_vectors_transmission
 from shader_vector_format import (
     CHAINED,
     SMOOTH,
@@ -34,6 +63,7 @@ from shader_vector_format import (
     one,
     out,
     ports,
+    surface,
     unit,
     word,
 )
@@ -42,11 +72,6 @@ ROOT = Path(__file__).resolve().parents[1]
 VECTORS = ROOT / "shaders" / "tests" / "vectors"
 MARGIN = 1e-5
 REF_DIGITS = 12
-
-
-def surface(i: Values, l: str = "l", f0: str = "f0") -> sm.Surface:
-    return sm.Surface(sm.vec3(i["n"]), sm.vec3(i["v"]), sm.vec3(i.get(l, [0.0, 0.0, 1.0])), sm.vec3(i["albedo"]),
-                   one(i, "metallic"), one(i, "roughness"), sm.vec3(i.get(f0, [0.0, 0.0, 0.0])))
 
 
 def canonical(module: Module, name: str, raw: Values) -> Values:
@@ -159,14 +184,14 @@ def evaluate_brdf(i: Values) -> dict[str, list[float]]:
         "smith_k_analytic": flat(sm.smith_k_analytic(s.roughness)),
         "smith_k_sampled": flat(sm.smith_k_sampled(s.roughness)),
         "geometry_smith_k": flat(sm.geometry_smith_k(one(i, "n_dot_v"), one(i, "n_dot_l"), k)),
-        "fresnel_schlick": flat(sm.fresnel_schlick(one(i, "cos_theta"), s.f0)),
+        "fresnel_schlick": flat(sm.fresnel_schlick(one(i, "cos_theta"), s.reflectance)),
         "ggx_single_scatter": flat(sm.ggx_single_scatter(
-            n_dot_v, one(i, "n_dot_l"), one(i, "n_dot_h"), one(i, "cos_theta"), s.roughness, s.f0, k)),
+            n_dot_v, one(i, "n_dot_l"), one(i, "n_dot_h"), one(i, "cos_theta"), s.roughness, s.reflectance, k)),
         "ggx_energy_node": flat(sm.ggx_energy_node(sm.Vec(*i["t"]))),
         "ggx_energy_coordinates": flat(sm.ggx_energy_coordinates(n_dot_v, s.roughness)),
         "ggx_energy": flat(sm.ggx_energy(n_dot_v, s.roughness)),
-        "multiscatter_gain": flat(sm.multiscatter_gain(energy, s.f0)),
-        "specular_albedo": flat(sm.specular_albedo(energy, s.f0)),
+        "multiscatter_gain": flat(sm.multiscatter_gain(energy, s.reflectance)),
+        "specular_albedo": flat(sm.specular_albedo(energy, s.reflectance)),
         "brdf_smith_k": flat(sm.brdf_smith_k(s, radiance, k)),
         "brdf_direct": flat(sm.brdf_direct(s, radiance)),
         "brdf_sampled": flat(sm.brdf_sampled(s)),
@@ -182,32 +207,7 @@ def evaluate_noise(i: Values) -> dict[str, list[float]]:
         "taylorInvSqrt": flat(sm.taylor_inv_sqrt(x)),
         "snoise": flat(sm.snoise(p)),
         "fbm": flat(sm.fbm(p, one(i, "freq"), word(i, "octaves"))),
-    }
-
-
-def evaluate_path_estimator(i: Values) -> dict[str, list[float]]:
-    rng = word(i, "rng")
-    drawn, drawn_rng = sm.rng_next(rng)
-    alive, kept, roulette_rng = sm.russian_roulette_survives(word(i, "bounce"), sm.vec3(i["throughput"]), rng)
-    t, b = sm.orthonormal_basis(sm.vec3(i["n"]))
-    direction, weight, bounce_rng = sm.sample_bounce(surface(i, l="none"), sm.vec3(i["face_normal"]), rng)
-    n_dot_v, alpha = one(i, "n_dot_v"), one(i, "alpha")
-    return {
-        "path_rng_seed": flat(sm.path_rng_seed(word(i, "pixel_index"), word(i, "stream"))),
-        "rng_next": flat(drawn),
-        "rng_next.state": flat(drawn_rng),
-        "russian_roulette_survives": flat(alive),
-        "russian_roulette_survives.throughput": flat(kept),
-        "russian_roulette_survives.rng": flat(roulette_rng),
-        "orthonormal_basis.t": flat(t),
-        "orthonormal_basis.b": flat(b),
-        "sample_ggx_visible_normal": flat(sm.sample_ggx_visible_normal(sm.vec3(i["local_v"]), alpha, sm.Vec(*i["u"]))),
-        "ggx_visible_normal_pdf": flat(sm.ggx_visible_normal_pdf(n_dot_v, one(i, "n_dot_h"), alpha)),
-        "specular_lobe_probability": flat(
-            sm.specular_lobe_probability(sm.vec3(i["albedo"]), one(i, "metallic"), sm.vec3(i["f0"]), n_dot_v)),
-        "sample_bounce.direction": flat(direction),
-        "sample_bounce.weight": flat(weight),
-        "sample_bounce.rng": flat(bounce_rng),
+        "bayer_rank": [sm.bayer_rank(*(int(c) for c in i["pixel"]))],
     }
 
 
@@ -217,7 +217,12 @@ def f32_word(x: float) -> int:
 
 def evaluate_hdr_safe(i: Values) -> dict[str, list[float]]:
     words = [int(w) for w in i["radiance"]]
-    return {"hdr_safe": flat(sm.hdr_safe(words)), "is_finite": [float(math.isfinite(sm.bits_to_f32(w))) for w in words]}
+    safe = sm.hdr_safe(words)
+    return {
+        "hdr_safe": flat(safe),
+        "clamp_sample": flat(sm.clamp_sample(safe, one(i, "limit"))),
+        "is_finite": [float(math.isfinite(sm.bits_to_f32(w))) for w in words],
+    }
 
 
 def evaluate_aces(i: Values) -> dict[str, list[float]]:
@@ -262,11 +267,24 @@ def evaluate_camera_ray(i: Values) -> dict[str, list[float]]:
 
 def evaluate_ambient(i: Values) -> dict[str, list[float]]:
     s, energy = surface(i, l="none"), sm.Vec(*i["energy"])
+    irradiance, reflection, kept = sl.sky_light(
+        s, sm.normalize(sm.Vec(s.v.z, s.v.y, s.v.x)), word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]),
+        energy, (sm.vec3(i["seen_diffuse"]), sm.vec3(i["seen_mirror"])))
     return {
+        "sky_light.irradiance": flat(irradiance),
+        "sky_light.reflection": flat(reflection),
+        "sky_light.energy": flat(kept),
         "ambient_split_sum": flat(sm.ambient_split_sum(
-            sm.vec3(i["irradiance"]), sm.vec3(i["reflection"]), s.albedo, s.metallic, s.f0, energy)),
+            sm.vec3(i["irradiance"]), sm.vec3(i["reflection"]), s.albedo, s.metallic, s.reflectance, energy)),
         "analytic_ambient": flat(sm.analytic_ambient(s, energy)),
-        "sky_ambient": flat(sl.sky_ambient(s, word(i, "baked") != 0, energy)),
+        "sky_ambient": flat(sl.sky_ambient(
+            s, word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]), energy)),
+        "sky_ambient.partly_seen": flat(sl.sky_ambient(
+            s, word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]), energy,
+            (sm.vec3(i["seen_diffuse"]), sm.vec3(i["seen_mirror"])))),
+        "share_below_horizon": [sl.lobe_below_horizon(i["n"][1], i["roughness"][0])],
+        "layered_ambient": flat(shader_vectors_layers.ambient_layers(i, s)),
+        **shader_vectors_layers.bent_light(i, s),
     }
 
 
@@ -291,7 +309,7 @@ def evaluate_gltf_material(i: Values) -> dict[str, list[float]]:
 def brdf_cases() -> list[tuple[str, Values]]:
     base: Values = {
         "n": [0.0, 1.0, 0.0], "v": [0.0, 1.0, 0.0], "l": unit(1.0, 1.0, 0.0), "albedo": [0.8, 0.2, 0.1],
-        "metallic": [0.0], "roughness": [0.5], "f0": [0.04, 0.04, 0.04], "radiance": [1.0, 1.0, 1.0],
+        "metallic": [0.0], "roughness": [0.5], "f0": [0.04, 0.04, 0.04], "f90": [1.0], "radiance": [1.0, 1.0, 1.0],
         "k": [0.28125], "n_dot_h": [0.9], "n_dot_v": [0.8], "n_dot_l": [0.6], "cos_theta": [0.7],
         "t": [0.3, 0.7], "energy": [0.6, 0.2],
     }
@@ -320,6 +338,9 @@ def brdf_cases() -> list[tuple[str, Values]]:
             "t": [0.0, 1.0], "energy": [0.67, 0.0]}),
         ("fit coordinates outside [0, 1] clamp to its edges", {"t": [-0.5, 1.5]}),
         ("an energy below the gain's 1e-3 floor", {"energy": [0.0002, 0.0003], "f0": [0.9, 0.5, 0.1]}),
+        ("a specular factor of a quarter dims the grazing reflection too", {
+            "f0": [0.01, 0.01, 0.01], "f90": [0.25], "cos_theta": [0.1], "v": unit(1.0, 0.1, 0.0)}),
+        ("a specular factor of zero leaves the diffuse share alone", {"f0": [0.0, 0.0, 0.0], "f90": [0.0]}),
     ]
     draw, fit = Draw(1), Draw(4)
     for index in range(6):
@@ -334,12 +355,15 @@ def brdf_cases() -> list[tuple[str, Values]]:
 
 
 def noise_cases() -> list[tuple[str, Values]]:
-    base: Values = {"p": [0.31, 0.72, 0.18], "x": [0.0, 1.0, 2.0, 3.0], "freq": [1.0], "octaves": [4]}
+    base: Values = {
+        "p": [0.31, 0.72, 0.18], "x": [0.0, 1.0, 2.0, 3.0], "freq": [1.0], "octaves": [4], "pixel": [0, 0]}
     rows: list[tuple[str, Values]] = [
         ("the retired guard's point at x 0.1", {"p": [0.1, 0.0, 0.0]}),
         ("the retired guard's point at x 0.7", {"p": [0.7, 0.0, 0.0], "x": [288.0, 289.0, 290.0, 578.0]}),
         ("a lattice point, where the three offsets tie", {"p": [1.0, 2.0, 3.0], "x": [-1.0, -2.5, 12.25, 600.0]}),
         ("inside a cell", {"x": [0.5, 0.75, 1.25, 1.5]}),
+        ("the Bayer tile's second rank", {"pixel": [4, 4]}),
+        ("the Bayer tile's last rank, in a later tile", {"pixel": [1920 + 1, 1080 - 8 + 1]}),
         ("negative coordinates at half frequency", {
             "p": [-3.7, 1.25, -0.4], "x": [144.5, 7.0, 48.0, 49.0], "freq": [0.5], "octaves": [3]}),
         ("no octave sums to zero", {"p": [2.2, -1.1, 0.6], "octaves": [0]}),
@@ -350,48 +374,7 @@ def noise_cases() -> list[tuple[str, Values]]:
     for index in range(8):
         rows.append((f"seeded point {index}", {
             "p": draw.nums(-6.0, 6.0), "x": [float(draw.whole(-400, 650)) for _ in range(3)] + [draw.num(-4.0, 4.0)],
-            "freq": [draw.num(0.25, 1.5)], "octaves": [draw.whole(1, 5)]}))
-    return merged(base, rows)
-
-
-def path_estimator_cases() -> list[tuple[str, Values]]:
-    base: Values = {
-        "pixel_index": [0], "stream": [3], "rng": [12345], "bounce": [4], "throughput": [0.5, 0.5, 0.5],
-        "n": unit(0.2, 1.0, -0.1), "face_normal": [0.0, 1.0, 0.0], "v": unit(0.0, 1.0, 1.0),
-        "albedo": [0.8, 0.2, 0.1], "metallic": [0.5], "roughness": [0.4], "f0": [0.42, 0.12, 0.07],
-        "local_v": [0.0, 0.6, 0.8], "alpha": [0.16], "u": [0.3, 0.6], "n_dot_v": [0.8], "n_dot_h": [0.95],
-    }
-    white = [0.9, 0.9, 0.9]
-    rows: list[tuple[str, Values]] = [
-        ("the retired dual-target guard's surface", {}),
-        ("a pixel and a stream that wrap the seed", {"pixel_index": [4000000000], "stream": [7], "rng": [0]}),
-        ("the largest rng state", {"rng": [4294967295], "pixel_index": [1920 * 1080 - 1]}),
-        ("roulette waits for the fourth segment", {"bounce": [2], "throughput": [0.01, 0.01, 0.01]}),
-        ("roulette ends a dim path", {"throughput": [0.01, 0.02, 0.03], "rng": [7]}),
-        ("roulette keeps a bright path and reweights it", {"throughput": [2.0, 1.0, 0.5], "rng": [99]}),
-        ("a normal facing down takes the other basis", {"n": [0.0, 0.0, -1.0], "face_normal": [0.0, 0.0, -1.0],
-                                                       "v": unit(0.3, 0.1, -1.0)}),
-        ("a normal in the z = 0 plane", {"n": [1.0, 0.0, 0.0], "face_normal": [1.0, 0.0, 0.0], "v": unit(1.0, 0.5, 0.2)}),
-        ("visible normals seen along the normal", {"local_v": [0.0, 0.0, 1.0], "u": [0.7, 0.2]}),
-        ("visible normals at a grazing view and a tiny alpha", {"local_v": unit(0.99, 0.0, 0.05), "alpha": [0.002],
-                                                               "n_dot_v": [0.05], "n_dot_h": [0.99]}),
-        ("visible normals at alpha one", {"local_v": unit(-0.4, 0.3, 0.6), "alpha": [1.0], "u": [0.95, 0.05]}),
-        ("a metal bounces into its specular lobe", {"metallic": [1.0], "albedo": [0.95, 0.64, 0.54], "rng": [5]}),
-        ("a white dielectric bounces into its diffuse lobe", {"metallic": [0.0], "albedo": white, "rng": [31]}),
-        ("a bounce below the face normal ends the path", {"face_normal": [0.0, -1.0, 0.0], "metallic": [0.0],
-                                                         "albedo": white, "rng": [31]}),
-    ]
-    draw = Draw(3)
-    for index in range(6):
-        n = draw.direction()
-        local_v = draw.direction([0.0, 0.0, 1.0])
-        rows.append((f"seeded surface {index}", {
-            "pixel_index": [draw.whole(0, 1 << 22)], "stream": [draw.whole(0, 64)], "rng": [draw.whole(0, 1 << 32)],
-            "bounce": [draw.whole(0, 9)], "throughput": draw.nums(0.0, 1.5), "n": n, "face_normal": n,
-            "v": draw.direction(n), "albedo": draw.nums(0.0, 1.0), "metallic": [draw.num(0.0, 1.0)],
-            "roughness": [draw.num(0.05, 1.0)], "f0": draw.nums(0.02, 1.0), "local_v": local_v,
-            "alpha": [draw.num(0.01, 1.0)], "u": draw.nums(0.0, 1.0, 2), "n_dot_v": [draw.num(0.05, 1.0)],
-            "n_dot_h": [draw.num(0.0, 1.0)]}))
+            "freq": [draw.num(0.25, 1.5)], "octaves": [draw.whole(1, 5)], "pixel": [draw.whole(0, 4096), draw.whole(0, 4096)]}))
     return merged(base, rows)
 
 
@@ -408,11 +391,15 @@ def hdr_safe_cases() -> list[tuple[str, Values]]:
             "radiance": [f32_word(65000.0) + 1, f32_word(65000.0) - 1, f32_word(64999.0)]}),
         ("negative radiance clamps to zero", {"radiance": [f32_word(-5.0), f32_word(-1.0e-3), f32_word(-1.0e30)]}),
         ("negative zero and the smallest subnormal", {"radiance": [0x80000000, 1, 0]}),
+        ("a firefly keeps its colour under the clamp", {
+            "radiance": [f32_word(400.0), f32_word(100.0), f32_word(0.0)], "limit": [10.0]}),
+        ("a sample below the clamp passes", {"radiance": [f32_word(9.5), f32_word(1.0), f32_word(2.0)], "limit": [10.0]}),
+        ("an infinite sample clamps by what hdr_safe left", {"radiance": [inf, f32_word(650.0), nan], "limit": [2.5]}),
     ]
     draw = Draw(5)
     for index in range(6):
         rows.append((f"seeded radiance {index}", {"radiance": [f32_word(draw.num(0.0, 70000.0)) for _ in range(3)]}))
-    return rows
+    return merged({"radiance": [0, 0, 0], "limit": [0.0]}, rows)
 
 
 def aces_cases() -> list[tuple[str, Values]]:
@@ -482,15 +469,15 @@ def look_at(eye: list[float], target: list[float]) -> list[list[float]]:
 
 
 def vulkan_perspective(fov_y: float, aspect: float, near: float, far: float, shift: tuple[float, float] = (0.0, 0.0)):
-    """The C++ makeVulkanProjection: glm::perspective at depth [0, 1] with y flipped, then a viewport remap's shift."""
+    """The C++ makeVulkanProjection: a perspective at depth 1 (near) to 0 (far), y flipped, then a viewport remap's shift."""
     t = 1.0 / math.tan(math.radians(fov_y) / 2.0)
     return [[t / aspect, 0.0, shift[0], 0.0], [0.0, -t, shift[1], 0.0],
-            [0.0, 0.0, far / (near - far), far * near / (near - far)], [0.0, 0.0, -1.0, 0.0]]
+            [0.0, 0.0, near / (far - near), far * near / (far - near)], [0.0, 0.0, -1.0, 0.0]]
 
 
 def orthographic(half: float, near: float, far: float) -> list[list[float]]:
     return [[1.0 / half, 0.0, 0.0, 0.0], [0.0, 1.0 / half, 0.0, 0.0],
-            [0.0, 0.0, 1.0 / (near - far), near / (near - far)], [0.0, 0.0, 0.0, 1.0]]
+            [0.0, 0.0, 1.0 / (far - near), far / (far - near)], [0.0, 0.0, 0.0, 1.0]]
 
 
 def clip_to_world(projection: list[list[float]], eye: list[float], target: list[float]) -> Values:
@@ -531,10 +518,13 @@ def camera_ray_cases() -> list[tuple[str, Values]]:
 def ambient_cases() -> list[tuple[str, Values]]:
     base: Values = {
         "n": [0.0, 1.0, 0.0], "v": unit(0.3, 0.8, 0.5), "albedo": [0.8, 0.6, 0.4], "metallic": [0.0],
-        "roughness": [0.5], "f0": [0.04, 0.04, 0.04], "energy": [0.6, 0.05], "irradiance": [0.3, 0.4, 0.6],
-        "reflection": [0.5, 0.6, 0.7], "baked": [0],
+        "roughness": [0.5], "f0": [0.04, 0.04, 0.04], "f90": [1.0], "energy": [0.6, 0.05], "irradiance": [0.3, 0.4, 0.6],
+        "reflection": [0.5, 0.6, 0.7], "baked": [0], "sky_yaw": [0.0], "ground": [0.0, 0.0, 0.0],
+        "seen_diffuse": [0.6, 0.1, 0.25], "seen_mirror": [0.3, 0.05, 0.4], "volume": [0.5, 0.1, -0.2, 0.15],
+        "lobes": [0.0, 0.0, 0.0, 0.0], "sheen": [0.0, 0.0, 0.0, 0.5], "vertex_normal": [0.0, 1.0, 0.0], "tangent": [1.0, 0.0, 0.0, 1.0],
+        "way": [0.1, 0.25, -0.05],
     }
-    gold = [1.0, 0.766, 0.336]
+    gold, lit = [1.0, 0.766, 0.336], [0.4, 0.35, 0.3]
     rows: list[tuple[str, Values]] = [
         ("ground, its reflection above the horizon", {}),
         ("a face turned down sees the ground and reflects it", {"n": [0.0, -1.0, 0.0], "v": unit(0.2, -0.7, 0.4)}),
@@ -547,11 +537,31 @@ def ambient_cases() -> list[tuple[str, Values]]:
         ("the smoothest surface reflects the gradient itself", {"v": unit(-0.5, 0.8, -0.3), "roughness": [0.05]}),
         ("a tilted wall between sky and ground", {"n": unit(0.9, 0.1, -0.4), "v": unit(0.6, -0.2, 0.2)}),
         ("an energy below the gain's 1e-3 floor", {"energy": [0.0002, 0.0003], "f0": [0.9, 0.5, 0.1]}),
+        ("a specular factor of a quarter reflects a quarter", {"f0": [0.01, 0.01, 0.01], "f90": [0.25]}),
         ("baked maps: irradiance at n, the prefiltered map at reflect(-v, n), the table at n.v", {"baked": [1]}),
         ("baked maps under a face turned down", {"baked": [1], "n": [0.0, -1.0, 0.0], "v": unit(0.2, -0.7, 0.4)}),
         ("baked maps seen from behind: n.v clamps to 0", {"baked": [1], "v": unit(0.1, -0.9, 0.2)}),
         ("a rough gold metal from the baked maps", {
             "baked": [1], "albedo": gold, "metallic": [1.0], "roughness": [0.9], "f0": gold}),
+        ("baked maps turned a quarter: +Z looks up +X", {"baked": [1], "n": [0.0, 0.0, 1.0], "sky_yaw": [1.5707964]}),
+        ("a tilted mirror under a sky turned back", {
+            "baked": [1], "n": unit(0.9, 0.1, -0.4), "v": unit(0.6, -0.2, 0.2), "roughness": [0.1], "sky_yaw": [-0.7]}),
+        ("a yaw leaves the analytic sky alone", {"sky_yaw": [2.1]}),
+        ("the analytic sky has a ground of its own", {"n": [1.0, 0.0, 0.0], "v": unit(0.9, 0.1, 0.4), "ground": lit}),
+        ("a wall takes half of the ground's light", {
+            "baked": [1], "n": [1.0, 0.0, 0.0], "v": unit(0.9, 0.2, 0.4), "ground": lit, "sky_yaw": [0.4]}),
+        ("a face turned down takes all of it", {
+            "baked": [1], "n": [0.0, -1.0, 0.0], "v": unit(0.2, -0.7, 0.4), "ground": lit, "roughness": [1.0]}),
+        ("a floor takes none, and a smooth one mirrors none", {"baked": [1], "ground": lit, "roughness": [0.05]}),
+        ("a smooth wall seen from above mirrors the ground alone", {
+            "baked": [1], "n": [0.0, 0.0, 1.0], "v": unit(0.3, 0.5, 0.8), "ground": lit, "roughness": [0.0]}),
+        ("a rough gold wall mirrors part of it", {
+            "baked": [1], "n": unit(0.8, 0.45, 0.4), "v": unit(0.6, 0.5, 0.5), "albedo": gold, "metallic": [1.0],
+            "f0": gold, "roughness": [0.5], "ground": lit}),
+        *shader_vectors_layers.ambient_cases(lit),
+        *shader_vectors_layers.bent_cases(),
+        ("a lobe a little below the horizon, where the fit is worst", {
+            "baked": [1], "n": unit(0.8, -0.6, 0.0), "v": unit(0.9, -0.3, 0.3), "roughness": [0.45], "ground": lit}),
     ]
     draw = Draw(9)
     for index in range(6):
@@ -560,7 +570,7 @@ def ambient_cases() -> list[tuple[str, Values]]:
             "n": n, "v": draw.direction(n), "albedo": draw.nums(0.0, 1.0), "metallic": [draw.num(0.0, 1.0)],
             "roughness": [draw.num(0.05, 1.0)], "f0": draw.nums(0.02, 1.0),
             "energy": [draw.num(0.05, 0.95), draw.num(0.0, 0.1)], "irradiance": draw.nums(0.0, 2.0),
-            "reflection": draw.nums(0.0, 4.0), "baked": [index % 2]}))
+            "reflection": draw.nums(0.0, 4.0), "baked": [index % 2], "ground": draw.nums(0.0, 1.0)}))
     return merged(base, rows)
 
 
@@ -613,7 +623,7 @@ def gltf_material_cases() -> list[tuple[str, Values]]:
 
 MODULES = [
     Module("brdf", ports(
-        "n:3 v:3 l:3 albedo:3 metallic roughness f0:3 radiance:3 k n_dot_h n_dot_v n_dot_l cos_theta t:2 energy:2"), [
+        "n:3 v:3 l:3 albedo:3 metallic roughness f0:3 f90 radiance:3 k n_dot_h n_dot_v n_dot_l cos_theta t:2 energy:2"), [
         out("lambert_diffuse", 3, SMOOTH), out("distribution_ggx", 1, SMOOTH), out("smith_k_analytic", 1, SMOOTH),
         out("smith_k_sampled", 1, SMOOTH), out("geometry_smith_k", 1, SMOOTH), out("fresnel_schlick", 3, SMOOTH),
         out("ggx_single_scatter", 3, CHAINED), out("ggx_energy_node", 2, SMOOTH),
@@ -623,24 +633,14 @@ MODULES = [
     ], evaluate_brdf, brdf_cases(), {
         "roughness floor", "fresnel clamp", "light below the horizon", "fit coordinate clamp", "energy input clamp",
         "gain floor"}),
-    Module("noise", ports("p:3 x:4 freq octaves/i32"), [
+    Module("noise", ports("p:3 x:4 freq octaves/i32 pixel:2/u32"), [
         out("mod289.float3", 3, (2e-4, 0.0)), out("mod289.float4", 4, (2e-4, 0.0)), out("permute", 4, (1e-3, 0.0)),
-        out("taylorInvSqrt", 4, SMOOTH), out("snoise", 1, (2e-5, 0.0)), out("fbm", 1, (1e-4, 0.0)),
+        out("taylorInvSqrt", 4, SMOOTH), out("snoise", 1, (2e-5, 0.0)), out("fbm", 1, (1e-4, 0.0)), out("bayer_rank", 1),
     ], evaluate_noise, noise_cases(), {"no octave"}),
-    Module("path_estimator", ports(
-        "pixel_index/u32 stream/u32 rng/u32 bounce/u32 throughput:3 n:3 face_normal:3 v:3 albedo:3 metallic roughness "
-        "f0:3 local_v:3 alpha u:2 n_dot_v n_dot_h"), [
-        out("path_rng_seed", 1), out("rng_next", 1, (1e-7, 1e-6)), out("rng_next.state", 1),
-        out("russian_roulette_survives", 1), out("russian_roulette_survives.throughput", 3, SMOOTH),
-        out("russian_roulette_survives.rng", 1), out("orthonormal_basis.t", 3, SMOOTH),
-        out("orthonormal_basis.b", 3, SMOOTH), out("sample_ggx_visible_normal", 3, CHAINED),
-        out("ggx_visible_normal_pdf", 1, SMOOTH), out("specular_lobe_probability", 1, SMOOTH),
-        out("sample_bounce.direction", 3, CHAINED), out("sample_bounce.weight", 3, CHAINED), out("sample_bounce.rng", 1),
-    ], evaluate_path_estimator, path_estimator_cases(), {
-        "roulette not yet", "roulette ends the path", "roulette keeps the path", "view along the normal",
-        "specular lobe", "diffuse lobe", "the path ends below a surface"}),
-    Module("hdr_safe", ports("radiance:3/u32"), [out("hdr_safe", 3, SMOOTH), out("is_finite", 3)], evaluate_hdr_safe, hdr_safe_cases(), {
-        "NaN zeroed", "negative zeroed", "infinity capped", "capped at HDR_MAX"}),
+    Module("hdr_safe", ports("radiance:3/u32 limit"), [
+        out("hdr_safe", 3, SMOOTH), out("clamp_sample", 3, SMOOTH), out("is_finite", 3),
+    ], evaluate_hdr_safe, hdr_safe_cases(), {
+        "a firefly clamped", "NaN zeroed", "negative zeroed", "infinity capped", "capped at HDR_MAX"}),
     Module("aces", ports("radiance:3 display:3 encoded:3"), [
         out("aces_tonemap", 3, SMOOTH), out("aces_tonemap_inverse", 3, CHAINED),
         out("aces_tonemap_inverse.round_trip", 3, CHAINED), out("linear_to_srgb", 3, CHAINED),
@@ -659,9 +659,19 @@ MODULES = [
         out("camera_ray_through_pixel.direction_error", 3, (1e-5, 0.0)),
     ], evaluate_camera_ray, camera_ray_cases()),
     Module("ambient", ports(
-        "n:3 v:3 albedo:3 metallic roughness f0:3 energy:2 irradiance:3 reflection:3 baked/u32"), [
+        "n:3 v:3 albedo:3 metallic roughness f0:3 f90 energy:2 irradiance:3 reflection:3 baked/u32 sky_yaw "
+        "ground:3 seen_diffuse:3 seen_mirror:3 volume:4 lobes:4 sheen:4 vertex_normal:3 tangent:4 "
+        "way:3"), [
         out("ambient_split_sum", 3, SMOOTH), out("analytic_ambient", 3, CHAINED), out("sky_ambient", 3, CHAINED),
-    ], evaluate_ambient, ambient_cases(), {"sky side", "ground side", "gain floor", "baked maps", "analytic sky"}),
+        out("sky_ambient.partly_seen", 3, CHAINED),
+        # Against the integral, which the shader's fit meets to a hundredth.
+        out("share_below_horizon", 1, (0.01, 0.0)), out("sky_light.irradiance", 3, CHAINED),
+        out("sky_light.reflection", 3, CHAINED), out("sky_light.energy", 2, CHAINED), out("layered_ambient", 3, CHAINED),
+        out("bent_normal", 3, CHAINED), out("layered_ambient.bent", 3, CHAINED),
+        out("surface_sky.irradiance", 3, CHAINED), out("surface_sky.reflection", 3, CHAINED), out("surface_sky.energy", 2, CHAINED),
+    ], evaluate_ambient, ambient_cases(), {"sky side", "ground side", "gain floor", "baked maps", "analytic sky",
+                                                "the maps' own ground", "coated", "sheen", "a stretched base",
+                                                "a way from under the surface"}),
     Module("gltf_material", ports(
         "uv:2 row0:3 row1:3 v:3 fallback:3 texel:3 scale normal:3 tangent:4 tangent_normal:3 front_face/u32 "
         "m0:3 m1:3 m2:3 factor sampled alpha_mode/i32 alpha cutoff"), [
@@ -672,8 +682,18 @@ MODULES = [
     ], evaluate_gltf_material, gltf_material_cases(), {
         "two-channel texel", "zero vector", "back face", "mirrored", "metallic clamp", "roughness floor", "not MASK",
         "cut out", "kept"}),
-] + shader_vectors_lighting.MODULES + shader_vectors_path.MODULES + shader_vectors_sun.MODULES + shader_vectors_post.MODULES \
-    + shader_vectors_clouds.MODULES + shader_vectors_tiles.MODULES
+] + shader_vectors_estimator.MODULES + shader_vectors_lighting.MODULES + shader_vectors_path.MODULES + shader_vectors_sun.MODULES + shader_vectors_post.MODULES \
+    + shader_vectors_clouds.MODULES + shader_vectors_tiles.MODULES + shader_vectors_pose.MODULES \
+    + shader_vectors_gtao.MODULES + shader_vectors_shadow.MODULES + shader_vectors_sky_table.MODULES \
+    + shader_vectors_emitters.MODULES \
+    + shader_vectors_sky_view.MODULES \
+    + shader_vectors_temporal.MODULES + shader_vectors_specular_aa.MODULES + shader_vectors_contact.MODULES + shader_vectors_color_lut.MODULES \
+    + shader_vectors_sky_visibility.MODULES + shader_vectors_denoise.MODULES + shader_vectors_hdr_display.MODULES \
+    + shader_vectors_sheen.MODULES + shader_vectors_transmission.MODULES + shader_vectors_thin_film.MODULES + shader_vectors_anisotropy.MODULES + shader_vectors_layers.MODULES \
+    + shader_vectors_fog.MODULES + shader_vectors_debug_view.MODULES + shader_vectors_box_cull.MODULES + [shader_vectors_lens.module(camera_ray_cases())] \
+    + shader_vectors_bvh.MODULES + shader_vectors_traced_occlusion.MODULES \
+    + shader_vectors_ray_cone.MODULES + shader_vectors_blend_chance.MODULES \
+    + shader_vectors_screen_reflection.MODULES + shader_vectors_particles.MODULES
 
 
 def main() -> None:

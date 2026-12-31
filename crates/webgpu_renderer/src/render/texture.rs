@@ -5,7 +5,9 @@ use std::sync::Arc;
 use crate::asset::basis::{basis_target, retarget_basis, rgba8_levels as basis_rgba8_levels};
 use crate::context::GpuContext;
 use crate::render::texture_stream::{ChainLevel, LevelBytes, LevelChain};
-use crate::scene::{CompressedFormat, CompressedTexture, CpuSampler, CpuTexture, CpuWrap};
+use crate::scene::{
+    AstcBlock, CompressedFormat, CompressedTexture, CpuSampler, CpuTexture, CpuWrap,
+};
 
 pub(crate) fn create_sampler(device: &wgpu::Device, desc: &CpuSampler) -> wgpu::Sampler {
     let wrap = |mode: CpuWrap| match mode {
@@ -47,6 +49,7 @@ pub(crate) fn anisotropy_for(desc: &CpuSampler) -> u16 {
 }
 
 // The chain both renderers build, so the C++ engine's levels are this renderer's.
+use kataglyphis_assets::coverage::AlphaCut;
 use kataglyphis_assets::levels::{completed_levels, decoded_levels, mips_below_base, BlockSupport};
 pub(crate) use kataglyphis_assets::levels::{linear_to_srgb, srgb_to_linear};
 
@@ -62,14 +65,37 @@ pub(crate) fn compressed_wgpu_format(format: CompressedFormat, srgb: bool) -> wg
         (F::Bc7RgbaUnorm, true) => wgpu::TextureFormat::Bc7RgbaUnormSrgb,
         (F::Etc2Rgba8Unorm, false) => wgpu::TextureFormat::Etc2Rgba8Unorm,
         (F::Etc2Rgba8Unorm, true) => wgpu::TextureFormat::Etc2Rgba8UnormSrgb,
-        (F::Astc4x4RgbaUnorm, false) => wgpu::TextureFormat::Astc {
-            block: wgpu::AstcBlock::B4x4,
-            channel: wgpu::AstcChannel::Unorm,
+        (F::Etc2Rgb8Unorm, false) => wgpu::TextureFormat::Etc2Rgb8Unorm,
+        (F::Etc2Rgb8Unorm, true) => wgpu::TextureFormat::Etc2Rgb8UnormSrgb,
+        (F::Etc2Rgb8A1Unorm, false) => wgpu::TextureFormat::Etc2Rgb8A1Unorm,
+        (F::Etc2Rgb8A1Unorm, true) => wgpu::TextureFormat::Etc2Rgb8A1UnormSrgb,
+        (F::Astc(block), srgb) => wgpu::TextureFormat::Astc {
+            block: wgpu_astc_block(block),
+            channel: if srgb {
+                wgpu::AstcChannel::UnormSrgb
+            } else {
+                wgpu::AstcChannel::Unorm
+            },
         },
-        (F::Astc4x4RgbaUnorm, true) => wgpu::TextureFormat::Astc {
-            block: wgpu::AstcBlock::B4x4,
-            channel: wgpu::AstcChannel::UnormSrgb,
-        },
+    }
+}
+
+fn wgpu_astc_block(block: AstcBlock) -> wgpu::AstcBlock {
+    match block {
+        AstcBlock::B4x4 => wgpu::AstcBlock::B4x4,
+        AstcBlock::B5x4 => wgpu::AstcBlock::B5x4,
+        AstcBlock::B5x5 => wgpu::AstcBlock::B5x5,
+        AstcBlock::B6x5 => wgpu::AstcBlock::B6x5,
+        AstcBlock::B6x6 => wgpu::AstcBlock::B6x6,
+        AstcBlock::B8x5 => wgpu::AstcBlock::B8x5,
+        AstcBlock::B8x6 => wgpu::AstcBlock::B8x6,
+        AstcBlock::B8x8 => wgpu::AstcBlock::B8x8,
+        AstcBlock::B10x5 => wgpu::AstcBlock::B10x5,
+        AstcBlock::B10x6 => wgpu::AstcBlock::B10x6,
+        AstcBlock::B10x8 => wgpu::AstcBlock::B10x8,
+        AstcBlock::B10x10 => wgpu::AstcBlock::B10x10,
+        AstcBlock::B12x10 => wgpu::AstcBlock::B12x10,
+        AstcBlock::B12x12 => wgpu::AstcBlock::B12x12,
     }
 }
 
@@ -217,16 +243,17 @@ fn compressed_upload_problem(
     use CompressedFormat as F;
     let family = match compressed.format {
         F::Bc1RgbaUnorm | F::Bc3RgbaUnorm | F::Bc5RgUnorm | F::Bc7RgbaUnorm => "BC",
-        F::Etc2Rgba8Unorm => "ETC2",
-        F::Astc4x4RgbaUnorm => "ASTC",
+        F::Etc2Rgba8Unorm | F::Etc2Rgb8Unorm | F::Etc2Rgb8A1Unorm => "ETC2",
+        F::Astc(_) => "ASTC",
     };
     if !blocks.samples(compressed.format) {
         return Some(format!("the adapter has no {family} support"));
     }
-    // WebGPU requires a block-compressed texture's base to be whole 4x4 blocks.
-    if !texture.width.is_multiple_of(4) || !texture.height.is_multiple_of(4) {
+    // WebGPU requires a block-compressed texture's base to be whole blocks.
+    let (block_w, block_h) = compressed.format.block_extent();
+    if !texture.width.is_multiple_of(block_w) || !texture.height.is_multiple_of(block_h) {
         return Some(format!(
-            "its {}x{} base is not whole 4x4 blocks",
+            "its {}x{} base is not whole {block_w}x{block_h} blocks",
             texture.width, texture.height
         ));
     }
@@ -284,15 +311,25 @@ fn block_support(gpu: &GpuContext) -> BlockSupport {
     }
 }
 
+/// The scene image a material texture comes from, the colour space it uploads in and a cut-out's cut.
+pub(crate) struct TextureSource {
+    pub(crate) image: Arc<CpuTexture>,
+    pub(crate) srgb: bool,
+    pub(crate) cut: Option<AlphaCut>,
+}
+
 /// A material texture's chain as this adapter uploads it, decoding a BCn payload the device refuses; `None` if even that fails.
-/// Its levels share the image's base or stored blocks rather than copy them.
+/// Its levels share the image's base or stored blocks rather than copy them; a cut-out's RGBA8 levels keep its coverage.
 pub(crate) fn material_chain(
     gpu: &GpuContext,
-    texture: &Arc<CpuTexture>,
-    srgb: bool,
+    source: &TextureSource,
     label: Option<&str>,
 ) -> Option<LevelChain> {
-    material_chain_for(&block_support(gpu), texture, srgb, label)
+    let mut chain = material_chain_for(&block_support(gpu), &source.image, source.srgb, label)?;
+    if let Some(cut) = source.cut {
+        chain.keep_coverage(cut);
+    }
+    Some(chain)
 }
 
 /// [`material_chain`] for an adapter that samples `blocks`: the levels `levels::ktx2_chain` hands the C++ engine.
@@ -635,14 +672,18 @@ mod tests {
     fn as_texture_chain(chain: &LevelChain) -> (ChainFormat, Vec<(u32, u32, Vec<u8>)>) {
         use CompressedFormat as F;
         let format = if chain.format.is_compressed() {
-            let all = [
+            let all: Vec<F> = [
                 F::Bc1RgbaUnorm,
                 F::Bc3RgbaUnorm,
                 F::Bc5RgUnorm,
                 F::Bc7RgbaUnorm,
                 F::Etc2Rgba8Unorm,
-                F::Astc4x4RgbaUnorm,
-            ];
+                F::Etc2Rgb8Unorm,
+                F::Etc2Rgb8A1Unorm,
+            ]
+            .into_iter()
+            .chain(AstcBlock::ALL.map(F::Astc))
+            .collect();
             let same = |f: &F| {
                 compressed_wgpu_format(*f, false).remove_srgb_suffix()
                     == chain.format.remove_srgb_suffix()
@@ -660,6 +701,57 @@ mod tests {
             })
             .collect();
         (format, levels)
+    }
+
+    /// A cut-out's chain is the C++ engine's too, its base still the image's own; blocks and an uncut chain stay.
+    #[test]
+    fn a_cut_out_s_levels_are_the_ones_the_cpp_engine_gets() {
+        let cut = AlphaCut::of(crate::scene::AlphaMode::Mask(0.5), 1.0).unwrap();
+        let blades = |i: u32| {
+            let alpha = if (i % 16 + i / 48).is_multiple_of(5) {
+                255
+            } else {
+                0
+            };
+            [40, 160, 20, alpha]
+        };
+        let rgba8: Vec<u8> = (0..16 * 16).flat_map(blades).collect();
+        let mut theirs =
+            kataglyphis_assets::levels::box_filtered_chain(rgba8.clone(), 16, 16, true);
+        let plain = theirs.clone();
+        theirs.keep_coverage(cut);
+        assert_ne!(theirs, plain);
+        let image = Arc::new(CpuTexture {
+            width: 16,
+            height: 16,
+            rgba8,
+            compressed: None,
+        });
+        let mut ours = rgba8_chain(&image, true);
+        ours.keep_coverage(cut);
+        let levels =
+            |chain: &kataglyphis_assets::levels::TextureChain| -> Vec<(u32, u32, Vec<u8>)> {
+                let levels = chain.levels();
+                levels.map(|(w, h, t)| (w, h, t.to_vec())).collect()
+            };
+        assert_eq!(
+            as_texture_chain(&ours),
+            (ChainFormat::Rgba8, levels(&theirs))
+        );
+        assert!(matches!(ours.levels[0].data, LevelBytes::Base(_)));
+
+        let file = include_bytes!("../../../assets/tests/assets/red_bc1.ktx2");
+        let blocks = Arc::new(crate::asset::ktx2_loader::load_ktx2(file).unwrap());
+        let bc = BlockSupport {
+            bc: true,
+            ..BlockSupport::default()
+        };
+        let mut stored = material_chain_for(&bc, &blocks, true, None).unwrap();
+        stored.keep_coverage(cut);
+        assert!(stored
+            .levels
+            .iter()
+            .all(|l| matches!(l.data, LevelBytes::Stored(..))));
     }
 
     /// Every KTX2 fixture, under every support set: this renderer's chain is the one the C++ engine's loader hands over,
@@ -828,7 +920,20 @@ mod tests {
                 wgpu::TextureFormat::Etc2Rgba8UnormSrgb,
             ),
             (
-                F::Astc4x4RgbaUnorm,
+                F::Etc2Rgb8A1Unorm,
+                true,
+                wgpu::TextureFormat::Etc2Rgb8A1UnormSrgb,
+            ),
+            (
+                F::Astc(AstcBlock::B5x5),
+                false,
+                wgpu::TextureFormat::Astc {
+                    block: wgpu::AstcBlock::B5x5,
+                    channel: wgpu::AstcChannel::Unorm,
+                },
+            ),
+            (
+                F::Astc(AstcBlock::B4x4),
                 true,
                 wgpu::TextureFormat::Astc {
                     block: wgpu::AstcBlock::B4x4,
@@ -844,7 +949,12 @@ mod tests {
                 Some(format.block_bytes()),
                 "{format:?}"
             );
-            assert_eq!(expected.block_dimensions(), (4, 4), "{format:?}");
+            let (block_w, block_h) = format.block_extent();
+            assert_eq!(
+                expected.block_dimensions(),
+                (block_w, block_h),
+                "{format:?}"
+            );
         }
     }
 

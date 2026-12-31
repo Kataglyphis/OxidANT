@@ -1,6 +1,7 @@
 // Volumetric clouds for both renderers: the noise volume's texels, the axis-aligned cloud box and the ray march.
 
 import constants;
+import scene_depth;
 
 // Each renderer allocates the volume at this extent per axis; its own constants are pinned to it by a test.
 static const float NOISE_VOLUME_EXTENT = 128.0;
@@ -54,7 +55,7 @@ static const int CLOUD_MAX_STEP_FACTOR = 4;
 static const int CLOUD_SCATTER_OCTAVES = 3;
 
 // A shader must not trust a uniform: both step counts are clamped again, to the hosts' bounds.
-Clouds cloud_unpack(CloudParams scene)
+Clouds clouds_from(CloudParams scene)
 {
     Clouds cloud;
     cloud.num_march_steps = int(clamp(scene.cloudParameters.w, 4.0, 128.0));
@@ -71,6 +72,18 @@ Clouds cloud_unpack(CloudParams scene)
     return cloud;
 }
 
+// Copies the uniform first: naga refuses a pointer into a uniform as an argument.
+[ForceInline]
+Clouds cloud_unpack(CloudParams uniform_params)
+{
+    CloudParams scene;
+    scene.cloudMeshScale = uniform_params.cloudMeshScale;
+    scene.cloudMeshOffset = uniform_params.cloudMeshOffset;
+    scene.cloudParameters = uniform_params.cloudParameters;
+    scene.cloudLightMarch = uniform_params.cloudLightMarch;
+    return clouds_from(scene);
+}
+
 // Worley cell jitter.
 float3 hash33(float3 p3)
 {
@@ -79,10 +92,10 @@ float3 hash33(float3 p3)
     return frac((p3.xxy + p3.yxx) * p3.zyx);
 }
 
-// A lattice cell in [0, period): fmod keeps the dividend's sign, which would make cell -1 differ from period - 1.
+// A whole cell in [0, period), for negative ones too; the half keeps a GPU whose 3 / 3 is just below 1 off the edge.
 float3 wrap_cell(float3 cell, float period)
 {
-    return cell - period * floor(cell / period);
+    return cell - period * floor((cell + 0.5) / period);
 }
 
 // Worley noise in [0, 1]: minDist starts at 1.0 and only decreases.
@@ -214,10 +227,10 @@ bool box_intersect(float3 ro, float3 rd, Clouds cloud, out float2 oT)
     return true;
 }
 
-// Distance from the eye to the surface at this pixel; depth 1 is a cleared buffer or a traced miss, so open sky.
+// Distance from the eye to the surface at this pixel; FAR_DEPTH is a cleared buffer or a traced miss, so open sky.
 float cloud_scene_distance(float4x4 ndcToSpace, float2 ndc, float depth, float3 eye)
 {
-    if (depth == 1.0) return 3.0e38;
+    if (depth == FAR_DEPTH) return 3.0e38;
     float4 position = mul(ndcToSpace, float4(ndc, depth, 1.0));
     return length(position.xyz / position.w - eye);
 }

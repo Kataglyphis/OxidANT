@@ -12,7 +12,7 @@ struct BloomUniforms_std140_0
 
 @binding(2) @group(0) var<storage, read> exposureState_0 : array<f32>;
 
-var<private> BLOOM_WEIGHTS_0 : array<f32, i32(5)> = array<f32, i32(5)>( 0.22702699899673462f, 0.194594606757164f, 0.12162160128355026f, 0.05405399948358536f, 0.01621600054204464f );
+const BLOOM_WEIGHTS_0 : array<f32, i32(5)> = array<f32, i32(5)>( 0.22702699899673462f, 0.194594606757164f, 0.12162160128355026f, 0.054053999483585358f, 0.01621600054204464f );
 struct FullscreenVsOut_0
 {
     @builtin(position) svPosition_0 : vec4<f32>,
@@ -38,7 +38,7 @@ fn vs_main(@builtin(vertex_index) vid_1 : u32) -> FullscreenVsOut_0
 fn hdr_safe_0( radiance_0 : vec3<f32>) -> vec3<f32>
 {
     var _S1 : vec3<f32> = vec3<f32>(0.0f);
-    return clamp(select(radiance_0, _S1, (((bitcast<vec3<u32>>((radiance_0))) & (vec3<u32>(u32(2147483647))))) > vec3<u32>(u32(2139095040))), _S1, vec3<f32>(65000.0f));
+    return clamp(select(radiance_0, _S1, ((((bitcast<vec3<u32>>((radiance_0))) & (vec3<u32>(u32(2147483647))))) > vec3<u32>(u32(2139095040)))), _S1, vec3<f32>(65000.0f));
 }
 
 fn exposure_scale_0( ev_0 : f32) -> f32
@@ -66,7 +66,7 @@ fn fs_brightpass( _S2 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32
 {
     var scene_0 : vec3<f32> = hdr_safe_0((textureSample((srcTex_0), (srcSampler_0), (_S2.uv_1))).xyz);
     var scene_1 : vec3<f32>;
-    if((bloomUniforms_0.params_0.x) > 0.5f)
+    if(((bloomUniforms_0.params_0.x) > 0.5f))
     {
         var cloud_0 : vec4<f32> = (textureSample((cloudTex_0), (srcSampler_0), (_S2.uv_1)));
         scene_1 = cloud_0.xyz + scene_0 * vec3<f32>((1.0f - cloud_0.w));
@@ -83,7 +83,7 @@ fn bloom_tap_weight_0( offset_0 : i32) -> f32
 {
     var distance_0 : i32 = abs(offset_0);
     var _S4 : f32;
-    if(distance_0 <= i32(4))
+    if((distance_0 <= i32(4)))
     {
         _S4 = BLOOM_WEIGHTS_0[distance_0];
     }

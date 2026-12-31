@@ -232,6 +232,7 @@ pub(crate) fn init_egui(
     config: &wgpu::SurfaceConfiguration,
 ) -> (EguiContext, EguiWinitState, EguiRenderer, ScreenDescriptor) {
     let egui_ctx = EguiContext::default();
+    super::look::install(&egui_ctx);
     let egui_state = EguiWinitState::new(
         egui_ctx.clone(),
         ViewportId::ROOT,

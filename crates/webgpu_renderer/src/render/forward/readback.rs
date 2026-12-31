@@ -35,6 +35,22 @@ pub(crate) fn read_rgba8(
     )
 }
 
+/// Every texel of an RGBA16F `texture`, as raw half-float bits, row-major.
+pub(crate) fn read_rgba16f(gpu: &GpuContext, texture: &wgpu::Texture) -> anyhow::Result<Vec<u16>> {
+    let bytes = read_texture(
+        gpu,
+        texture,
+        &TextureRegion {
+            aspect: wgpu::TextureAspect::All,
+            width: texture.width(),
+            height: texture.height(),
+            layers: 1,
+            texel_bytes: 8,
+        },
+    )?;
+    Ok(bytemuck::pod_collect_to_vec(&bytes))
+}
+
 /// Copies `region` of `texture` out, layer-major then row-major, without the row padding.
 pub(super) fn read_texture(
     gpu: &GpuContext,
@@ -75,6 +91,20 @@ pub(super) fn read_texture(
     );
     gpu.queue.submit(Some(encoder.finish()));
     map_packed_rows(gpu, &readback, row_bytes, rows, bytes_per_row)
+}
+
+/// All of `buffer`, which must be a copy source; stalls.
+pub(super) fn read_buffer(gpu: &GpuContext, buffer: &wgpu::Buffer) -> anyhow::Result<Vec<u8>> {
+    let bytes = buffer.size();
+    let readback = buffer_desc::readback(&gpu.device, "buffer_readback", bytes);
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("buffer_readback_encoder"),
+        });
+    encoder.copy_buffer_to_buffer(buffer, 0, &readback, 0, bytes);
+    gpu.queue.submit(Some(encoder.finish()));
+    map_packed_rows(gpu, &readback, bytes as u32, 1, bytes as u32)
 }
 
 /// Blocks until `readback` maps, then strips each row's padding.

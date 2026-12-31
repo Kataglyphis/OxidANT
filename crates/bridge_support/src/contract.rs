@@ -98,7 +98,13 @@ pub fn extern_blocks(text: &str, lang: &str) -> Vec<String> {
 
 /// Each `fn` declaration in an extern block, as (name, parameters, return type).
 pub fn declarations(body: &str) -> Vec<(String, String, String)> {
-    body.split(';')
+    // The `;` inside an array type ends no declaration.
+    let mut depth = 0i32;
+    let ends = move |c: char| {
+        depth += i32::from(c == '[') - i32::from(c == ']');
+        c == ';' && depth == 0
+    };
+    body.split(ends)
         .filter_map(|item| {
             let item = item.trim();
             let after = item.get(item.find("fn ")? + 3..)?;
@@ -277,6 +283,7 @@ pub mod ffi {{
         /// A doc comment with a (parenthesis) and a ; in it.
         fn text(path: &str, name: String) -> Result<u8>;
         fn unguarded(path: &[u8], class: u8) -> u8;
+        fn array(axes: [f32; 3], time: f64) -> [f32; 3];
     }}
     unsafe extern "C++" {{
         fn callback(value: u8);
@@ -291,12 +298,16 @@ pub fn text(path: &str, name: String) -> Result<u8, String> {{
 pub fn unguarded(path: &[u8]) -> u8 {{
     7
 }}
+
+pub fn array(axes: [f32; 3], time: f64) -> [f32; 3] {{
+    axes
+}}
 "#
         );
         let found = violations(NAMESPACE, "area", &breaches);
         let expected = [
             "area: one bridge, in #[cxx::bridge(namespace = \"kataglyphis::oxidant::area\")]",
-            "area:13: unsafe_code off a bridge's generated glue",
+            "area:14: unsafe_code off a bridge's generated glue",
             "area: a C++ function leaves cargo test an undefined symbol",
             "area::text returns a cxx Result, a C++ exception",
             "area::text takes text, not UTF-8 bytes: path: &str",
@@ -304,11 +315,12 @@ pub fn unguarded(path: &[u8]) -> u8 {{
             "area::text's body is not one guarded() call",
             "area::unguarded's parameter is a C++ keyword: class: u8",
             "area::unguarded's body is not one guarded() call",
+            "area::array's body is not one guarded() call",
         ];
         assert_eq!(found, expected);
         assert!(!is_text("&[u8]") && !is_text("&'static [u8]") && is_text("&'static str"));
         assert!(is_cpp_keyword("new") && is_cpp_keyword("this") && !is_cpp_keyword("adapter"));
-        assert_eq!(bridged(&breaches), ["text", "unguarded"]);
+        assert_eq!(bridged(&breaches), ["text", "unguarded", "array"]);
     }
 
     #[test]

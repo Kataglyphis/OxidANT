@@ -12,6 +12,7 @@ DIRECTIVE = re.compile(r"^\s*#[^\n]*", re.MULTILINE)
 IDENT = re.compile(r"[A-Za-z_]\w*")
 # The declared name is the last identifier before the first of these at the statement's top level.
 NAME_END = re.compile(r"[(=;:{\[]")
+GENERICS = re.compile(r"<[^<>]*>")
 
 
 def top_level_statements(text):
@@ -44,10 +45,17 @@ def strip_attributes(head):
     return head
 
 
+def strip_generics(head):
+    """Drop `<...>` groups, inner ones first: a constraint's `:` in one would end the name too early."""
+    while GENERICS.search(head):
+        head = GENERICS.sub(" ", head)
+    return head
+
+
 def declared_names(text):
     names = set(DEFINE.findall(text))
     for head in top_level_statements(DIRECTIVE.sub(" ", text)):
-        head = strip_attributes(head)
+        head = strip_generics(strip_attributes(head))
         if not head or head.startswith(("import", "__exported")):
             continue
         cut = NAME_END.search(head)

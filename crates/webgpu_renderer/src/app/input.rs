@@ -31,6 +31,9 @@ impl StudioApp {
         }
         match event {
             WindowEvent::Resized(size) => self.gpu.resize(size.width, size.height),
+            // The system's HDR mode may have changed meanwhile, or the window hangs on another display now.
+            WindowEvent::Focused(true) => self.gpu.check_display(),
+            WindowEvent::Moved(_) if self.gpu.hdr().enabled => self.gpu.check_display(),
             // An occluded frame was skipped without asking for another; this restarts the loop.
             WindowEvent::Occluded(false) => window.request_redraw(),
             _ => {}

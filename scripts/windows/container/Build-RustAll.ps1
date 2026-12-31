@@ -12,7 +12,8 @@ param(
 $ProgressPreference = 'SilentlyContinue'
 
 . (Join-Path $PSScriptRoot '..\Resolve-BuildModule.ps1')
-Import-BuildModule 'WindowsContainerLog.Common'
+Import-BuildModule @('WindowsContainerLog.Common', 'WindowsBuild.Common', 'WindowsSourceBuild.Common')
+. (Join-Path $PSScriptRoot 'RustCompilerCache.ps1')
 
 # Log to a file too: the docker CLI pipe drops output intermittently on this host.
 if (-not $LogDir) { $LogDir = Join-Path $Workspace 'logs' }
@@ -34,6 +35,7 @@ if (-not $clangCl) { Write-ContainerLog 'FATAL: no clang-cl on PATH'; exit 1 }
 $env:CC = 'clang-cl'
 $env:CXX = 'clang-cl'
 Write-ContainerLog "C and C++ through $($clangCl.Source) (CC, CXX)"
+Enable-RustCompilerCache
 
 Set-Location $Workspace
 if (-not (Test-Path .\Cargo.toml)) { Write-Host "FATAL: workspace $Workspace has no Cargo.toml"; exit 1 }
@@ -48,9 +50,11 @@ foreach ($p in $profiles) {
     Write-Host "`n==> cargo $($p.Args -join ' ')"
     $sw = [Diagnostics.Stopwatch]::StartNew()
     & cargo $p.Args
-    if ($LASTEXITCODE -ne 0) { Write-Host "FAILED: $($p.Name) build (exit $LASTEXITCODE)"; exit $LASTEXITCODE }
+    if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE; Complete-RustCompilerCache; Write-Host "FAILED: $($p.Name) build (exit $code)"; exit $code }
     Write-Host ("<== {0} OK in {1:mm\:ss}" -f $p.Name, $sw.Elapsed)
 }
+
+Complete-RustCompilerCache
 
 foreach ($p in $profiles) {
     $src = Join-Path 'C:\ct' $p.Name

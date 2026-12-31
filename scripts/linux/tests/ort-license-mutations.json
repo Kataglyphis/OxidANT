@@ -8,36 +8,44 @@
   "why": "Every native bundle stages wheel-verified ORT notices."
  },
  {
-  "id": "consumer.oxidant-ort-archive",
+  "id": "consumer.oxidant-texts-read-back",
   "target": "scripts/linux/package-linux.sh",
-  "find": "verify_ort_wheel_package_licenses \"${tarball}\" \"${bundle}\" \"${binary}\"",
-  "replace": ":",
+  "find": "    bash \"$(hub verify-package-licenses.sh)\" \"${APP_PACKAGING_ARTIFACT}\" \"${texts[@]/#/${APP_PACKAGING_PREFIX}/}\"",
+  "replace": "    :",
   "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The tar output verifies both notices."
+  "why": "Every finished format must be opened and searched for the texts."
  },
  {
-  "id": "consumer.oxidant-ort-deb",
+  "id": "consumer.oxidant-texts-project",
   "target": "scripts/linux/package-linux.sh",
-  "find": "verify_ort_wheel_package_licenses \"${out_dir}/${package_name}_${version#v}_${deb_arch}.deb\" \"${bundle}\" \"opt/${package_name}\"",
-  "replace": ":",
+  "find": "\"LICENSE=${REPO_ROOT}/LICENSE\" ",
+  "replace": "",
   "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The deb output verifies both notices."
+  "why": "Each package must carry this checkout's license."
  },
  {
-  "id": "consumer.oxidant-ort-appimage",
+  "id": "consumer.oxidant-texts-folder",
   "target": "scripts/linux/package-linux.sh",
-  "find": "verify_ort_wheel_appimage_licenses \"${out_dir}/${package_name}-${version#v}-${appimage_arch}.AppImage\" \"${bundle}\" \"${arch}\" \"usr/lib/${package_name}\"",
-  "replace": ":",
+  "find": " \"licenses=${bundle}/licenses\"",
+  "replace": "",
   "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The AppImage output verifies both notices."
+  "why": "Crate, ONNX Runtime and plugin texts must all be in each package."
  },
  {
-  "id": "consumer.oxidant-ort-flatpak",
+  "id": "consumer.oxidant-texts-model-license",
   "target": "scripts/linux/package-linux.sh",
-  "find": "verify_ort_wheel_package_licenses \"${out_dir}/${package_name}-${version#v}.flatpak\" \"${bundle}\" \"files/lib/${package_name}\"",
-  "replace": ":",
+  "find": "\"${bundle}\"/resources/models/*.LICENSE ",
+  "replace": "",
   "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The flatpak output verifies both notices."
+  "why": "The model's license must be in each package."
+ },
+ {
+  "id": "consumer.oxidant-texts-model-notice",
+  "target": "scripts/linux/package-linux.sh",
+  "find": " \"${bundle}\"/resources/models/*.NOTICE; do",
+  "replace": "; do",
+  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
+  "why": "Apache-2.0 asks for the model's NOTICE beside its license."
  },
  {
   "id": "consumer.oxidant-project-stage",
@@ -48,38 +56,6 @@
   "why": "The original project license must enter the bundle."
  },
  {
-  "id": "consumer.oxidant-project-tar",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "python3 \"${license_verifier}\" \"${tarball}\" \"${rules[@]}\"",
-  "replace": ":",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The final tar must verify the project license."
- },
- {
-  "id": "consumer.oxidant-project-deb",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "python3 \"${license_verifier}\" \"${out_dir}/${package_name}_${version#v}_${deb_arch}.deb\" \"${rules[@]}\"",
-  "replace": ":",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The final deb must verify the project license."
- },
- {
-  "id": "consumer.oxidant-project-flatpak",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "python3 \"${license_verifier}\" \"${out_dir}/${package_name}-${version#v}.flatpak\" \"${rules[@]}\"",
-  "replace": ":",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The final Flatpak must verify the project license."
- },
- {
-  "id": "consumer.oxidant-project-appimage",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "bash \"$(antfrastructure_path linux/scripts/06-packaging/verify-native-appimage-license.sh)\" \\\n                \"${out_dir}/${package_name}-${version#v}-${appimage_arch}.AppImage\" \"${arch}\" \"usr/lib/${package_name}/LICENSE\" \"${REPO_ROOT}/LICENSE\"",
-  "replace": ":",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The final AppImage must verify the project license."
- },
- {
   "id": "consumer.oxidant-cargo-stage",
   "target": "scripts/linux/package-linux.sh",
   "find": "python3 \"$(hub stage-cargo-licenses.py)\" --workspace",
@@ -88,44 +64,28 @@
   "why": "Every Linux bundle stages the CLI's reviewed crate texts."
  },
  {
-  "id": "consumer.oxidant-cargo-tar",
+  "id": "consumer.oxidant-native-list",
   "target": "scripts/linux/package-linux.sh",
-  "find": "third_party_rules \"${binary}\"",
-  "replace": "rules=()",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The tar output reads back every crate text."
+  "find": "list_native_libraries \"${bundle}\" \"$(cxx_dir",
+  "replace": ": \"${bundle}\" \"$(cxx_dir",
+  "test": "bash scripts/linux/tests/test-native-notices.sh",
+  "why": "Every Linux package lists GStreamer, GTK, glibc and what else it bundles."
  },
  {
-  "id": "consumer.oxidant-cargo-deb",
+  "id": "consumer.oxidant-native-list-dpkg",
   "target": "scripts/linux/package-linux.sh",
-  "find": "third_party_rules \"opt/${package_name}\"",
-  "replace": "rules=()",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The deb output reads back every crate text."
+  "find": " --dpkg dpkg \"${search[@]}\"\n",
+  "replace": " \"${search[@]}\"\n",
+  "test": "bash scripts/linux/tests/test-native-notices.sh",
+  "why": "Ubuntu's libraries take their license and source from their Debian package."
  },
  {
-  "id": "consumer.oxidant-cargo-flatpak",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "third_party_rules \"files/lib/${package_name}\"",
-  "replace": "rules=()",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The flatpak output reads back every crate text."
- },
- {
-  "id": "consumer.oxidant-cargo-appimage",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "for text in licenses/cargo/manifest.json \"resources/models/${model_license}\"; do",
-  "replace": "for text in; do",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The AppImage output checks the crate manifest and model license."
- },
- {
-  "id": "consumer.oxidant-cargo-tree-rules",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "-path '*/licenses/cargo/*' -o ",
-  "replace": "",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The archive rules cover every staged crate file, not only the model notices."
+  "id": "consumer.oxidant-native-source",
+  "target": "packaging/third-party/components.json",
+  "find": "      \"source\": \"https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/tree/gstreamer-1.29.2/video/gtk4\",\n",
+  "replace": "      \"source\": \"https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs\",\n",
+  "test": "bash scripts/linux/tests/test-native-notices.sh",
+  "why": "A recipient of the MPL plugin must reach the source of the shipped version."
  },
  {
   "id": "consumer.oxidant-cargo-patch-lock-graph",
@@ -142,6 +102,14 @@
   "replace": "}",
   "test": "bash scripts/linux/tests/test-cargo-patches-used.sh",
   "why": "the registry crate at the patched version is not the patched copy."
+ },
+ {
+  "id": "consumer.oxidant-cargo-patch-folder-name",
+  "target": "scripts/linux/check-cargo-patches-used.py",
+  "find": "misnamed = [p for p in patches if Path(p[2]).name != p[0]]",
+  "replace": "misnamed = []",
+  "test": "bash scripts/linux/tests/test-cargo-patches-used.sh",
+  "why": "OrchestrANT names the folder by path, so a version in its name breaks that build at every update."
  },
  {
   "id": "consumer.oxidant-frb-diff",
@@ -428,11 +396,20 @@
  {
   "id": "consumer.oxidant-inference-corners-unclamped",
   "target": "crates/vision_core/src/postprocess.rs",
-  "find": "            x1: x1.clamp(0.0, mapping.src_w as f32),\n            y1: y1.clamp(0.0, mapping.src_h as f32),\n            x2: x2.clamp(0.0, mapping.src_w as f32),\n            y2: y2.clamp(0.0, mapping.src_h as f32),\n",
-  "replace": "            x1,\n            y1,\n            x2,\n            y2,\n",
+  "find": "        false => value.clamp(0.0, far as f32),\n",
+  "replace": "        false => value + 0.0 * far as f32,\n",
   "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
   "timeout": 900,
   "why": "A box is held inside the frame it was found in; a corner past the edge breaks the privacy filter and the drawing."
+ },
+ {
+  "id": "consumer.oxidant-inference-overlap-of-the-smaller-box",
+  "target": "crates/vision_core/src/overlap.rs",
+  "find": "    let union = area(a) + area(b) - shared;\n",
+  "replace": "    let union = area(a).min(area(b));\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "Measured against the smaller box, a sure box round two animals removes each animal's own."
  },
  {
   "id": "consumer.oxidant-inference-one-scale-for-both-axes",
@@ -459,7 +436,7 @@
   "replace": "",
   "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
   "timeout": 900,
-  "why": "A frame whose last row ends past its buffer is refused, as yolo_math.cpp refuses it, not read out of bounds."
+  "why": "A frame whose last row ends past its buffer is refused, not read out of bounds."
  },
  {
   "id": "consumer.oxidant-vision-stride-under-a-row",
@@ -468,7 +445,7 @@
   "replace": "    if stride < row_bytes && stride == usize::MAX {\n",
   "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
   "timeout": 900,
-  "why": "Rows closer than a row of pixels overlap; the C++ detector refuses that geometry, so this one does too."
+  "why": "Rows closer than a row of pixels overlap, so that geometry is refused."
  },
  {
   "id": "consumer.oxidant-vision-class-count-ignored",
@@ -478,6 +455,150 @@
   "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
   "timeout": 900,
   "why": "The class count comes per call: a model of fewer classes must not report a class it does not have."
+ },
+ {
+  "id": "consumer.oxidant-vision-raw-overlaps-kept",
+  "target": "crates/vision_core/src/overlap.rs",
+  "find": "        if !extra {\n",
+  "replace": "        if !extra || extra {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "A raw head answers one object many times: without the suppression a cat has ten boxes."
+ },
+ {
+  "id": "consumer.oxidant-vision-raw-suppressed-across-classes",
+  "target": "crates/vision_core/src/overlap.rs",
+  "find": "            better.class_id == d.class_id && iou(&corners(better), &corners(&d)) > limit\n",
+  "replace": "            iou(&corners(better), &corners(&d)) > limit\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "A person on a bicycle is two objects: only boxes of one class suppress each other."
+ },
+ {
+  "id": "consumer.oxidant-vision-raw-order-unsorted",
+  "target": "crates/vision_core/src/overlap.rs",
+  "find": "    ranked.sort_by(|(_, a), (_, b)| b.score.total_cmp(&a.score));\n",
+  "replace": "",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "The strongest box of an overlap stays, and the list is by descending score, as raw_decode rule 4 says."
+ },
+ {
+  "id": "consumer.oxidant-vision-raw-cut-before-suppression",
+  "target": "crates/vision_core/src/decode.rs",
+  "find": "    let mut kept = suppress(candidates, options.iou_threshold);\n    for detection in &mut kept {\n        *detection = to_frame(*detection, mapping);\n    }\n    Ok(kept)\n",
+  "replace": "    let mut cut = candidates;\n    for detection in &mut cut {\n        *detection = to_frame(*detection, mapping);\n    }\n    Ok(suppress(cut, options.iou_threshold))\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "Boxes are suppressed as the model gave them: cut first, two slivers at an edge would become one."
+ },
+ {
+  "id": "consumer.oxidant-vision-raw-objectness-dropped",
+  "target": "crates/vision_core/src/decode.rs",
+  "find": "                objectness * best\n",
+  "replace": "                best\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "YOLOv5's score is the objectness times the class: background rows have strong classes too."
+ },
+ {
+  "id": "consumer.oxidant-vision-objects-boxed-twice",
+  "target": "crates/vision_core/src/decode.rs",
+  "find": "        OutputLayout::XyxyScoreClass => without_extra_boxes(found),\n",
+  "replace": "        OutputLayout::XyxyScoreClass => found,\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "AccelerANTgine and the browser demo would draw and count a second box on one cat."
+ },
+ {
+  "id": "consumer.oxidant-vision-raw-limit-overruled",
+  "target": "crates/vision_core/src/decode.rs",
+  "find": "OutputLayout::CxcywhObjectnessScores | OutputLayout::CxcywhScoresByAnchor => found,\n",
+  "replace": "OutputLayout::CxcywhObjectnessScores | OutputLayout::CxcywhScoresByAnchor => without_extra_boxes(found),\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "A raw head's overlap limit is the caller's; a second, fixed one would drop boxes it wants."
+ },
+ {
+  "id": "consumer.oxidant-accel-bridge-extra-box-kept",
+  "target": "crates/accel_bridge/src/vision.rs",
+  "find": "            let read = if options.one_per_object {\n",
+  "replace": "            let read = if options.one_per_object && options.class_count == 0 {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-accel-bridge-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_accel_bridge",
+  "timeout": 900,
+  "why": "The engine asks for one box per object and must get it."
+ },
+ {
+  "id": "consumer.oxidant-vision-web-layout-extra-box-drawn",
+  "target": "crates/vision_core_web/src/lib.rs",
+  "find": "    decode_objects(&shape, data, &options, (*mapping).into())\n",
+  "replace": "    kataglyphis_vision_core::decode(&shape, data, &options, (*mapping).into())\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-web-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core_web",
+  "timeout": 900,
+  "why": "AccelerANTgine's demo page would show other boxes than its engine."
+ },
+ {
+  "id": "consumer.oxidant-vision-raw-class-count-unchecked",
+  "target": "crates/vision_core/src/decode.rs",
+  "find": "            if options.class_count.checked_add(4) != Some(rows) {\n",
+  "replace": "            if options.class_count == usize::MAX {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "An anchor head for another number of classes is refused, not decoded with some classes missing."
+ },
+ {
+  "id": "consumer.oxidant-vision-raw-negative-side-kept",
+  "target": "crates/vision_core/src/decode.rs",
+  "find": " && w >= 0.0 && h >= 0.0;\n",
+  "replace": ";\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "A box of a negative side has its corners in the wrong order and is no box, as in the end-to-end rows."
+ },
+ {
+  "id": "consumer.oxidant-vision-frame-not-required",
+  "target": "crates/vision_core/src/decode.rs",
+  "find": "        return Err(DecodeError::NoFrame);\n",
+  "replace": "        let _ = DecodeError::NoFrame;\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "Without a frame there is no edge to cut at: an error, not boxes that are all zero."
+ },
+ {
+  "id": "consumer.oxidant-vision-longer-output-accepted",
+  "target": "crates/vision_core/src/decode.rs",
+  "find": "    if got > needed {\n",
+  "replace": "    if got > needed && needed == usize::MAX {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "More values than the shape names means one of the two is wrong."
+ },
+ {
+  "id": "consumer.oxidant-vision-tensor-length-unchecked",
+  "target": "crates/vision_core/src/preprocess.rs",
+  "find": "    if tensor.len() != expected {\n",
+  "replace": "    if tensor.len() < expected {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "A caller's buffer of another size is not this input's tensor; the values past it would be the last frame's."
+ },
+ {
+  "id": "consumer.oxidant-accel-bridge-letterbox-ignored",
+  "target": "crates/accel_bridge/src/vision.rs",
+  "find": "            let mode = if input.letterbox {\n",
+  "replace": "            let mode = if input.letterbox && input.width == 0 {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-accel-bridge-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_accel_bridge",
+  "timeout": 900,
+  "why": "AccelerANTgine's letterboxed models would get a stretched picture, and every box a wrong place."
+ },
+ {
+  "id": "consumer.oxidant-text-plain-tool-turn-refused",
+  "target": "crates/text/src/tools.rs",
+  "find": "            None => asked.is_empty(),\n",
+  "replace": "            None => false,\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-text-tool-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_text --lib",
+  "timeout": 900,
+  "why": "AccelerANTgine's C ABI gives a message a role and a text, so its tool turns name no call."
  },
  {
   "id": "consumer.oxidant-crate-floor-unfloored",
@@ -530,8 +651,8 @@
  {
   "id": "consumer.oxidant-ci-max-slack",
   "target": "scripts/linux/ci-container-steps.sh",
-  "find": " --floor src=65 --max-slack 3'",
-  "replace": " --floor src=65'",
+  "find": " --floor src=76 --max-slack 3'",
+  "replace": " --floor src=76'",
   "test": "bash scripts/linux/tests/test-ci-container-steps.sh",
   "why": "The CI coverage step passes --max-slack 3."
  },
@@ -568,6 +689,14 @@
   "why": "The test step runs the backend parity check after the tests."
  },
  {
+  "id": "consumer.oxidant-package-device-tested",
+  "target": "scripts/linux/ci-container-steps.sh",
+  "find": "KATAGLYPHIS_PACKAGE_ORT_DEVICE=cuda cargo test",
+  "replace": "cargo test",
+  "test": "bash scripts/linux/tests/test-ci-container-steps.sh",
+  "why": "Only a build with a package's device tests the lines that carry it to the detector."
+ },
+ {
   "id": "consumer.oxidant-backend-parity-tract",
   "target": "scripts/linux/check-backend-parity.sh",
   "find": "python3 -I \"$comparator\" \"$work/cpu.json\" \"$work/tract.json\"",
@@ -600,12 +729,52 @@
   "why": "Only a named ProviderUnavailable excuses a DNNL failure."
  },
  {
+  "id": "consumer.oxidant-backend-parity-dnnl-amd64",
+  "target": "scripts/linux/check-backend-parity.sh",
+  "find": "[ \"$(uname -m)\" != x86_64 ]",
+  "replace": "true",
+  "test": "bash scripts/linux/tests/test-check-backend-parity.sh",
+  "why": "The amd64 image ships DNNL, so an unavailable one there is a lost library."
+ },
+ {
   "id": "consumer.oxidant-rustdoc-log-color",
   "target": "scripts/linux/ci-container-steps.sh",
   "find": "        CARGO_TERM_COLOR=never bash \"$(antfrastructure_path \"${RUST_DRIVERS}/cargo_build_doc.sh\")\"",
   "replace": "        bash \"$(antfrastructure_path \"${RUST_DRIVERS}/cargo_build_doc.sh\")\"",
   "test": "bash scripts/linux/tests/test-ci-container-steps.sh",
   "why": "The rustdoc log is uncoloured, so quality-report's warning pattern matches."
+ },
+ {
+  "id": "consumer.oxidant-gpu-launcher-device",
+  "target": "scripts/linux/lib/ort-runtime-bundle.sh",
+  "find": " --default-env \"KATAGLYPHIS_ORT_DEVICE=$3\"",
+  "replace": "",
+  "test": "bash scripts/linux/tests/test-ort-runtime-bundle.sh",
+  "why": "A GPU package that names no card would silently run on the CPU."
+ },
+ {
+  "id": "consumer.oxidant-gpu-launcher-host-libraries",
+  "target": "scripts/linux/lib/ort-runtime-bundle.sh",
+  "find": "options+=(--external-library-path ",
+  "replace": "options+=(",
+  "test": "bash scripts/linux/tests/test-ort-runtime-bundle.sh",
+  "why": "CUDA and ROCm come from the host, so its library path must reach the program."
+ },
+ {
+  "id": "consumer.oxidant-gpu-launcher-variant",
+  "target": "scripts/linux/package-linux.sh",
+  "find": "amd) default_device=migraphx ;; esac",
+  "replace": "amd) default_device=cuda ;; esac",
+  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
+  "why": "Each GPU variant's launcher must ask for its own vendor's card."
+ },
+ {
+  "id": "consumer.oxidant-glibc-stays-out",
+  "target": "scripts/linux/package-linux.sh",
+  "find": " --glibc-system)",
+  "replace": " --no-default-system)",
+  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
+  "why": "glibc in lib/ beside the program would mix with the host's own."
  },
  {
   "id": "consumer.oxidant-models-lock-skips-comments",
@@ -698,90 +867,98 @@
  {
   "id": "consumer.oxidant-amd-plugin-texts-stage",
   "target": "scripts/linux/package-linux.sh",
-  "find": "[ \"${ort_variant}\" != amd ] || stage_amdgpu_ep_notices \"${bundle}\"",
+  "find": "[ \"${ort_variant}\" != amd ] || stage_plugin_ep_notices \"$(ort_amdgpu_ep_root)\" \"${bundle}/${ORT_AMDGPU_EP_NOTICES}\"",
   "replace": ":",
   "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
   "why": "An AMD bundle stages the plugin's licence texts and provenance."
  },
  {
-  "id": "consumer.oxidant-amd-plugin-texts-archive",
-  "target": "scripts/linux/package-linux.sh",
-  "find": " -o -path \"*/${ORT_AMDGPU_EP_NOTICES}/*\"",
-  "replace": "",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The tar and deb read back every plugin text."
- },
- {
-  "id": "consumer.oxidant-amd-plugin-texts-appimage",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "\"usr/lib/${package_name}/${ORT_AMDGPU_EP_NOTICES}/provenance.txt\" \"${bundle}/${ORT_AMDGPU_EP_NOTICES}/provenance.txt\"",
-  "replace": "\"usr/lib/${package_name}/LICENSE\" \"${REPO_ROOT}/LICENSE\"",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The AppImage reads back the plugin's provenance."
- },
- {
-  "id": "consumer.oxidant-amd-plugin-is-the-images",
+  "id": "consumer.oxidant-gpu-packages-both-cores",
   "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "        ort_assert_plugin_module \"${bundle}/lib/${ORT_AMDGPU_EP_MODULE}\"",
-  "replace": "        :",
+  "find": " --core libonnxruntime.so.1",
+  "replace": "",
   "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "A tar or deb whose plugin module differs from the image's is refused."
+  "why": "The program loads the bare name and the provider the versioned one, so a package needs both."
  },
  {
   "id": "consumer.oxidant-amd-plugin-texts-packages",
   "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "        verify_amdgpu_ep_notices \"$bundle\"",
-  "replace": "        :",
-  "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "A tar or deb with a missing or changed plugin text is refused."
- },
- {
-  "id": "consumer.oxidant-amd-plugin-texts-appimage-payload",
-  "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "    verify_amdgpu_ep_notices \"${work}/appimage/squashfs-root/usr/lib/oxidant\"",
-  "replace": "    :",
-  "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "An AppImage with a missing or changed plugin text is refused."
- },
- {
-  "id": "consumer.oxidant-amd-no-in-tree-provider",
-  "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "            echo 'An AMD package carries an in-tree ONNX Runtime provider' >&2\n            exit 1",
-  "replace": "            echo 'An AMD package carries an in-tree ONNX Runtime provider' >&2",
-  "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "An AMD package with a libonnxruntime_providers_* file is the removed form."
- },
- {
-  "id": "consumer.oxidant-amd-plugin-texts-not-linked",
-  "target": "scripts/linux/lib/ort-runtime-bundle.sh",
-  "find": "        [ -z \"$(find \"${bundle}/${ORT_AMDGPU_EP_NOTICES}\" -type l -print -quit 2>/dev/null)\" ] &&\n",
+  "find": " --plugin-notices \"$ORT_AMDGPU_EP_NOTICES\"",
   "replace": "",
   "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "A plugin text that is a link is not a text the package carries."
+  "why": "A package with a missing or changed plugin text is refused."
  },
  {
-  "id": "consumer.oxidant-amd-core-wheel-proof",
+  "id": "consumer.oxidant-gpu-appimage-proof",
   "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "    [ \"$kind\" != migraphx ] || exact=()",
-  "replace": "    :",
+  "find": " --at appimage=usr/lib/oxidant",
+  "replace": "",
   "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "An AMD package carries the CPU core, which the image strips: demanding the wheel's exact bytes rejects every valid package."
+  "why": "The AppImage gets the same proof as the tarball and the DEB."
+ },
+ {
+  "id": "consumer.oxidant-gpu-packages-no-links",
+  "target": "scripts/linux/verify-gpu-packages.sh",
+  "find": " --reject-links",
+  "replace": "",
+  "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
+  "why": "The tree a bundle ships holds real files, so a linked ONNX Runtime library is a packaging fault."
+ },
+ {
+  "id": "consumer.oxidant-gpu-packages-model",
+  "target": "scripts/linux/verify-gpu-packages.sh",
+  "find": " --models resources/models --lock \"${KATAGLYPHIS_REPO_ROOT}/resources/models/models.lock\"",
+  "replace": "",
+  "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
+  "why": "A package without the locked model starts and then finds nothing to run."
+ },
+ {
+  "id": "consumer.oxidant-gpu-packages-deb-identity",
+  "target": "scripts/linux/verify-gpu-packages.sh",
+  "find": " --deb-field Package=oxidant --deb-field \"Version=*+gpu-$3\"",
+  "replace": "",
+  "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
+  "why": "One vendor's DEB under the other's name would replace a working installation."
  },
  {
   "id": "consumer.oxidant-gpu-checks-clear-plugin-root",
-  "target": "scripts/linux/lib/gpu-check-common.sh",
-  "find": "-u ORT_DYLIB_PATH -u ORT_LIB_LOCATION -u ORT_AMDGPU_EP_ROOT",
-  "replace": "-u ORT_DYLIB_PATH -u ORT_LIB_LOCATION",
+  "target": "scripts/linux/profile-gpu-bundle.sh",
+  "find": "gpu_package_env \"${launcher}\" onnx-check",
+  "replace": "gpu_without_migraphx_overrides \"${launcher}\" onnx-check",
   "test": "bash scripts/linux/tests/test-profile-gpu-bundle.sh",
   "why": "A package check must load the package's own plugin module, not the one a host variable names."
  },
  {
-  "id": "consumer.oxidant-missing-runtime-clears-plugin-root",
-  "target": "scripts/linux/check-missing-gpu-runtime.sh",
-  "find": " -u ORT_DYLIB_PATH -u ORT_AMDGPU_EP_ROOT RUST_LOG=info",
-  "replace": " -u ORT_DYLIB_PATH RUST_LOG=info",
-  "test": "bash scripts/linux/tests/test-check-missing-gpu-runtime.sh",
-  "why": "The clean-host check runs the package's own plugin module."
+  "id": "consumer.oxidant-gpu-image-unchecked",
+  "target": "scripts/linux/ci-gpu-candidate.sh",
+  "find": "    bash \"${hub}/linux/scripts/06-packaging/check-gpu-image-runtime.sh\" \"${provider}\"\n",
+  "replace": "",
+  "test": "bash scripts/linux/tests/test-ci-gpu-candidate.sh",
+  "why": "An image without the vendor's ONNX Runtime must fail in a minute, not after the whole build."
+ },
+ {
+  "id": "consumer.oxidant-gpu-cpu-profile-accepted",
+  "target": "scripts/linux/ci-gpu-candidate.sh",
+  "find": "if python3 -I \"${verifier}\" \"${profile}\" --device \"${provider}\"; then",
+  "replace": "if false; then",
+  "test": "bash scripts/linux/tests/test-ci-gpu-candidate.sh",
+  "why": "A verifier that takes a CPU profile for GPU execution would prove nothing on the owner's machine either."
+ },
+ {
+  "id": "consumer.oxidant-gpu-refusal-of-any-module",
+  "target": "scripts/linux/ci-gpu-candidate.sh",
+  "find": "failed to register: ${launcher%/*}/lib/libmigraphx-ep.so\"",
+  "replace": "failed to register: \"",
+  "test": "bash scripts/linux/tests/test-ci-gpu-candidate.sh",
+  "why": "The refusal must come from the package's own plugin module, not from another one on the machine."
+ },
+ {
+  "id": "consumer.oxidant-gpu-evidence-lost",
+  "target": "scripts/linux/profile-gpu-packages.sh",
+  "find": "evidence=\"${GPU_EVIDENCE_DIR:-${work}}\"",
+  "replace": "evidence=\"${work}\"",
+  "test": "bash scripts/linux/tests/test-profile-gpu-packages.sh",
+  "why": "A hand run without files in its evidence folder gets no receipt."
  },
  {
   "id": "consumer.oxidant-rust-size-growth-allowed",
@@ -922,6 +1099,15 @@
   "why": "A page tells refusals apart by the Error's name; a name with the variant's fields in it matches none."
  },
  {
+  "id": "consumer.oxidant-vision-web-extra-box-drawn",
+  "target": "crates/vision_core_web/src/lib.rs",
+  "find": "        .map(|found| six_numbers_each(&without_extra_boxes(found)))\n",
+  "replace": "        .map(|found| six_numbers_each(&found))\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-web-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core_web",
+  "timeout": 900,
+  "why": "A page would draw and count a second box on one cat, where the native detector shows one."
+ },
+ {
   "id": "consumer.oxidant-vision-web-class-lost",
   "target": "crates/vision_core_web/src/lib.rs",
   "find": "            box_and_score.into_iter().chain([d.class_id as f64])\n",
@@ -961,6 +1147,96 @@
   "find": "    feather = smoothstep(real(SUN_MASK_RING_COS), real(SUN_MASK_COS_RADIUS), dot(d, mask_dir))",
   "replace": "    feather = real(1.0 if dot(d, mask_dir).v > SUN_MASK_COS_RADIUS else 0.0)",
   "test": "bash scripts/linux/tests/test-shader-vectors.sh",
+  "timeout": 900,
   "why": "The vectors both renderers check fade the sun mask's cap out from 10 to 12 degrees, or a mirror shows a circle."
- }
+ },
+ {
+  "id": "consumer.oxidant-ort-session-short-input-run",
+  "target": "crates/ort/src/session.rs",
+  "find": "            if elements != Some(input.values.len()) {\n",
+  "replace": "            if elements.is_none() {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-ort-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_ort",
+  "timeout": 900,
+  "why": "An input whose values do not fit its shape is the caller's mistake, which the engine reports as InvalidInputShape."
+ },
+ {
+  "id": "consumer.oxidant-ort-session-migraphx-runs-overlap",
+  "target": "crates/ort/src/session.rs",
+  "find": "    matches!(device, Device::Directml(_) | Device::Migraphx(_))\n",
+  "replace": "    matches!(device, Device::Directml(_))\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-ort-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_ort",
+  "timeout": 900,
+  "why": "Two first runs at once compile the model twice, and MIGraphX then crashes the process."
+ },
+ {
+  "id": "consumer.oxidant-ort-session-whole-numbers-as-floats",
+  "target": "crates/ort/src/session.rs",
+  "find": "            return Err(RunError::OutputType);\n",
+  "replace": "            log::warn!(\"an output is no float tensor\");\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-ort-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_ort",
+  "timeout": 900,
+  "why": "A host that reads floats must learn that an output is none, not find it empty."
+ },
+ {
+  "id": "consumer.oxidant-ort-session-auto-guessed",
+  "target": "crates/ort/src/session.rs",
+  "find": "        if device == Device::Auto {\n",
+  "replace": "        if false {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-ort-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_ort",
+  "timeout": 900,
+  "why": "auto times the detector's input; a model of unknown inputs would run on whichever device comes first."
+ },
+ {
+  "id": "consumer.oxidant-ort-session-profile-ends-twice",
+  "target": "crates/ort/src/session.rs",
+  "find": "        std::mem::take(&mut self.profiling).then(",
+  "replace": "        self.profiling.then(",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-ort-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_ort",
+  "timeout": 900,
+  "why": "ONNX Runtime writes a profile once; a second end must say that none is running."
+ },
+ {
+  "id": "consumer.oxidant-ort-device-of-another-system",
+  "target": "crates/ort/src/device.rs",
+  "find": "        Device::Directml(_) if !cfg!(windows) => {\n",
+  "replace": "        Device::Directml(_) if false => {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-ort-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_ort",
+  "timeout": 900,
+  "why": "DirectML asked for off Windows fails by name, never as a session on the CPU."
+ },
+ {
+  "id": "consumer.oxidant-ort-host-library-ignored",
+  "target": "crates/core/src/ort_dylib.rs",
+  "find": "        Some(path) => Ok(path.to_path_buf()),\n",
+  "replace": "        Some(_) => search.resolve(Path::is_file),\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-core-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_core --lib ort_dylib::",
+  "timeout": 900,
+  "why": "A process that links ONNX Runtime would load a second one, with an environment of its own."
+ },
+ {
+  "id": "consumer.oxidant-accel-session-kept-after-a-failure",
+  "target": "crates/accel_bridge/src/session.rs",
+  "find": "                self.open = None;\n",
+  "replace": "",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-bridge-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_accel_bridge --lib",
+  "timeout": 900,
+  "why": "After a failed load the engine must not run on with the model before."
+ },
+ {
+  "id": "consumer.oxidant-accel-session-second-npu",
+  "target": "crates/accel_bridge/src/session.rs",
+  "find": "        0 => Ok(device),\n        _ => Err(",
+  "replace": "        0.. => Ok(device),\n        _ => Err(",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-bridge-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_accel_bridge --lib",
+  "timeout": 900,
+  "why": "A card number no NPU has must fail, not take the first NPU."
+ },
+{
+  "id": "consumer.oxidant-image-versions",
+  "target": "scripts/linux/package-linux.sh",
+  "find": "    if [ -f \"${own}\" ]; then versions+=(--versions-env \"${own}\"); fi\n",
+  "replace": "",
+  "test": "bash scripts/linux/tests/test-native-notices.sh",
+  "why": "The list would name the recipe's versions, not those of the libraries from the image."
+}
 ]

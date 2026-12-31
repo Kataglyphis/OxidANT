@@ -18,11 +18,15 @@ pub mod genai;
 pub mod reply;
 // The hub's exact copy (`loaded-module-rust`), which finds the library this code runs from.
 pub mod agent;
+pub mod app_tools;
 #[cfg(any(target_os = "linux", target_os = "android", target_os = "windows"))]
 mod loaded_module;
 pub mod tools;
 
 pub use tools::{ToolCall, ToolChoice, ToolSpec};
+
+/// One streamed line may hold this many bytes before its terminator, so a server cannot grow the buffer without bound.
+pub const STREAM_LINE_LIMIT: usize = 1 << 20;
 
 /// One turn of a chat; `role` is `system`, `user`, `assistant` or `tool`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -152,6 +156,11 @@ impl FinishReason {
             Self::ToolCalls => "tool_calls",
         }
     }
+
+    /// A server's own word `raw`, which was read as this reason, unless it is this one's name.
+    pub fn own_word(self, raw: &str) -> Option<String> {
+        (raw != self.as_str()).then(|| raw.to_owned())
+    }
 }
 
 /// An endpoint reports no token ids, so `tokens` is empty there and `completion_tokens` comes from its usage.
@@ -165,26 +174,53 @@ pub struct GenerationResult {
     pub completion_tokens: usize,
     pub time_to_first_token_ms: f64,
     pub decode_tokens_per_second: f64,
-    /// Characters of the reply that were thinking: a server's reasoning deltas, and `<think>` blocks with their tags.
+    /// Characters of the reply that were thinking: a server's reasoning deltas, and `<think>` blocks with the tags the
+    /// model wrote. An opening tag that the chat template wrote into the prompt does not count.
     pub thinking_chars: usize,
     /// The thinking itself, without its tags: a server's reasoning deltas and what a `<think>` block holds.
     pub thinking: String,
     /// The calls the reply made, in order.
     pub tool_calls: Vec<ToolCall>,
+    /// The server's word for the end where [`FinishReason`] has none, such as `content_filter`.
+    pub server_reason: Option<String>,
 }
 
 impl GenerationResult {
+    /// The result of a run its caller cancelled before the model wrote anything.
+    pub fn cancelled() -> Self {
+        Self {
+            text: String::new(),
+            tokens: Vec::new(),
+            finish_reason: FinishReason::Cancelled,
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            time_to_first_token_ms: 0.0,
+            decode_tokens_per_second: 0.0,
+            thinking_chars: 0,
+            thinking: String::new(),
+            tool_calls: Vec::new(),
+            server_reason: None,
+        }
+    }
+
     /// Why a reply has no words, naming `budget_knob` when a larger budget would help; `None` for words, or a run its
     /// caller cancelled, which owes no answer (owner D5 and the oxidation roadmap step 2).
     pub fn no_answer(&self, budget_knob: &str) -> Option<String> {
         // A call is an answer: the agent loop runs it.
-        if self.finish_reason == FinishReason::Cancelled
-            || !self.text.trim().is_empty()
-            || !self.tool_calls.is_empty()
-        {
+        if self.tool_calls.is_empty() {
+            self.no_words(budget_knob)
+        } else {
+            None
+        }
+    }
+
+    /// [`Self::no_answer`] where nothing runs a call, as in a chat without tools: only words are an answer.
+    pub fn no_words(&self, budget_knob: &str) -> Option<String> {
+        if self.finish_reason == FinishReason::Cancelled || !self.text.trim().is_empty() {
             return None;
         }
-        let reason = self.finish_reason.as_str();
+        let own = self.server_reason.as_deref();
+        let reason = own.unwrap_or(self.finish_reason.as_str());
         let mut text = format!("the model gave no answer (finish_reason {reason})");
         if self.thinking_chars > 0 {
             text.push_str(&self.thinking_hint(budget_knob));
@@ -197,12 +233,11 @@ impl GenerationResult {
         let (what, way_out) = match self.finish_reason {
             FinishReason::Length => (
                 "it spent its budget thinking",
-                format!("set a larger {budget_knob} or switch thinking off at the endpoint"),
+                format!("set a larger {budget_knob} or switch thinking off"),
             ),
-            FinishReason::Stop | FinishReason::Cancelled | FinishReason::ToolCalls => (
-                "it only thought",
-                "switch thinking off at the endpoint".to_owned(),
-            ),
+            FinishReason::Stop | FinishReason::Cancelled | FinishReason::ToolCalls => {
+                ("it only thought", "switch thinking off".to_owned())
+            }
         };
         format!(
             ": {what} ({} characters of thinking, {} tokens); {way_out}",
@@ -297,20 +332,33 @@ impl std::error::Error for TextError {}
 
 /// Shared between the generating thread and any other; cloning keeps one flag.
 #[derive(Debug, Clone, Default)]
-pub struct CancelToken(Arc<AtomicBool>);
+pub struct CancelToken {
+    cancelled: Arc<AtomicBool>,
+    lasts: bool,
+}
 
 impl CancelToken {
+    /// A token for one answer: no `reset` clears it, so a cancel holds even when it comes just before the run.
+    pub fn for_one_answer() -> Self {
+        Self {
+            lasts: true,
+            ..Self::default()
+        }
+    }
+
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::SeqCst);
+        self.cancelled.store(true, Ordering::SeqCst);
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
+        self.cancelled.load(Ordering::SeqCst)
     }
 
     /// A backend clears it as a run starts, so a cancel applies to the running generation only.
     pub fn reset(&self) {
-        self.0.store(false, Ordering::SeqCst);
+        if !self.lasts {
+            self.cancelled.store(false, Ordering::SeqCst);
+        }
     }
 }
 
@@ -558,6 +606,11 @@ mod tests {
         assert!(token.is_cancelled());
         token.reset();
         assert!(!other.is_cancelled());
+        let token = CancelToken::for_one_answer();
+        let other = token.clone();
+        other.cancel();
+        token.reset();
+        assert!(token.is_cancelled());
     }
 
     #[test]
@@ -581,6 +634,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_run_cancelled_before_the_first_word_is_empty_and_owes_no_answer() {
+        let left = GenerationResult::cancelled();
+        assert_eq!(left.finish_reason, FinishReason::Cancelled);
+        assert_eq!((left.text.as_str(), left.completion_tokens), ("", 0));
+        assert_eq!(left.no_answer("knob"), None);
+    }
+
     fn wordless(finish_reason: FinishReason, thinking_chars: usize) -> GenerationResult {
         GenerationResult {
             text: " \n".into(),
@@ -593,6 +654,7 @@ mod tests {
             thinking_chars,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         }
     }
 
@@ -617,6 +679,24 @@ mod tests {
         let mut called = wordless(FinishReason::ToolCalls, 0);
         called.tool_calls = vec![ToolCall::default()];
         assert_eq!(called.no_answer("knob"), None, "a call is an answer");
+        assert_eq!(
+            called.no_words("knob").as_deref(),
+            Some("the model gave no answer (finish_reason tool_calls)"),
+            "not where nothing runs it"
+        );
+        called.text = "Twice.".into();
+        assert_eq!(called.no_words("knob"), None);
+    }
+
+    #[test]
+    fn a_reply_that_a_server_emptied_names_the_servers_own_reason() {
+        let mut filtered = wordless(FinishReason::Stop, 0);
+        filtered.server_reason = FinishReason::Stop.own_word("content_filter");
+        assert_eq!(
+            filtered.no_answer("knob").as_deref(),
+            Some("the model gave no answer (finish_reason content_filter)")
+        );
+        assert_eq!(FinishReason::Stop.own_word("stop"), None);
     }
 
     #[test]
@@ -627,7 +707,7 @@ mod tests {
         assert_eq!(
             cut,
             "the model gave no answer (finish_reason length): it spent its budget thinking (412 characters of \
-             thinking, 128 tokens); set a larger llm_max_new_tokens or switch thinking off at the endpoint"
+             thinking, 128 tokens); set a larger llm_max_new_tokens or switch thinking off"
         );
         let stopped = wordless(FinishReason::Stop, 412)
             .no_answer("llm_max_new_tokens")

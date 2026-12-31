@@ -14,14 +14,13 @@ use hyper::header::{self, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 use jiff::civil::{Date, DateTime};
 use jiff::tz::{Offset, TimeZone};
-use jiff::{Timestamp, ToSpan, Zoned};
+use jiff::{Timestamp, ToSpan, ZonedDateTime};
 use kataglyphis_text::agent::{
     Agent, AgentControl, AgentEvent, AgentFinish, AgentOptions, Progress, SystemClock,
 };
 use kataglyphis_text::endpoint::EndpointChoice;
 use kataglyphis_text::{
-    CancelToken, ChatMessage, FinishReason, GenerationOptions, GenerationResult, TextBackend,
-    TextError,
+    CancelToken, ChatMessage, GenerationOptions, GenerationResult, TextBackend, TextError,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -44,8 +43,6 @@ const NDJSON: &str = "application/x-ndjson";
 /// Lines waiting for a slow client before the model waits for it.
 const STREAM_BUFFER: usize = 64;
 const QUESTION_LIMIT: usize = 1000;
-/// Days of figures `/ask` hands the model, today included.
-const ASK_DAYS: u64 = 7;
 /// Model turns of one question: tool reads, then the answer.
 const ASK_STEPS: u32 = 4;
 const LONGEST_OFFSET_MIN: i32 = 14 * 60;
@@ -53,7 +50,7 @@ const LONGEST_OFFSET_MIN: i32 = 14 * 60;
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(300);
 
 const SYSTEM: &str = "You answer questions about a camera's visit log. Use only these facts, and say so when they do not answer the question.";
-const ASK_SYSTEM: &str = "You answer questions about a camera's visit log. The facts below are only a summary: for anything they do not state, call a tool. Never guess; say so when neither the facts nor the tools answer the question. To change the camera's rotation, score, name or classes, call set_observant_settings; the user approves it first.";
+const ASK_SYSTEM: &str = "You look after a camera. Asked to change its rotation, score, name or classes, call set_observant_settings at once; the user approves it first. Asked about its visits, look the answer up with a tool, day_summary for a day, because you know nothing about them yourself. Answer as soon as a tool has returned it, and state the figures you looked up before your conclusion. Never guess; say so when no tool answers the question.";
 const SUMMARISE: &str = "Summarise this day's visits in at most two sentences.";
 
 type Opener = Box<dyn Fn() -> Result<Box<dyn TextBackend + Send>, TextError> + Send + Sync>;
@@ -183,7 +180,7 @@ impl Answering<'_> {
             };
             // A client that left while the model loaded gets no answer decoded for nobody.
             if cancel.is_cancelled() {
-                return Ok(unanswered());
+                return Ok(GenerationResult::cancelled());
             }
             if !self.report.started {
                 self.report.started = true;
@@ -211,22 +208,6 @@ impl Answering<'_> {
         Err(TextError::ModelLoadFailed(
             "neither the local model nor the endpoint answered".into(),
         ))
-    }
-}
-
-/// A cancelled generation that never began.
-fn unanswered() -> GenerationResult {
-    GenerationResult {
-        text: String::new(),
-        tokens: Vec::new(),
-        finish_reason: FinishReason::Cancelled,
-        prompt_tokens: 0,
-        completion_tokens: 0,
-        time_to_first_token_ms: 0.0,
-        decode_tokens_per_second: 0.0,
-        thinking_chars: 0,
-        thinking: String::new(),
-        tool_calls: Vec::new(),
     }
 }
 
@@ -288,8 +269,16 @@ impl AskRun {
         if finish == AgentFinish::Cancelled {
             return Err(Refusal::Cancelled);
         }
-        let last = self.report.last.clone().unwrap_or_else(unanswered);
+        let last = self
+            .report
+            .last
+            .clone()
+            .unwrap_or_else(GenerationResult::cancelled);
         if last.text.trim().is_empty() {
+            // llm_timeout_s is a 504 whichever timer fired first: the endpoint's request, the turn's or the run's.
+            if self.agent.ran_out_of_time() {
+                return Err(Refusal::TimedOut);
+            }
             let why = if finish == AgentFinish::Budget {
                 Some(format!(
                     "the model gave no answer before its budget ended ({} turns, {} tool calls)",
@@ -410,7 +399,6 @@ fn local_backend(
     use kataglyphis_text::genai::{GenaiGenerator, Provider};
     let provider: Provider = provider.parse()?;
     let threads = (threads > 0).then_some(threads);
-    #[cfg(target_os = "linux")]
     kataglyphis_text::genai::set_plugin_registrar(kataglyphis_inference::ort_plugin::register);
     Ok(Box::new(GenaiGenerator::load_with(dir, provider, threads)?))
 }
@@ -648,6 +636,15 @@ impl Assistant {
         guard: &mut StopOnDrop,
     ) -> Concluded {
         match stop {
+            // Another answer holds the model and nothing ran: the act waits on, unless a newer one took its place.
+            Err(Refusal::Busy) if run.waits_for().is_some() => {
+                guard.0 = None;
+                self.parked
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .get_or_insert(run);
+                Concluded::Refused(Refusal::Busy)
+            }
             Err(refusal) => Concluded::Refused(refusal),
             Ok(Stop::Waiting(call_id)) => {
                 guard.0 = None;
@@ -855,16 +852,16 @@ pub async fn unload_when_idle(assistant: Weak<Assistant>) {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct DayFacts {
     day: Date,
-    visits: usize,
+    pub(crate) visits: usize,
     first: Option<String>,
     last: Option<String>,
     longest_s: u64,
     total_s: u64,
 }
 
-pub(crate) fn local(arrived: u64, offset: Offset) -> Option<Zoned> {
+pub(crate) fn local(arrived: u64, offset: Offset) -> Option<ZonedDateTime> {
     let at = Timestamp::from_second(i64::try_from(arrived).ok()?).ok()?;
-    Some(at.to_zoned(TimeZone::fixed(offset)))
+    Some(at.to_zoned_datetime(TimeZone::fixed(offset)))
 }
 
 /// `stays` is newest first, as the log keeps it.
@@ -908,32 +905,26 @@ impl DayFacts {
             "total_stay_s": self.total_s,
         })
     }
+
+    /// The figures for the model, which reads a bare `last` as the first one.
+    pub(crate) fn for_model(&self) -> serde_json::Value {
+        serde_json::json!({
+            "day": self.day.to_string(),
+            "visits": self.visits,
+            "first_visit_began": self.first,
+            "last_visit_began": self.last,
+            "longest_stay_s": self.longest_s,
+            "all_stays_together_s": self.total_s,
+        })
+    }
 }
 
-/// What `/ask` tells the model: bounded by [`ASK_DAYS`] lines, whatever the history holds.
-pub(crate) fn facts_text(
-    camera: &str,
-    watching: &str,
-    in_view: bool,
-    stays: &[Stay],
-    now: &Zoned,
-) -> String {
-    let today = now.date();
-    let days: Vec<String> = (0..ASK_DAYS)
-        .filter_map(|back| today.checked_sub(i64::try_from(back).ok()?.days()).ok())
-        .map(|day| day_facts(stays, day, now.offset()))
-        .filter(|facts| facts.visits > 0)
-        .map(|facts| facts.line())
-        .collect();
-    let log = if days.is_empty() {
-        format!("No visits in the last {ASK_DAYS} days.")
-    } else {
-        days.join("\n")
-    };
+/// What `/ask` tells the model before it looks anything up. A summary of some days here is taken for the whole log.
+pub(crate) fn facts_text(camera: &str, watching: &str, now: &ZonedDateTime) -> String {
     format!(
-        "Camera {camera:?} watches for {watching}. Now {}. In view now: {}.\n{log}",
-        now.strftime("%Y-%m-%d %H:%M %:z"),
-        if in_view { "yes" } else { "no" },
+        "Camera {camera:?} watches for {watching}. Today is {}, yesterday was {}.",
+        now.date(),
+        now.date().saturating_sub(1.day())
     )
 }
 
@@ -955,14 +946,14 @@ fn language_line(language: Option<&str>) -> anyhow::Result<&'static str> {
 }
 
 /// The local date now, or `day` when one is given.
-pub(crate) fn chosen_day(day: Option<&str>, now: &Zoned) -> anyhow::Result<Date> {
+pub(crate) fn chosen_day(day: Option<&str>, now: &ZonedDateTime) -> anyhow::Result<Date> {
     day.map_or(Ok(now.date()), |text| {
         Date::strptime("%Y-%m-%d", text).context("day must be YYYY-MM-DD")
     })
 }
 
-fn now_at(offset: Offset) -> Zoned {
-    Timestamp::now().to_zoned(TimeZone::fixed(offset))
+fn now_at(offset: Offset) -> ZonedDateTime {
+    Timestamp::now().to_zoned_datetime(TimeZone::fixed(offset))
 }
 
 #[derive(Deserialize)]
@@ -1123,19 +1114,14 @@ pub(crate) async fn ask(
         .and_then(|()| offset_of(body.tz_offset_min))
         .and_then(|offset| {
             let language = language_line(body.language.as_deref())?;
-            let facts = facts_text(
-                &status.name(),
-                &status.watching_text(),
-                status.anything_seen(),
-                &status.stays(),
-                &now_at(offset),
-            );
+            let facts = facts_text(&status.name(), &status.watching_text(), &now_at(offset));
             Ok((facts, language, offset))
         });
     let (facts, language, offset) = match prompt {
         Ok(prompt) => prompt,
         Err(err) => return bad_request(&err),
     };
+    // Nothing here changes within a day, so a model server reuses it all from its prompt cache.
     let messages = vec![
         ChatMessage::new("system", format!("{ASK_SYSTEM}\n{facts}{language}")),
         ChatMessage::user(body.question),
@@ -1320,7 +1306,7 @@ pub(crate) mod tests {
                 return Ok(GenerationResult {
                     finish_reason: FinishReason::ToolCalls,
                     tool_calls: calls,
-                    ..unanswered()
+                    ..GenerationResult::cancelled()
                 });
             }
             if let Ok(reply) = &self.reply {
@@ -1347,6 +1333,7 @@ pub(crate) mod tests {
                 thinking_chars: self.thinking_chars,
                 thinking: String::new(),
                 tool_calls: Vec::new(),
+                server_reason: None,
             })
         }
     }
@@ -1526,6 +1513,104 @@ pub(crate) mod tests {
         (Arc::new(assistant), seen)
     }
 
+    /// Says nothing until its turn's `max_millis` ends, as an endpoint that took the question; then ends as the
+    /// endpoint's request timer would (`EndpointTimedOut`) or as its stream's deadline would (`length`, no words).
+    struct Silent {
+        request_timed_out: bool,
+    }
+
+    impl TextBackend for Silent {
+        fn generate(
+            &mut self,
+            _: &[ChatMessage],
+            options: &GenerationOptions,
+            cancel: &CancelToken,
+            _: &mut dyn FnMut(&str),
+        ) -> Result<GenerationResult, TextError> {
+            let millis = options
+                .max_millis
+                .expect("the loop gives every turn its time");
+            let deadline = Instant::now() + Duration::from_millis(millis);
+            while !cancel.is_cancelled() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            if self.request_timed_out {
+                return Err(TextError::EndpointTimedOut("timeout: global".into()));
+            }
+            Ok(GenerationResult {
+                finish_reason: FinishReason::Length,
+                ..GenerationResult::cancelled()
+            })
+        }
+    }
+
+    /// Calls `camera_status` every turn and never answers, so the step budget ends the run long before its time.
+    struct KeepsReading(usize);
+
+    impl TextBackend for KeepsReading {
+        fn generate(
+            &mut self,
+            _: &[ChatMessage],
+            _: &GenerationOptions,
+            _: &CancelToken,
+            _: &mut dyn FnMut(&str),
+        ) -> Result<GenerationResult, TextError> {
+            self.0 += 1;
+            Ok(GenerationResult {
+                finish_reason: FinishReason::ToolCalls,
+                tool_calls: vec![kataglyphis_text::ToolCall {
+                    id: format!("c{}", self.0),
+                    name: "camera_status".into(),
+                    arguments: "{}".into(),
+                }],
+                ..GenerationResult::cancelled()
+            })
+        }
+    }
+
+    /// One `/ask` run of `assistant` driven to its end on this thread: the status and words the client would get.
+    fn refusal_of_a_run(assistant: &Assistant) -> (StatusCode, String) {
+        let tools = AskTools {
+            status: Arc::new(Status::new("Cam", false, 4, 4)),
+            offset: Offset::UTC,
+            acts: Vec::new(),
+        };
+        let mut run = assistant.start(vec![ChatMessage::user("How often?")], tools, String::new());
+        let stop = assistant.drive(&mut run, &mut || {}, &mut |_| {});
+        let mut guard = StopOnDrop(Some(run.control.clone()));
+        match assistant.conclude(run, stop, &mut guard) {
+            Concluded::Refused(refusal) => refusal_parts(refusal),
+            Concluded::Answer(answer) => panic!("answered: {answer}"),
+            Concluded::Waiting(waiting) => panic!("waits: {waiting}"),
+        }
+    }
+
+    #[test]
+    fn llm_timeout_s_is_a_504_whichever_timer_ends_a_silent_turn() {
+        for request_timed_out in [false, true] {
+            let open: Opener = Box::new(move || Ok(Box::new(Silent { request_timed_out })));
+            let mut assistant = local_only(open, 16);
+            assistant.timeout = Duration::from_millis(40);
+            let (status, text) = refusal_of_a_run(&assistant);
+            assert_eq!(
+                status,
+                StatusCode::GATEWAY_TIMEOUT,
+                "request_timed_out {request_timed_out}: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_run_the_step_budget_ends_without_words_stays_a_502() {
+        let open: Opener = Box::new(|| Ok(Box::new(KeepsReading(0))));
+        let (status, text) = refusal_of_a_run(&local_only(open, 16));
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{text}");
+        assert!(
+            text.contains("no answer before its budget ended (4 turns, 4 tool calls)"),
+            "{text}"
+        );
+    }
+
     #[test]
     fn a_configured_assistant_offers_the_settings_act() {
         let open: Opener = Box::new(|| Err(TextError::LibraryUnavailable("none".into())));
@@ -1535,6 +1620,23 @@ pub(crate) mod tests {
             .map(|a| a.spec.name)
             .collect();
         assert_eq!(names, [crate::ask_tools::SET_SETTINGS]);
+    }
+
+    /// Holds the model as a running answer does; the returned call lets it go.
+    pub(crate) fn keep_busy(assistant: &Arc<Assistant>) -> impl FnOnce() {
+        let assistant = assistant.clone();
+        let (held, is_held) = std::sync::mpsc::channel();
+        let (free, is_free) = std::sync::mpsc::channel::<()>();
+        let answer = std::thread::spawn(move || {
+            let _model = assistant.lock().expect("the model is idle");
+            held.send(()).unwrap();
+            let _ = is_free.recv();
+        });
+        is_held.recv().unwrap();
+        move || {
+            drop(free);
+            answer.join().unwrap();
+        }
     }
 
     /// The act the approval tests offer: it turns the picture upside down, which `Status::rotation` shows.
@@ -1593,43 +1695,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_facts_name_the_camera_today_and_only_days_with_visits() {
-        let now = local(NIGHT, utc_plus_one()).unwrap();
-        let older = NIGHT - 2 * 86_400;
-        let past_the_window = NIGHT - (ASK_DAYS + 1) * 86_400;
-        let text = facts_text(
-            "Garden",
-            "cat",
-            true,
-            &[
-                (NIGHT, Some(60)),
-                (older, Some(5)),
-                (past_the_window, Some(9)),
-            ],
-            &now,
+    fn the_facts_name_the_camera_and_the_day_and_stay_the_same_until_midnight() {
+        let at = |s| facts_text("Garden", "cat", &local(NIGHT + s, utc_plus_one()).unwrap());
+        assert_eq!(
+            at(0),
+            "Camera \"Garden\" watches for cat. Today is 2026-11-04, yesterday was 2026-11-03."
         );
-        assert!(text.contains("\"Garden\" watches for cat"), "{text}");
-        assert!(text.contains("Now 2026-11-04 01:30 +01:00"), "{text}");
-        assert!(text.contains("In view now: yes"), "{text}");
-        assert!(
-            text.contains("2026-11-04: 1 visits, first 01:30, last 01:30, longest stay 60 s, total stay 60 s."),
-            "{text}"
-        );
-        assert!(text.contains("2026-11-02: 1 visits"), "{text}");
-        assert!(!text.contains("total stay 9 s"), "{text}");
-        assert_eq!(text.lines().count(), 3, "{text}");
-        let none = facts_text("Garden", "cat", false, &[], &now);
-        assert!(none.contains("No visits in the last 7 days."), "{none}");
-        assert!(none.contains("In view now: no"), "{none}");
-    }
-
-    #[test]
-    fn a_full_history_keeps_the_facts_bounded() {
-        let now = local(NIGHT, utc_plus_one()).unwrap();
-        let stays: Vec<Stay> = (0..10_000).map(|i| (NIGHT - i * 300, Some(5))).collect();
-        let text = facts_text("Garden", "cat", false, &stays, &now);
-        assert_eq!(text.lines().count(), 1 + ASK_DAYS as usize, "{text}");
-        assert!(text.len() < 1000, "{}", text.len());
+        assert_eq!(at(0), at(3600), "a clock would empty a prompt cache");
     }
 
     #[test]
@@ -1742,6 +1814,7 @@ pub(crate) mod tests {
             thinking_chars: 0,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         };
         let refusal = no_words(&result).expect("a blank reply is no answer");
         assert_eq!(refusal.status(), StatusCode::BAD_GATEWAY);
@@ -1765,13 +1838,14 @@ pub(crate) mod tests {
             thinking_chars: 412,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         };
         let hint = no_words_text(&result).unwrap();
         for part in [
             "spent its budget thinking",
             "412 characters of thinking, 128 tokens",
             "llm_max_new_tokens",
-            "thinking off at the endpoint",
+            "or switch thinking off",
         ] {
             assert!(hint.contains(part), "{part}: {hint}");
         }
@@ -1782,7 +1856,7 @@ pub(crate) mod tests {
             hint.contains("it only thought (412 characters of thinking, 128 tokens)"),
             "{hint}"
         );
-        assert!(hint.contains("thinking off at the endpoint"), "{hint}");
+        assert!(hint.ends_with("; switch thinking off"), "{hint}");
         assert!(!hint.contains("llm_max_new_tokens"), "{hint}");
     }
 

@@ -1,12 +1,12 @@
-# kataglyphis_webgpu_renderer
+# The WebGPU renderer
 
-A WebGPU (wgpu) renderer with glTF loading, in Rust. The same code runs
-natively on Vulkan/DX12/Metal and in the browser on the WebGPU API; companion
-to the C++ Vulkan engine in
+`kataglyphis_webgpu_renderer` is a WebGPU (wgpu) renderer with glTF loading, in Rust. The code runs
+natively on Vulkan/DX12/Metal and in the browser on the WebGPU API. It is the
+companion to the C++ Vulkan engine in
 [BeschleunigerBallett](https://github.com/Kataglyphis/BeschleunigerBallett).
 Its design documents live beside the code, in [`docs/`](docs):
 the [roadmap](docs/webgpu-renderer-roadmap.md), the [bounds
-invariant](docs/renderer-bounds-invariant.md), the [tracer core](docs/tracer.md) and the
+invariant](docs/renderer-bounds-invariant.md), the [tracer core](docs/tracer.md), the [particles](docs/particles.md) and the
 [original glTF plan](docs/webgpu-gltf-rust-plan.md).
 They come from BeschleunigerBallett's `docs/` (decision D6: this repository owns the
 WebGPU renderer's code **and** its documentation). Their paths are relative to this
@@ -25,10 +25,12 @@ hierarchy, samplers + wrap modes, `KHR_texture_transform`, tangents (loaded,
 Lengyel-generated, or MikkTSpace via an opt-in), `COLOR_0` vertex colours, a
 second UV set, skins, morph targets, animations, punctual lights, cameras,
 `KHR_mesh_quantization` (gltfpack's integer attributes), `EXT_meshopt_compression`
-(gltfpack's `-c` and `-cc`) and `KHR_meshopt_compression` (`-cz`). KTX2
+(gltfpack's `-c` and `-cc`) and `KHR_meshopt_compression` (`-cz`). `EXT_mesh_gpu_instancing` loads as
+one primitive per instance: the raster paths store a copy each, and the tracer shares them. KTX2
 textures with BC1/3/5/7 passthrough, and Basis ETC1S/UASTC KTX2 (also through
 `KHR_texture_basisu`) transcoded to BC7, ETC2 or ASTC by adapter; WebP, also through `EXT_texture_webp`.
 Stored ETC2 RGBA8 and ASTC 4x4 KTX2 pass through too. The CPU decodes them where the adapter lacks them.
+Stored ETC2 RGB8, RGB8A1 and other ASTC footprints decode to RGBA8.
 Wavefront OBJ through `kataglyphis_assets::obj`,
 the C++ engine's OBJ reader too (`asset::obj_to_gltf`, the `obj2gltf` example).
 
@@ -36,12 +38,15 @@ the C++ engine's OBJ reader too (`asset::obj_to_gltf`, the `obj2gltf` example).
 multiple-scattering energy compensation from a fitted spline, so a white surface
 returns all of a uniform sky at any roughness) with base color / metallic-roughness / normal / emissive / occlusion maps,
 `KHR_materials_unlit`, alpha OPAQUE/MASK/BLEND, double-sided materials,
-CPU-generated mip chains. Two raster paths, switched at run time like the C++
+CPU-generated mip chains. `KHR_materials_emissive_strength`, `_ior` and `_specular` are read. `_clearcoat`, `_sheen` and
+`_anisotropy` lie on top. `_iridescence` colours what the base mirrors. `_transmission` and `_volume` let light through. These give their factors. Their textures are not
+read. Two raster paths, switched at run time like the C++
 engine's (`ForwardRenderer::raster_path`): forward, and deferred, whose
 single-sample G-buffer (normal + metallic, albedo + occlusion, roughness +
-emissive: 24 of WebGPU's 32 colour bytes per sample) one full-screen pass lights
+emissive, dielectric: all of WebGPU's 32 colour bytes per sample) one full-screen pass lights
 with the forward pass's own lighting module (`shaders/forward/forward_lighting.slang`);
-the sky and blended materials draw forward after it.
+the sky and blended materials draw forward after it. One with a clearcoat, sheen,
+anisotropy or iridescence is drawn forward as well. So is glass.
 
 **Lighting** — directional sun with the C++ engine's cascaded shadow maps
 (`render::shadow_settings`: 1 to 3 cascades fitted to slices of the view frustum by
@@ -52,8 +57,8 @@ per-pixel alpha-tested shadows for cut-out (MASK) materials, up to 256
 four with the C++ engine's 512 px depth-cube shadows (six layers of a 2D array each),
 the C++ cube-map skybox (Poly Haven's CC0 `kloofendal_43d_clear_puresky`, shown untonemapped as the C++ draws it):
 natively from BeschleunigerBallett's `Resources/Textures/Skybox`, in the browser from a
-`kloofendal_43d_clear_puresky/` folder beside the page (`?scene-base=` too), which BeschleunigerBallett's docs build
-stages with the faces' CC0 notice. Without the faces a procedural sky with an analytic sun stands in, and
+`kloofendal_43d_clear_puresky/` folder beside the page (`?scene-base=` too), which `scripts/linux/webgpu-demo-site.sh`
+fills, with the faces' CC0 notice. Without the faces a procedural sky with an analytic sun stands in, and
 image-based lighting: analytic
 (hemisphere irradiance + sky reflections via the split-sum approximation), or
 from a Radiance `.hdr` environment map (irradiance and prefiltered specular
@@ -81,27 +86,29 @@ tonemapping.
 light each through a traced shadow ray, emission) and path-traced mode (NEE to the sun and
 one punctual light, GGX and Lambert lobes, Russian
 roulette, a jittered, accumulated running mean, 1-64 samples and 1-16 bounces, a white
-furnace), over a CPU-built, binned-SAH BVH in two levels (repeated and moving meshes
+furnace, a denoiser), over a CPU-built, binned-SAH BVH in two levels (repeated and moving meshes
 instanced) that compute kernels traverse natively and in the browser, alpha-testing MASK
 materials; the scene's materials and textures as one table and two texture arrays. Built the
 first time a traced mode is picked, off the frame (the full 6 M-triangle Colosseum in about
-2 s natively); the frame rasters meanwhile. A ray-traced miss shows the sky pass (the cube
+2 s natively); the frame rasters meanwhile. The deferred path can take its sun shadows and its ambient
+occlusion from the same scene by rays (`ForwardRenderer::traced_occlusion`, off by default). A ray-traced miss shows the sky pass (the cube
 map, or the navy with it off), the clouds march to the traced depth, and the model transform,
 animated nodes and `set_instances` move the traced instances: [`docs/tracer.md`](docs/tracer.md).
 
 **Runtime** — GPU skinning, morph-target and TRS animation playback, GPU
 instancing, a model transform over the whole scene (the C++ Model tab's), frustum
 culling that can be switched off plus occlusion culling (hardware queries, or an
-opt-in compute pass), LOD simplification, a render graph that orders the passes and aliases their
+opt-in compute pass), levels of detail, a render graph that orders the passes and aliases their
 transient targets, hot shader reload
 and screenshot capture.
 
 **Editor** — BeschleunigerBallett's docked C++ editor ("Studio Pro") in egui
 (`ui::Editor`): menu bar, status bar, a scene dock (outliner and model library),
 an inspector with the Model, Sun, Camera, Sky and Renderer tabs, a profiler, the
-viewport chip and an About modal, in the C++ palette, metrics and fonts (Roboto
+viewport chip and an About modal, in the C++ metrics and fonts (Roboto
 Medium and Cousine, plus two small subsets of egui's emoji faces for egui's own debug
-windows, embedded from `assets/fonts/` with their licences). The docks
+windows, embedded from `assets/fonts/` with their licences). It wears the Kataglyphis
+brand's dark colours and square corners. A test holds `src/ui/palette.rs` to `web/brand.css`. The docks
 take the C++ sizes, caps and drop order, and custom splitters inside the scene's
 edge resize them. The native viewer and the browser demo run one host,
 `app::StudioApp`; its camera centres on the rect the docks leave free
@@ -118,10 +125,14 @@ keeps the library. The inspector's C++ rows are live: the Sun's SHADOWS section,
 Model tab's transform, the skybox switch and the Sky tab's CLOUDS section (each also an
 eye in the outliner), frustum culling (also in the Render menu and the profiler's
 Visibility tab, with the C++ counts) and the raster path (also the Render menu's radios,
-named by the viewport chip while the frame rasters); a scene's start view sets the shadow
+named by the viewport chip while the frame rasters). The Model tab also edits the picked part's material and the scene's
+lights, in every mode. A scene's start view sets the shadow
 distance to twice its distance to the target, never under the C++ 60 m. The menu bar's
 switch, the Render menu and the Renderer tab pick raster, ray or path tracing, and the
-Renderer tab's PATH TRACING rows set its samples, bounces and white furnace.
+Renderer tab's PATH TRACING rows set its samples, bounces and white furnace. "Sample the sky" is on. "Stop at" ends a reference picture. The firefly
+clamp is off for one. "Save as .hdr" writes the view before exposure and tonemap.
+The DEBUG row shows one value of the surfaces, or a wireframe, and its switches draw boxes, light ranges, cascades and the
+culling frustum over the scene. The profiler's Memory tab shows what wgpu holds.
 
 **Performance and adapters** — the Renderer tab's QUALITY presets (Low, Medium, High,
 Ultra; Custom after an edit) set the raster path, FXAA, SSAO, bloom, the shadow maps and
@@ -170,14 +181,13 @@ cargo run --release -p kataglyphis_webgpu_renderer --example trace_build -- mode
 cargo run -p kataglyphis_webgpu_renderer --example editor_snapshot -- out_dir \
   [--model=scene.gltf] [--web-model=Colosseum-web.glb] [1600x900@1.5,sun,about,web,phone,sheet=scene,deferred,cloudy,pt,spp=2,pitch=0,zoom=4 ...]
 
-# Browser demo (drop a self-contained .glb onto the page; the Colosseum row fetches Colosseum-web.glb beside it)
+# Browser demo (open or drop a self-contained .glb; ?scene=Colosseum fetches Colosseum-web.glb beside the page)
 cargo build -p kataglyphis_webgpu_renderer --target wasm32-unknown-unknown --release
 wasm-bindgen target/wasm32-unknown-unknown/release/kataglyphis_webgpu_renderer.wasm \
   --out-dir crates/webgpu_renderer/web/pkg --target web
 python -m http.server 8931 --directory crates/webgpu_renderer/web
-# The same page as a site serves it, installable and offline: stamped with its content hash, with its service worker;
-# stage a scene into the site first, so the hash covers it
-scripts/linux/webgpu-demo-stage.sh crates/webgpu_renderer/web/pkg /tmp/webgpu-demo
+# The whole site as it is published, installable and offline, with the Colosseum, the sky and every licence text
+scripts/linux/webgpu-demo-site.sh /tmp/webgpu-demo
 ```
 
 Controls (also listed in the inspector's Camera tab): **W A S D** fly, **Q E**

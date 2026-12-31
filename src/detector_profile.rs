@@ -39,7 +39,7 @@ pub fn run(
     let (width, height) = image.dimensions();
     let model = crate::person_detection::resolve_model_path(None);
     let mut detector =
-        crate::person_detection::PersonDetector::with_ort_profiling(&model, profile)?;
+        crate::person_detection::PersonDetector::with_ort_profiling(&model, profile, None)?;
     let found = detector.infer_rgba(
         image.as_raw(),
         width,

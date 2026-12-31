@@ -6,7 +6,7 @@ pub const TILE_SIZE: u32 = 256;
 pub const DISPATCH_SEGMENTS: u64 = 1 << 22;
 
 /// One dispatch: a tile and the samples it adds to each of its pixels.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TraceDispatch {
     pub x: u32,
     pub y: u32,
@@ -17,6 +17,8 @@ pub struct TraceDispatch {
     pub samples: u32,
     /// Samples each of the tile's pixels held before this dispatch; 0 overwrites the pixel.
     pub accumulated: u32,
+    /// The firefly clamp, 0 for none; [`plan`] leaves it off.
+    pub clamp_sample: f32,
 }
 
 /// Samples one dispatch of a full tile takes, so it traces at most [`DISPATCH_SEGMENTS`].
@@ -34,11 +36,27 @@ pub fn plan(
     accumulated: u64,
 ) -> Vec<TraceDispatch> {
     let (width, height) = (size.0.max(1), size.1.max(1));
+    let samples = samples.max(1);
+    let segments_per_sample = segments_per_sample.max(1);
+    // A frame whose every sample fits the budget is one dispatch; dividing keeps the test exact in integers.
+    let pixel_budget = DISPATCH_SEGMENTS / (u64::from(samples) * u64::from(segments_per_sample));
+    if u64::from(width) * u64::from(height) <= pixel_budget {
+        return vec![TraceDispatch {
+            x: 0,
+            y: 0,
+            width,
+            height,
+            first_sample: 0,
+            samples,
+            accumulated: u32::try_from(accumulated).unwrap_or(u32::MAX),
+            clamp_sample: 0.0,
+        }];
+    }
     let chunk = samples_per_dispatch(samples, segments_per_sample);
     let mut dispatches = Vec::new();
     let mut first_sample = 0;
-    while first_sample < samples.max(1) {
-        let count = chunk.min(samples.max(1) - first_sample);
+    while first_sample < samples {
+        let count = chunk.min(samples - first_sample);
         let before = accumulated.saturating_add(u64::from(first_sample));
         for y in (0..height).step_by(TILE_SIZE as usize) {
             for x in (0..width).step_by(TILE_SIZE as usize) {
@@ -50,6 +68,7 @@ pub fn plan(
                     first_sample,
                     samples: count,
                     accumulated: u32::try_from(before).unwrap_or(u32::MAX),
+                    clamp_sample: 0.0,
                 });
             }
         }
@@ -110,5 +129,31 @@ mod tests {
             (0..16).map(|chunk| (chunk * 4, 1000 + chunk * 4)).collect();
         assert_eq!(firsts, expected);
         assert_eq!(dispatches.len(), 16 * 2);
+    }
+
+    #[test]
+    fn a_frame_that_fits_the_budget_is_one_dispatch() {
+        assert_eq!(
+            plan((1200, 768), 1, 2, 7),
+            [TraceDispatch {
+                x: 0,
+                y: 0,
+                width: 1200,
+                height: 768,
+                first_sample: 0,
+                samples: 1,
+                accumulated: 7,
+                clamp_sample: 0.0,
+            }]
+        );
+    }
+
+    #[test]
+    fn the_budget_edge_decides_between_one_dispatch_and_tiles() {
+        assert_eq!(plan((2048, 2048), 1, 1, 0).len(), 1);
+        assert_eq!(plan((2049, 2048), 1, 1, 0).len(), 9 * 8);
+        // 64 x 64 at 64 samples of 16 bounces is exactly the budget; 65 samples split into chunks of four.
+        assert_eq!(plan((64, 64), 64, 16, 0).len(), 1);
+        assert_eq!(plan((64, 64), 65, 16, 0).len(), 17);
     }
 }

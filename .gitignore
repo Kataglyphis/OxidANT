@@ -125,9 +125,16 @@ flake.lock
 /resources/models/*
 !/resources/models/models.lock
 !/resources/models/llm.lock
-# The viewer's scenes: resources/scenes/scenes.lock names them, fetch-models.sh --scenes unpacks them beside it.
+!/resources/models/speech.lock
+# The viewer's scenes and the web demo's sky: resources/scenes/scenes.lock names them, fetch-models.sh --scenes unpacks them beside it.
 /resources/scenes/*
 !/resources/scenes/scenes.lock
+# The labelled detection photos: crates/inference/tests/frames/frames.lock names their archive, fetch-models.sh --frames unpacks it beside it.
+/crates/inference/tests/frames/*
+!/crates/inference/tests/frames/frames.lock
+# The larger detector, fetched on request: detector-m.lock names it, fetch-models.sh --detector-m puts it beside the lock.
+/crates/inference/models/*
+!/crates/inference/models/detector-m.lock
 *.gif
 *.webp
 !images/Rust.webp
@@ -172,9 +179,10 @@ hailort.log
 # tarpaulin's reports, written where the coverage step runs.
 /cobertura.xml
 /tarpaulin-report.html
-# cargo_build_doc.sh writes the rustdoc theme here on every docs build; nothing else reads it.
-/resources/web/combined-theme.css
 
 # A test that aborts a child on purpose leaves these where it ran; one was committed by accident.
 core.[0-9]*
 vgcore.*
+
+# The docs site the hub's markdown builder stages and builds.
+.docs-markdown/

@@ -7,7 +7,6 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use anyhow::Result;
-use kataglyphis_esp32::kataglyphis_esp32_proto::{Chip, DeviceInfo, TELEMETRY_BUTTON_DOWN};
 use kataglyphis_esp32::{Link, LinkEvent};
 
 pub use kataglyphis_esp32::list_devices;
@@ -33,61 +32,26 @@ pub enum Field {
 impl From<LinkEvent> for Event {
     fn from(event: LinkEvent) -> Self {
         use Field::{Flag, Signed, Text, Unsigned};
-        let (kind, fields) = match event {
-            LinkEvent::Hello(info) => ("hello", hello(&info)),
-            LinkEvent::Telemetry(t) => (
-                "telemetry",
-                vec![
-                    ("uptime_ms", Unsigned(t.uptime_ms)),
-                    ("free_heap", Unsigned(t.free_heap)),
-                    ("temperature_centi_c", Signed(t.temperature_centi_c.into())),
-                    ("flag", Flag(t.flags & TELEMETRY_BUTTON_DOWN != 0)),
-                    ("detection_count", Unsigned(t.detection_count.into())),
-                ],
-            ),
-            LinkEvent::Pong { id } => ("pong", vec![("value", Unsigned(id))]),
-            LinkEvent::Ack { command } => ("ack", vec![("value", Unsigned(command.into()))]),
-            LinkEvent::Button { pressed, count } => (
-                "button",
-                vec![("flag", Flag(pressed)), ("value", Unsigned(count))],
-            ),
-            LinkEvent::Error { code } => ("error", vec![("value", Unsigned(code.into()))]),
-            LinkEvent::CameraDetection {
-                count,
-                score_permille,
-            } => (
-                "camera",
-                vec![
-                    ("value", Unsigned(count.into())),
-                    ("score_permille", Unsigned(score_permille.into())),
-                ],
-            ),
-            LinkEvent::Disconnected(reason) => ("disconnected", vec![("text", Text(reason))]),
-        };
-        Self { kind, fields }
+        let event = kataglyphis_esp32::Event::from(event);
+        let fields = [
+            ("text", event.text.map(Text)),
+            ("firmware", event.firmware.map(Text)),
+            ("protocol", event.protocol.map(Unsigned)),
+            ("mac", event.mac.map(Text)),
+            ("uptime_ms", event.uptime_ms.map(Unsigned)),
+            ("free_heap", event.free_heap.map(Unsigned)),
+            ("temperature_centi_c", event.temperature_centi_c.map(Signed)),
+            ("flag", event.flag.map(Flag)),
+            ("detection_count", event.detection_count.map(Unsigned)),
+            ("value", event.value.map(Unsigned)),
+            ("score_permille", event.score_permille.map(Unsigned)),
+        ];
+        let set = |(name, field): (&'static str, Option<Field>)| Some((name, field?));
+        Self {
+            kind: event.kind,
+            fields: fields.into_iter().filter_map(set).collect(),
+        }
     }
-}
-
-/// The handshake's fields under the app's names: the chip, `major.minor.patch`, the protocol and the MAC.
-fn hello(info: &DeviceInfo) -> Vec<(&'static str, Field)> {
-    let chip = match info.chip {
-        Chip::Esp32S3 => "ESP32-S3",
-        Chip::Other => "ESP32",
-    };
-    let mac: Vec<String> = info.mac.iter().map(|byte| format!("{byte:02X}")).collect();
-    vec![
-        ("text", Field::Text(chip.into())),
-        (
-            "firmware",
-            Field::Text(format!(
-                "{}.{}.{}",
-                info.firmware_major, info.firmware_minor, info.firmware_patch
-            )),
-        ),
-        ("protocol", Field::Unsigned(info.protocol.into())),
-        ("mac", Field::Text(mac.join(":"))),
-        ("uptime_ms", Field::Unsigned(info.uptime_ms)),
-    ]
 }
 
 /// An open link and the queue its reader thread fills; dropping it stops both threads.

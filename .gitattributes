@@ -6,13 +6,15 @@
 *.bash text eol=lf
 resources/models/models.lock text eol=lf
 resources/scenes/scenes.lock text eol=lf
+crates/inference/tests/frames/frames.lock text eol=lf
+crates/inference/models/detector-m.lock text eol=lf
 
 # appimagetool refuses a desktop entry with CR line ends, which a Windows checkout would give it.
 *.desktop text eol=lf
 
 # Keep the patched crates' source lines stable across Windows checkouts.
-third_party/tract-linalg-0.23.8/** text=auto eol=lf
-third_party/burn-dispatch-0.22.1/** text=auto eol=lf
+third_party/tract-linalg/** text=auto eol=lf
+third_party/burn-dispatch/** text=auto eol=lf
 
 # Packaged license texts are pinned by SHA-256, so their bytes must not depend on the checkout.
 /LICENSE text eol=lf
@@ -27,3 +29,10 @@ crates/core/src/coco-classes.txt text eol=lf
 
 # The glTF loader's tests patch the fixtures' JSON by its exact text, line ends included.
 crates/assets/tests/assets/*.gltf text eol=lf
+
+# Tests and the C++ side compare shader sources as text, line ends included.
+*.slang text eol=lf
+*.wgsl text eol=lf
+
+# Test documents are read byte by byte; PDFs without a zero byte look like text to Git.
+crates/knowledge/tests/files/** -text

@@ -9,6 +9,7 @@ on:
       - 'Linux riscv64 · cross build \+ test'
       - 'Docs · build \+ publish'
       - "Security audit"
+      - 'Nightly · develop when it moved'
     types: [completed]
 
 permissions:

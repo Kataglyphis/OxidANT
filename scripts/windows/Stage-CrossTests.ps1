@@ -8,8 +8,8 @@
   the container) like the x64 tests, so the CARGO_MANIFEST_DIR and CARGO_BIN_EXE paths they embed read C:\ws\...; the
   staged tree mirrors those paths, and the run job links C:\ws to it. Only the triple's own binaries are staged: host
   build scripts and proc macros would fail the arch gate. The chain ORT goes beside the binaries that load it, the
-  model into resources\models, and the owned forward shader into shaders\forward, so the real-model
-  and shader-constant tests run there too.
+  model into resources\models, and the shader sources into shaders, so the real-model and shader-constant
+  tests run there too. CrossTestSources.Tests.ps1 fails when a renderer test reads a path that is not staged.
 #>
 [CmdletBinding()]
 param(
@@ -21,7 +21,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'Resolve-BuildModule.ps1')
-Import-BuildModule @('WindowsTargetArch.Common', 'WindowsCrossBundle.Common', 'WindowsCargoTarget.Common', 'WindowsOrtPayload.Common')
+Import-BuildModule @('WindowsTargetArch.Common', 'WindowsCrossBundle.Common', 'WindowsMediaRuntime.Common', 'WindowsCargoTarget.Common', 'WindowsOrtPayload.Common')
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $repoRoot
@@ -56,12 +56,9 @@ function Assert-RendererTestCount {
 
 # The capture tests load their elements by name, so the product's plugins and the tests' own go where bundled_plugin_dir() looks.
 function Get-CrossTestPlugin {
-  $config = Import-PowerShellDataFile -Path (Join-Path $PSScriptRoot 'Build-Windows.config.psd1')
-  $gstPluginDir = if ($env:GSTREAMER_PLUGIN_DIR) { $env:GSTREAMER_PLUGIN_DIR } else { $config.Build.GStreamerPluginDir }
-  $plugins = @(@($config.Build.GStreamerPlugins) + @($config.Build.TestGStreamerPlugins) | ForEach-Object { Join-Path $gstPluginDir "$_.dll" })
-  $missing = @($plugins | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) })
-  if ($missing.Count -gt 0) { throw "GStreamer plugins missing from $gstPluginDir`: $($missing -join ', ')" }
-  return $plugins
+  param([Parameter(Mandatory)][string]$Arch)
+  $build = (Import-PowerShellDataFile -Path (Join-Path $PSScriptRoot 'Build-Windows.config.psd1')).Build
+  return Get-GStreamerPluginFile -Name (@($build.GStreamerPlugins) + @($build.TestGStreamerPlugins)) -Arch $Arch
 }
 
 $cargoTests = Get-CrossTestArtifact -Layout $layout
@@ -70,7 +67,7 @@ $tests = $cargoTests.Tests
 $isRenderer = { param($a) [System.IO.Path]::GetRelativePath($repoRoot, $a.manifest_path) -eq 'crates\webgpu_renderer\Cargo.toml' }
 Assert-RendererTestCount -Tests $tests -IsRenderer $isRenderer
 
-# The renderer's GPU skip line counts as a skip; serial, as WARP's arm64 d3d10warp.dll access-violates under parallel tests (AGENTS.md).
+# The renderer's GPU skip line counts as a skip; serial, as WARP's arm64 d3d10warp.dll access-violates under parallel tests (docs/ci.md).
 $entries = foreach ($test in $tests) {
   $entry = [ordered]@{ exe = [System.IO.Path]::GetRelativePath($repoRoot, $test.executable); kind = 'cargo' }
   if (& $isRenderer $test) {
@@ -91,7 +88,7 @@ foreach ($exe in $binaries) {
   Copy-Item -LiteralPath $exe -Destination $target
 }
 
-$plugins = @(Get-CrossTestPlugin)
+$plugins = @(Get-CrossTestPlugin -Arch $layout.Arch)
 
 # Each directory gets its own closure: the loader looks beside the exe, not beside its siblings.
 $search = @(Get-ProductDllSearchPath -Arch $layout.Arch)
@@ -111,8 +108,9 @@ $closure = foreach ($dir in @($binaries | ForEach-Object { Split-Path -Parent $_
 }
 # The real-model tests read the model through CARGO_MANIFEST_DIR, which the run job's C:\ws junction maps here.
 & (Join-Path $PSScriptRoot 'Get-Models.ps1') -Destination (Join-Path $Destination 'resources\models')
+& (Join-Path $PSScriptRoot 'Get-Models.ps1') -Frames -Destination (Join-Path $Destination 'crates\inference\tests\frames')
 # The renderer, the loader and the bridge read these sources and fixtures through their embedded CARGO_MANIFEST_DIR.
-foreach ($rel in 'crates\webgpu_renderer\src', 'crates\assets\tests\assets', 'shaders\forward') {
+foreach ($rel in 'crates\webgpu_renderer\src', 'crates\assets\tests\assets', 'shaders') {
   Copy-Item -LiteralPath (Join-Path $repoRoot $rel) -Destination (Join-Path $Destination $rel) -Recurse -Force
 }
 Copy-Item -LiteralPath (Join-Path $repoRoot 'third_party\ANTfrastructure\windows\scripts\build\Invoke-StagedTests.ps1') -Destination $Destination

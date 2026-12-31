@@ -10,12 +10,17 @@ mod layout;
 mod library;
 mod menu_bar;
 mod outliner;
+mod preferences;
 mod profiler;
 mod render_mode;
+mod scene_tools;
 mod status_bar;
 mod windows;
 
 use egui::{Context, Rect, Ui};
+use kataglyphis_render_core::layout_settings::LayoutSettings;
+use kataglyphis_render_core::ray::Ray;
+use kataglyphis_render_core::scene_tools::SceneTools;
 
 pub use compact::Sheet;
 pub use host::{
@@ -33,6 +38,9 @@ use crate::ui::icons::StudioIcon;
 
 /// The brand the C++ editor writes in its menu bar and About.
 pub const BRAND: &str = "BeschleunigerBallett";
+
+/// One press of the particles' Step: a frame at 60 Hz.
+pub const PARTICLE_STEP_S: f32 = 1.0 / 60.0;
 
 /// The outliner's objects; each opens one inspector tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -131,15 +139,37 @@ impl InspectorTab {
 }
 
 /// What the editor asks of the host; the expensive or shell-side work happens there, after the pass.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EditorAction {
     Quit,
     Screenshot,
+    SaveHdr,
     ReloadShaders,
     /// Load this library row; the scene on screen stays until it is ready.
     LoadModel(usize),
     /// Back to the loaded scene's start view, with clip planes and fly speed for its size.
     FrameScene,
+    /// Save the camera, the sun and the mode as another view of the scene.
+    SaveView,
+    /// Show this row of [`SceneStatus::views`].
+    ShowView(usize),
+    RemoveView(usize),
+    /// Start the flight through the views, or end the one there is.
+    ToggleFlight,
+    /// Pick the part of the model this ray meets first, or none.
+    Pick(Ray),
+    /// Take the settings a step back.
+    Undo,
+    /// Take the step again that [`Self::Undo`] took back.
+    Redo,
+    /// Begin every emitter's births over, with nobody alive.
+    RestartParticles,
+    /// Move the particles on by [`PARTICLE_STEP_S`], paused or not.
+    StepParticles,
+    /// Keep every setting that is no scene's, and the layout, for the next start.
+    SavePreferences,
+    /// Remove what [`Self::SavePreferences`] kept.
+    ForgetPreferences,
     /// Restart the viewer on this row of [`DeviceInfo::adapters`].
     UseAdapter(usize),
 }
@@ -150,6 +180,8 @@ pub struct EditorOutput {
     /// The free rect between the docks; the whole frame while the editor is hidden.
     pub viewport: SceneViewport,
     pub actions: Vec<EditorAction>,
+    /// A handle over the scene has the pointer, so the camera lets go of it.
+    pub holds_pointer: bool,
 }
 
 /// What the editor reads and edits in one pass.
@@ -201,6 +233,11 @@ pub struct Editor {
     touch_sized: bool,
     /// The compact bar's Menu button as the last pass laid it out, in points; 0 when docked.
     menu_height: f32,
+    tools: SceneTools,
+    /// The row of the scene's lights whose values the Model tab shows.
+    light: usize,
+    /// The emitter whose values the Model tab shows.
+    emitter: usize,
 }
 
 impl Default for Editor {
@@ -219,6 +256,9 @@ impl Default for Editor {
             sheet: None,
             touch_sized: false,
             menu_height: 0.0,
+            tools: SceneTools::default(),
+            light: 0,
+            emitter: 0,
         }
     }
 }
@@ -239,6 +279,13 @@ impl Editor {
     pub fn set_layout(&mut self, prefs: DockPrefs) {
         self.default_prefs = prefs.clone();
         self.prefs = prefs;
+    }
+
+    /// The profiler shows its Memory tab, whose report the host reads only then.
+    pub fn shows_memory(&self) -> bool {
+        let docked = !self.compact && self.prefs.show_profiler;
+        let open = docked || self.sheet == Some(Sheet::Profiler);
+        self.visible && open && self.profiler_tab == profiler::MEMORY_TAB
     }
 
     pub fn selection(&self) -> SceneObject {
@@ -301,6 +348,17 @@ impl Editor {
         ctx.set_zoom_factor(1.0);
     }
 
+    /// The docks and the UI's scale as the user has them.
+    pub fn layout(&self, ctx: &Context) -> LayoutSettings {
+        self.prefs.kept(ctx.zoom_factor())
+    }
+
+    /// Lays the docks out as the user keeps them; Reset layout still returns to the program's own.
+    pub fn restore_layout(&mut self, layout: &LayoutSettings, ctx: &Context) {
+        self.prefs = DockPrefs::of(layout, self.prefs.drop_order);
+        ctx.set_zoom_factor(layout.ui_scale);
+    }
+
     /// One pass: keys, bars, docks, splitters, the chip and the floating windows; the root's leftover rect is the scene.
     pub fn show(
         &mut self,
@@ -320,6 +378,7 @@ impl Editor {
             return EditorOutput {
                 viewport: SceneViewport::FULL,
                 actions: std::mem::take(&mut self.actions),
+                holds_pointer: false,
             };
         }
         self.compact = layout::is_compact(frame.size(), cx.caps.touch);
@@ -339,11 +398,13 @@ impl Editor {
         } else {
             self.docks(ui, cx)
         };
+        let holds_pointer = scene_tools::show(ui, self, cx, scene);
         chip::paint(ui, scene, cx);
         windows::show(ui.ctx(), self, cx);
         EditorOutput {
             viewport: layout::viewport_of(scene, frame),
             actions: std::mem::take(&mut self.actions),
+            holds_pointer,
         }
     }
 
@@ -362,6 +423,7 @@ impl Editor {
     fn hidden(&mut self, ctx: &Context) {
         self.drags = [SplitterDrag::default(); 3];
         self.windows.about = false;
+        self.tools.let_go();
         ctx.memory_mut(|memory| {
             if let Some(focused) = memory.focused() {
                 memory.surrender_focus(focused);
@@ -388,7 +450,7 @@ impl Editor {
                 profiler::show(ui, self, cx)
             });
         }
-        let scene = ui.available_rect_before_wrap();
+        let scene = plan.scene_in(inner);
         docks::splitters(ui.ctx(), self, &plan, scene);
         scene
     }

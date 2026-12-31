@@ -19,58 +19,96 @@ its open work is here.
 
 ## P0 — broken or blocking
 
-- [ ] **The NVIDIA packages have not run on a GPU they support** (S, ★★★). The Linux and Windows packages are built and
-      passed on the CPU, and hosted runners have no GPU. Done on an RTX 30xx or newer when
-      `compare_detector_parity.py` passes against the CPU and the profile shows the provider; the hub's
-      `docs/gpu-artifact-receipts.md` has the commands. DirectML on an NVIDIA card is unproven too.
-      The owner runs this on a machine with an NVIDIA GPU. No release until this and the Linux AMD check are done.
+- [ ] **The NVIDIA packages have no receipt yet** (S, ★★★). On 2026-12-25 the detector ran on the owner's RTX 2080 through
+      the CUDA plugin, in the `:latest` container under WSL: every operator on CUDA, `compare_detector_parity.py` passes.
+      Left: the packages of a release run, in every format. Done when the hub's `gpu_hand_run.py` files the receipts of
+      `linux-nvidia-x64` and `windows-nvidia-x64` ([how](docs/packaging.md#from-a-candidate-to-a-release)). A release
+      waits for these receipts and the two AMD ones.
 
 - [ ] **AMD's MIGraphX plugin has not run on a card** (S, ★★★). Hub CON231 step 2.
-      Since 2026-11-12 `migraphx` registers `libmigraphx-ep.so` by path (`crates/inference/src/ort_plugin.rs`) and the
+      Since 2026-11-12 `migraphx` registers `libmigraphx-ep.so` by path (`crates/ort/src/ort_plugin.rs`) and the
       AMD package carries the module and its texts. Proved on arm64 only: the search for the module, the option keys,
       the registration guard, and that a missing or unloadable module and a module without a device fail a named request
       and leave `auto` the CPU. Seen in `:latest-rocm` on a runner without a card (run 43345664993, 2026-11-13): the
       packaged module is found beside the packaged ONNX Runtime and registered, AMD's factory answers `HIP failure 100:
       no ROCm-capable device is detected`, the request by name is refused with that text and `auto` runs on the CPU.
       Since hub bebbfd33 the tarball, the DEB and the AppImage build and pass the package check and the clean-host job
-      (run 45969846071, 2026-11-27). Never run: a session on the module, and anything on a card. Next: under native
-      Ubuntu on the RX 9070 XT (under WSL even a plain HIP copy does not return, hub CON202), run
-      `scripts/linux/profile-gpu-packages.sh <dir> migraphx crates/inference/tests/fixtures/two_cats.jpg`.
-      The hub's `shared/python/verify_ort_profile.py`, which that parity run uses, expects `MIGraphX` since hub
-      366b8259; the pin here is past it. Done when `compare_detector_parity.py` passes against the
-      CPU for the tar, the deb and the AppImage and each run's profile has model operators on the provider `MIGraphX`;
-      the hub's `docs/gpu-artifact-receipts.md` has the commands.
+      (run 45969846071, 2026-11-27). Since then the build stops at the run paths of the image's ONNX Runtime and plugin
+      (run 51661537882, 2026-12-24); the hub corrected both on 2026-12-16, and the next `:latest-rocm` brings it.
+      Never run: a session on the module, and anything on a card. Next: under native
+      Ubuntu on the RX 9070 XT (the hub's command takes no AMD card under WSL so far), run the
+      hub's `gpu_hand_run.py RUN_ID linux-amd-x64` on the packages of a new run. Done when it files the receipt:
+      `compare_detector_parity.py` passes against the CPU for the tar, the deb and the AppImage, and each run's profile
+      has model operators on the provider `MIGraphX`.
 
 ## P1 — high value
 
-- [ ] **Detection quality has no labelled frame set** (M, ★★★). Audit 2026-11-12
-      (not double-checked): `crates/inference/tests/fixtures` holds one photo, checked loosely
-      (two cats, one at 0.8 or more). Since 2026-11-16 the visit rules replay five scenarios in
-      the `test` step (`crates/observant/tests/scenarios`), synthesised from the hand
-      observations in `docs/observant.md`; the owner replaces each with a `--record-scenario`
-      run from the Pi. Next: a labelled set of 20 to 50 frames as a checksum-locked fetched file
-      like `models.lock`, never tracked; the owner supplies own or free pictures. Guard: the frame
-      set under `KATAGLYPHIS_REQUIRE_MODEL` with a budget (cats found, false boxes at 0.25) for
-      ORT and tract, so a new model passes it before it reaches a camera.
+- [ ] **DirectX sees 21 of the 73 renderer test programs on Windows x64** (M, ★★). The others left WARP for lavapipe on 2026-12-29
+      (`docs/ci.md`): with several devices at once WARP crashed, and it finished no test of `glass_shadows` in seven minutes. `deferred`
+      and `headless` are too slow there too, at half a minute a test. The GPU candidates check DirectX on real cards, but only before
+      a release. wgpu compiles with Microsoft's old FXC where it finds no `dxcompiler.dll`, the newer DXC. On one PC, on WARP, the
+      clouds' reload test took 43 s with DXC and was not done after 400 s with FXC. Next: run the WARP half with the Windows SDK's DXC. No
+      Windows package holds this renderer today; one that will should carry DXC too. Done when `deferred` and `headless` run on
+      WARP within five minutes each.
+- [ ] **The larger detector is not timed where it would run** (S, ★★). DEIM-D-FINE-M is measured on one thread of an
+      arm64 CPU (`docs/running.md`), not with 2, 4 or 6 threads, nor on a Raspberry Pi 5 or a graphics card, and 50 photos are few. Next: time it on the Pi and
+      on the RX 9070 XT, and look at a day of its visits beside N's. Done when `docs/running.md` says where M keeps
+      ObservANT's 500 ms a picture.
+- [ ] **Your own files: read a real NAS and answer 20 real questions** (M, ★★★). Small real shares were read on a
+      Snapdragon, and 15 of 20 questions a model wrote found their file
+      ([docs/knowledge.md](docs/knowledge.md#measuring-the-search)); no large share was read yet. Next: search by meaning (below),
+      then `knowledge measure` again. Done when 16 of the first 18 have the right file among the five places; the constants in `crates/knowledge/src/query.rs` and `crates/knowledge/src/store.rs` move until then.
+- [ ] **Your own files: measure the search by meaning** (S, ★★★). It is built and fast enough at three million passages
+      ([docs/knowledge.md](docs/knowledge.md#search-by-meaning)). On 7,167 real passages it put the right file higher for
+      questions in other words than the file ([figures](docs/knowledge.md#why-the-names-are-a-third-list)). Next: the same on
+      a larger index. Move `NEAR_ENOUGH` in
+      `crates/knowledge/src/local.rs` by what it shows, together with the row of `meaning_model` in the indexes made before. Done
+      when `--against` says that it finds more files than words alone, with p below 0.05, and a search on the computer that will
+      serve takes under two seconds, the first one after a start too.
+- [ ] **Your own files: a file found only by its name can be pushed out** (S, ★★). With `--meaning` a page that words and meaning
+      both find counts twice, a name once ([docs/knowledge.md](docs/knowledge.md#how-the-right-page-is-found)). The only file
+      called "Impfung Hund", whose text does not say "Impfung", has place 6 behind three letters that do, and 18 behind forty.
+      `names=2` cures that on small folders, but on 7,167 real passages it lost more than it won
+      ([figures](docs/knowledge.md#why-the-names-are-a-third-list)). Next: count a name twice only when it holds every rare word of
+      the question. Done when that file is among the five behind forty letters, and `--against` shows no fewer right files among the
+      five, also for the questions `by name`.
+- [ ] **Your own files in the app** (L, ★★★). The bridge is there: `src/api/knowledge.rs`
+      ([docs/knowledge.md](docs/knowledge.md#for-a-host)). Next: a folder picker in ANThology, and in OmniAccelerANT the gitlink,
+      the bindings and a page that adds a folder, shows the progress and answers with sources, and that stops the answer when it
+      closes. Done when the installed app reads
+      a folder and answers on Windows arm64, Windows x64 and Linux.
+- [ ] **Your own files: a file that crashes its reader ends the app** (M, ★★). `knowledge read` starts its reader again; the app
+      reads in its own process ([docs/knowledge.md](docs/knowledge.md#for-a-host)). Next: ship the program beside the app and let
+      `src/knowledge_host` read through it. Done when a file that aborts the reader costs that file and no window.
+- [ ] **Your own files for the family** (L, ★★★). A server over the same index with one login, for the home network and the VPN
+      ([docs/knowledge.md](docs/knowledge.md)). Done when a browser on another computer gets an answer after a login, and none without.
+- [ ] **The visit scenarios are synthesised** (S, ★★). `crates/observant/tests/scenarios` replays five,
+      written from the hand observations in `docs/observant.md`. The owner replaces each with a
+      `--record-scenario` run from the Pi.
 
 ## P2 — medium
 
-- [x] **The pre-push suites stop a Git Bash push** (S, ★★). Done 2026-12-02: the four image-only suites call the
-      hub's `t_skip_unless` (`dpkg-deb`; glibc's loader for `test-gpu-clean-host-env.sh`), `pre-push-checks.sh` takes
-      exit 77 as a listed `SKIPPED` only on Git Bash, and the shader-vector and Slang-import reports print POSIX paths.
-      Proof: Git Bash `pre-push-checks.sh` exit 0 with four `SKIPPED` lines; in `:latest` exit 0, no skip; mutants in
-      the image: a missing prerequisite fails (rc 1), an exit-77 suite fails the script (rc 77); this push went
-      through the hook from Git Bash.
-- [ ] **Close the mutation gaps the first weekly run found** (M, ★★). Run 46508210070 (2026-11-30, `:latest` with
-      cargo-mutants 27.1.0) scored all six groups and `docs/testing.md` holds its counts. Missed against the
-      2026-10-15 table: camera 20 (was 11), media 22 (was 12), capture 29, arrival 6 (was 4), network 4 (was 3),
-      session 0. Done when each new miss has a test or a reason in the table's "Left, and why" column.
+- [ ] **A playground of inference backends** (L, ★★★; owner, 2026-12-29: after the private file search is done). The images
+  carry runtimes that no app uses. A person picks a network, a backend and a device, and sees on their own machine how fast
+  it is, how much memory it takes and whether its answer is right.
+  - Backends beside ONNX Runtime: IREE first, then LiteRT and TVM. Networks: the detector first, since ModelANT's contract
+    pictures show a wrong backend at once, then speech to text, then a small language model.
+  - One trait here, with the backend as data (runtime, device, precision, model file), for OmniAccelerANT and ObservANT.
+    AccelerANTgine gets the same choice in C++ under the same contract.
+  - ModelANT builds each network once per backend and target, such as an IREE module for CPU, Vulkan or CUDA, with its
+    checksum. A backend that cannot take a network says so in the table; it never falls back unseen.
+  - The app stays small: a backend and its models are loaded on demand, checked by checksum. That is a choice of the user at
+    run time, not a cargo feature.
+  - Done when the app compares ONNX Runtime with IREE on the detector on Windows and Linux, on the CPU and one graphics card,
+    with the time per picture, the start time, the memory and the contract's verdict side by side.
 
-- [ ] **No packaged ObservANT has answered 502 to a panicking question yet** (S, ★★). Since 2026-11-14 every
-      ObservANT build uses its own profile (`[profile.observant]`, release with `panic = "unwind"`, owner decision of
-      2026-11-13): OxidANT's producer helper (790f8bb) and OmniAccelerANT's three package paths (8108bd6). Left: the
-      proof in the field. Done when a packaged service answers 502 to a question whose answer panics and keeps
-      streaming (`crates/observant/src/ask.rs`, the poisoned-lock recovery and the failed-task reply).
+- [ ] **Your own files: what is not read yet** (L, ★★). Scanned pages (`page_todo` lists them), photos, sound and film; files over
+      256 MB; archives, `pst` among them. A file a cloud drive keeps only as a placeholder is downloaded when it is read: ask first.
+      Each kind is done when a test file of it answers a question.
+- [ ] **Watch the weekly riscv64 GPU run's 180 minutes** (M, ★★). Four of the last five runs were cut off at the
+      old 120. Run 50570110338 (2026-12-20) had only come to `feature_matrix`, the renderer's twelfth test file.
+      Done when a scheduled run is green; if one hits the limit again, shards split the suites, as
+      BeschleunigerBallett's `run-riscv64-tests.sh` does.
 
 The renderer entries below come from BeschleunigerBallett's bridge and feature plan (2026-11-18; the ids are the
 plan's). Its C++ and bridge work is in BB's `BACKLOG.md`.
@@ -81,26 +119,19 @@ The top 5 of `logs/code-quality/queue.md` (`bash scripts/linux/quality-report.sh
 and two rows the owner kept on 2026-11-17: `large-files.allow`'s `images/Rust.webp` (lossy VP8 already; smaller is a visibly worse hero image)
 and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alone). Re-sync when it moves.
 
-- [ ] **`a_changed_archive_ends_in_a_hash_mismatch_after_its_progress` failed once in four runs** (S, ★★). In
-      `:latest` on 2026-12-01, `cargo test -p oxidant --lib api::` failed it at `src/api/text_models.rs:277` (the
-      last event's failure kind) and passed it three times after; again on 2026-12-02, once in two full
-      `-p oxidant --lib` runs, passing alone. Done when the cause is found and a parallel run cannot reach it.
-
 ## P3 — ideas, chores and blocked work
 
-- [ ] **Clouds dim the ambient and IBL light under them too** (M, ★★). Since 2026-12-13 the cloud shadow map dims the
-      sun alone (owner decision): a shaded point under a dense box still takes the full sky's ambient and IBL. Read
-      the map in `shaders/common/cloud_shadow.slang` for an ambient factor too, wider than the sun's footprint, and
-      apply it in `surface_lighting` and the path integrator's bounce miss in both renderers; the C++ consumer's
-      wiring is its own row. Done when a dense box darkens the ambient under it in every mode and an empty box
-      changes no pixel.
+- [ ] **Screen-space reflections reach further than the deferred path's plain surfaces** (L, ★★). Left out so far: the
+      forward path, whose prepass keeps no normals and no materials, and surfaces with a coat, a sheen or stretched
+      highlights, which mirror the sky alone. A mirror in a mirror strays further from the path tracer than the sky does
+      in one of two views (`tests/sky_visibility.rs`), so the switch stays off by default. Done when both mirror the
+      picture and the path tracer comparison covers them.
 
-- [ ] **The GPU package scripts take the hub's single-artifact helper** (S). `gpu_check_one_package` in
-      `scripts/linux/lib/gpu-check-common.sh` does what the hub's `app_packaging_single_artifact` does (hub #364).
-      It stays until a GPU round proves the switch: its two callers, `verify-gpu-packages.sh` and
-      `profile-gpu-packages.sh`, run only in the dispatch-only GPU lanes on the self-hosted `gpu-amd-rocm` and
-      `gpu-nvidia-cuda` runners, and `profile-gpu-packages.sh` loads no hub yet. `gpu_check_one_profile` keeps
-      `gpu_check_one_match`. Done when both callers use the hub helper and an AMD and an NVIDIA round pass.
+- [ ] **A GPU round proves the hub's package checks** (S). `verify-gpu-packages.sh`, `profile-gpu-packages.sh` and the
+      detector parity check prove, open and start the packages with ANTfrastructure's `verify-gpu-packages.sh` and
+      `gpu_package_*`. Their suites use stand-in packages; on real ones they run without a
+      card in the GPU workflows, and with one only in a hand run on the owner's machine. Done when an AMD and an NVIDIA
+      round pass and `inference_devices()` names each card as loading, which no run has shown yet.
 
 - [ ] **chrono is lockfile-only: drop the last RUSTSEC-2026-0543 ignore** (S). Since 2026-11-18 `kataglyphis_core`
       and `observant` use `jiff` and `wmi` runs without its chrono default, so nothing built needs chrono and
@@ -108,11 +139,8 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       (`turso_core` 0.8.3), which this workspace never builds, so `cargo audit` (lockfile) still needs the ignore in
       `.cargo/audit.toml`. Done when a cubecl or turso release drops chrono and that ignore goes.
 
-- [b] **An audit ignore waits for basisu to move to ruzstd 0.9.1** (S, ★). Since 2026-11-16 `.cargo/audit.toml`
-      ignores RUSTSEC-2026-0344 (owner decision): `ruzstd` 0.7.3 has a decompression bomb, fixed in 0.9.1, and
-      `basisu` 0.1.0, the only release, requires `^0.7` (upstream issue marcogomez/basisu#1). The renderer enables
-      `basisu` without its `zstd` feature, so `ruzstd` is locked but not built, and cargo-deny never meets it.
-      Blocked on a basisu release. Then: `cargo update -p basisu` and delete the ignore. Done when the ignore is gone.
+- [b] **`wgpu` 31 waits for `egui-wgpu`** (S, ★). Its newest release, 0.38.1 (2026-12-25), wants `wgpu` 30. Blocked on
+      that project. Then: drop `allowedVersions` in `.github/renovate.json`. Done when `Cargo.lock` holds `wgpu` 31.
 
 - [ ] **Texture streaming past the mip tail** (L, ★). BeschleunigerBallett's "[P3] Bindless material textures".
       Since 2026-11-16 the renderer streams material mips by screen-space need (roadmap, *Texture streaming*), a
@@ -134,6 +162,12 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       per step instead of rebuilding each user's group 0 (`rebind_primitives`); (e) a GPU test that the two paths
       render identical frames. Guard: `tests/texture_streaming.rs`.
 
+- [ ] **Glass: what the extensions ask and no mode draws yet** (M, ★). `KHR_materials_transmission`, `_volume` and
+      `_iridescence` are drawn since 2026-12-25 ([shaders.md](docs/shaders.md)). Open: (1) their textures, with the other
+      layers' (more bindings than the material has). (2) In raster, other glass and blended surfaces behind glass: one
+      more copy of the picture for each layer. (3) A body inside a body: the path takes the last skin it crossed for the
+      medium it is in. (4) Coloured shadows in raster, and in the traced shadows of the deferred path: both cast a whole one.
+
 - [ ] **Persist a pipeline cache in the native viewer, if it pays** (S, ★). Plan X16. Measure a cold against a warm
       start on Vulkan first (RX 9070 XT, lavapipe): drivers keep their own shader caches, and naga's parse and SPIR-V
       emission run at every start regardless. If it pays: `wgpu::Features::PIPELINE_CACHE` where offered, one
@@ -141,37 +175,16 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       `cache: None` sites, written on a graceful exit; the windowed native viewer only (not `new_headless`, so
       `cargo test` never writes it), and `pipeline_cache/` in `.gitignore`.
 
-- [ ] **Vertex streams by use** (L, ★). Plan X12. Every primitive uploads the 104-byte `Vertex`, 32 bytes of it
-      joints and weights that static meshes leave zero, and the shadow passes read 44 bytes of that stride. Split at
-      upload into a 72-byte base stream (C++'s layout) and a 12-byte position stream for opaque casters; skinned
-      primitives read joints and weights from a per-primitive storage buffer by vertex index, which avoids doubling
-      every pipeline set. The morph re-blend, the tracer's CPU deformation and the LOD levels keep the CPU `Vertex`.
-
 - [ ] **An amd64 crash of the GPU tests is unreproduced** (S). On 2026-10-19 the headless tests segfaulted now and
       then in parallel on the Ryzen 9950X dev host. The arm64 crash has its cause, llvmpipe at 256-bit vectors, which
       the tests now refuse ([testing.md](docs/testing.md#the-gpu-tests-must-render)); amd64 has none. When one dies,
       the JUnit record names the binary and its `ADAPTER:` line the width: loop that binary at `--test-threads 4`
       under `gdb -batch -ex run -ex "thread apply all bt"` and record the stack here.
 
-- [ ] **A model run that hangs cannot be ended** (S, ★). A run in flight for over 20 s shows in `/healthz`, its
-      boxes are dropped and a start in the app gives up after 10 s, but the run itself goes on: nothing calls
-      `RunOptions::terminate`. Leave it until a GPU provider ships; on the CPU no hung run is on record.
-
-- [ ] **`status.rs` holds 34 fields** (S, ★). Audit 2026-11-12; `capture.rs` is split since 2026-11-16 (the camera
-      half and `capture/logic.rs`). Split `crates/observant/src/status.rs` when the next feature adds a field. Guard: the
-      tests move unchanged, and the file names in the `cargo mutants` commands of `docs/testing.md` change in the same
-      commit.
-
-- [b] **CUDA still loads the old way; move it to the plugin row when the hub publishes its new NVIDIA image** (S, ★★).
-      Owner, 2026-11-12: only AMD now. The hub's contract (`docs/consumer-image-contract.md`, *The CUDA plugin EP*)
-      says a Rust consumer of the new `:latest-nvidia` registers `libonnxruntime_providers_cuda.so` by path under the
-      name `CUDAExecutionProvider`: the module there has no `GetProvider` bridge, and `ort`'s `CUDA::default()`
-      appends in the in-tree form (`SessionOptionsAppendExecutionProvider_CUDA_V2`). Not run against that image.
-      Blocked: the hub records its runtime wrappers and receipts as open. Then: one more row in
-      `crates/inference/src/ort_plugin.rs` (the name, the variable that names its root, the module's file name), that
-      row in `providers_for_device` in place of `CUDA::default()`, `cuda_probe` taking the row's provider, and `ort`'s
-      `cuda` feature dropped if nothing else needs it. The module lies beside the GPU ONNX Runtime library, in the
-      image and in the NVIDIA package, which the search's second step finds; the hub names no root variable for it.
+- [ ] **Ending a run is not proven on a GPU** (S, ★). `RunStopper` ends a run between two operators, proven on the
+      CPU provider. DirectML and MIGraphX may join the whole model into one operator; a stop then waits for its end.
+      Done when `stopped_run.rs`'s real-model test has run on `directml` and on an AMD or NVIDIA package, with the
+      time from stop to end noted in `docs/observant.md`.
 
 - [b] **RVV `MatMulNBits` segfaults on a 4-bit model in the chain's ORT 1.31.0** (M, ★★). Crash:
       `kataglyphis_text --test contract`, `signal: 11, SIGSEGV`, run 41463196239 and locally on
@@ -187,12 +200,6 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       riscv64 process that loads a 4-bit `accuracy_level=4` model on RVV crashes: the override covers
       this test, not a shipped riscv64 binary. Real silicon is untested, and the guard theory has no
       patched-build proof yet.
-
-- [b] **Accept DNNL on amd64 once `:latest` ships oneDNN** (S). The chain ORT's
-      `libonnxruntime_providers_dnnl.so` needs `libdnnl.so.3`, which the image lacks, so
-      `KATAGLYPHIS_ORT_DEVICE=dnnl` is `ProviderUnavailable` on amd64 too. Blocked on hub
-      BACKLOG CON191 (an image chain). Then `cpu_accelerators.rs` and `check-backend-parity.sh`
-      require DNNL to run and match the CPU provider on amd64; nothing here changes.
 
 - [b] **A push type-checks Rust for the host target only** (L, ★★). Audit 2026-11-12: the
       `fmt-clippy` step lints the host target, and no workflow or step calls
@@ -234,15 +241,8 @@ The OxidANT half of OmniAccelerANT's target-parity plan: same feature IDs on eve
 frontend. The owner's decisions and the app's rows: [OmniAccelerANT's BACKLOG](https://github.com/Kataglyphis/OmniAccelerANT/blob/develop/BACKLOG.md) § Open — target parity; the IDs
 match. Owner decisions that bind here: the agent loop lives in Rust here, shared by the app, ObservANT `/ask` and
 the browser; read tools run freely and every action asks first; Qwen3-0.6B is the baseline model; no MCP; a named
-device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 row *CUDA still loads the old way*.
+device never falls back to the CPU.
 
-- [x] **TP-W4.1: the devices this package and host can load, and a `device` on `WebcamStreamConfig`** (M, ★★★).
-      Done 2026-12-02: `inference_devices()` runs one `Relu` per registered ORT device, no model, once per process;
-      `WebcamStreamConfig.device` (default `auto`: the package's `KATAGLYPHIS_ORT_DEVICE`, else DirectML then the CPU
-      on Windows, the CPU elsewhere); `text_providers()` comes from the same list. Proof on `:latest` amd64:
-      `the_probe_tries_every_named_device_and_the_cpu_loads`, `device_request.rs` (a refused device fails by name, `cpu`
-      falls back to tract), `auto_keeps_the_package_s_device_and_is_directml_then_the_cpu_on_windows`. Unproven: the
-      GPU rows on a card (the owner's receipts). OmniAccelerANT's half (regenerate `lib/src/rust`, the picker) is its TP-W4.1.
 - [ ] **GenAI on MIGraphX, for OmniAccelerANT TP-W1.5's AMD Linux decode** (M, ★★). Code landed 2026-12-02
       (`CHANGELOG.md`): `genai::Provider::MigraphX` appends `MIGraphX` with `device_id` 0 after the host registers
       `libmigraphx-ep.so` through `ort_plugin::register` (`genai::set_plugin_registrar`; src/api, ObservANT and the
@@ -259,40 +259,20 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
       Qwen3-0.6B int4 CPU answers `/ask` at the default `llm_max_new_tokens` of 128 with `thinking_chars` 0
       (`qwen3_answers_at_the_default_budget`). Left: a packaged ObservANT doing the same (no package carries GenAI, so
       through an endpoint). The Stream page's `answered_by` and `approval_needed` are OmniAccelerANT's (its TP-W6.12).
-- [x] **The browser's agent loop on an endpoint** (S, ★★). Done 2026-12-02 for OmniAccelerANT TP-W6.11: `agentRun`
-      takes the hub's `endpointGen` (hub CON339) through `WebAgent.advanceMessages`, `piece` and `replied`. Proof:
-      `text-web.sh` in the image, the node suite's `endpoint` case (a read call, an approved act, words, and a 503 as
-      `endpoint_status`) and `an_endpoint_turn_carries_messages_tools_and_options`,
-      `an_endpoint_reply_is_the_loops_result` natively.
 - [ ] **TP-W2.4: local text on Android** (L, ★★). `text_local_available` and the GenAI path are
       `cfg(any(target_os = "linux", windows))` (`src/api/text.rs`); widen them to Android once the image builds
       GenAI for Android (hub LAI-H6). Done when the APK on the emulator decodes the tiny model locally.
-- [ ] **TP-W5.3: Android detection on the chain ORT with XNNPACK** (L, ★★). The image's Android ORT in the Rust
-      core, `DetectionEvent`s to the plugin's appsink tee (OmniAccelerANT TP-W5.3); tract runs today. Done when the
-      emulator check reports the ORT backend on a test-pattern frame. The Rust side is in feat/tp-w5.3-android-chain-ort
-      (ORT beside the module, `auto` = XNNPACK then the CPU); left is the emulator run.
-- [x] **TP-W5.4: move ObservANT's libcamerasrc capture into `crates/media`** (M, ★★). `crates/observant/src/capture.rs`
-      already builds `libcamerasrc` with caps and device discovery (`capture/logic.rs`); move it, do not rewrite it,
-      so the app's webcam engine opens a Pi CSI camera. Done when ObservANT and the webcam engine share that source
-      and its tests move with it. Done 2026-12-07: `crates/media/src/libcamera.rs` holds the source's caps and name,
-      the webcam engine wraps a listed libcamera device with them, and ObservANT's capture and plan use both; the
-      caps test moved too. A Pi 5 run is OmniAccelerANT's TP-W5.4.
-- [x] **TP-W8.5: the ESP32 protocol crate as wasm for Web Serial** (M, ★★). `crates/esp32-protocol` is `no_std`;
-      build it for wasm32 with a JS binding, so the browser frames and parses the same messages as the desktop
-      bridge. Done when its cases replay in node bit for bit against native. Done 2026-12-07: `crates/esp32-protocol-web`
-      and the gating `esp32-web` step (`docs/testing.md`).
-- [b] **TP-W3.7: a `tensorrt` device** (M, ★★). A `tensorrt` row beside `cuda` in the device parse
-      (`crates/inference/src/person_detection/ort_backend.rs`) and `crates/inference/src/ort_plugin.rs`, on the hub's
-      TensorRT plugin EP. Blocked on TP-W3.6. Done when a request by name registers it or fails by name, and a
+- [ ] **TP-W3.7: a `tensorrt` device** (M, ★★). A `tensorrt` row beside `cuda` in the device parse
+      (`crates/ort/src/device.rs`) and `crates/ort/src/ort_plugin.rs`, on the hub's
+      TensorRT plugin EP, as `cuda` is since 2026-12-25. Done when a request by name registers it or fails by name, and a
       receipt on the owner's RTX 2080 shows the detector's operators on `TensorrtExecutionProvider`.
 - [b] **TP-W7.2: a Hailo backend through libhailort** (L, ★). libhailort directly, not GStreamer `hailonet`, which
       Windows lacks: a verified library path, `/dev/hailo0`, the HEF, decoding through `vision_core`. A `hailo` device
       is opt-in, labelled "Hailo (experimental, unverified)" on x64, offered only when a device is found, never chosen
       by `auto`, and a failing device errors instead of falling back. Blocked on the HEF (hub CON315). Done when the
       Pi 5 AI HAT+ 2 (Hailo-10H) matches the CPU's cats on `two_cats.jpg`.
-- [ ] **TP-W11.1: a `qnn` device** (M, ★). Snapdragon X on Windows arm64; the hub's Linux arm64 `:latest` ships the
-      QNN plugin EP too, so one row serves both. Needs a QDQ model (ModelANT). Done when a Snapdragon receipt shows
-      the detector on QNN.
+- [ ] **TP-W11.1: a `qnn` device** (S, ★). In source since 2026-12-27 and measured on a Snapdragon X under Windows. Left:
+      OxidANT's own arm64 packages carry no plugin yet (`Copy-ChainQnnBeside`), and Linux never ran on a Snapdragon.
 - [ ] **TP-W11.3: a `migraphx` device on Windows** (M, ★). `migraphx` parses on Linux only today; register the
       `:winamd64-rocm` plugin module (hub CON314) on Windows for win-x64-amd parity. Done when a receipt on the
       RX 9070 XT under Windows shows the detector on MIGraphX.

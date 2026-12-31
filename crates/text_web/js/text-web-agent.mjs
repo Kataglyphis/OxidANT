@@ -31,7 +31,7 @@ export async function chatGenerate({ gen, ort, session, spec, chat, messages, to
       onToken: (id) => { const text = turn.token(chat, id); if (text) onText(text); if (turn.stopped) stop.abort(); } });
     const reply = JSON.parse(turn.finish(result.finish_reason));
     if (reply.tail) onText(reply.tail);
-    return { ...result, text: reply.text, tool_calls: reply.tool_calls, finish_reason: reply.finish_reason, thinking_chars: reply.thinking_chars };
+    return { ...result, text: reply.text, tool_calls: reply.tool_calls, finish_reason: reply.finish_reason, thinking: reply.thinking, thinking_chars: reply.thinking_chars };
   } finally {
     if (signal) signal.removeEventListener('abort', forward);
     turn.free();
@@ -45,7 +45,8 @@ const POLL_MILLIS = 100;
 /** The family's agent loop (kataglyphis_text::agent) in the worker. Events go to `onEvent` in the native bridge's
  * shape; `readTool(call)` answers the read tools it knows (a promise of JSON text) and leaves the rest to the host,
  * which answers with `toolResult` (an act only after `approve`). A `gen` of kind `endpoint` (the hub's
- * `endpoint-generate.mjs`) takes the turn's messages instead of token ids and needs no `ort`, `session`, `spec` or `chat`. */
+ * `endpoint-generate.mjs`) takes the turn's messages instead of token ids and needs no `ort`, `session`, `spec` or `chat`.
+ * `done` resolves to the last reply as `chatGenerate` names its fields, or null when a generation failed or none ran. */
 export function agentRun({ gen, ort, session, spec, chat, wasm, messages, tools = [], options = {}, readTool = () => undefined,
   onEvent = () => {}, now = () => performance.now() }) {
   const agent = new wasm.WebAgent(JSON.stringify(messages), JSON.stringify(tools), JSON.stringify(options));
@@ -115,6 +116,7 @@ export function agentRun({ gen, ort, session, spec, chat, wasm, messages, tools 
   handle.done = (async () => {
     try {
       for (let move = advance(); move.kind !== 'finished'; move = advance()) await step(move);
+      return JSON.parse(agent.lastReply());
     } finally {
       agent.free();
     }

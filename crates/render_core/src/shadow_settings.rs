@@ -2,6 +2,10 @@
 
 use std::ops::RangeInclusive;
 
+use serde::{Deserialize, Serialize};
+
+use crate::clamp::within;
+
 /// The most cascades, `limits.slang`'s; [`ShadowSettings::cascade_count`] renders 1 to this many.
 pub use crate::shader_limits::CASCADE_COUNT;
 /// The C++ `kShadowMapResolutions`: texels per side of each cascade's map.
@@ -16,23 +20,33 @@ pub const DEFAULT_SHADOW_DISTANCE: f32 = 60.0;
 pub const STRENGTH_RANGE: RangeInclusive<f32> = 0.0..=1.0;
 /// The Split lambda slider: 0 splits evenly, 1 logarithmically.
 pub const SPLIT_LAMBDA_RANGE: RangeInclusive<f32> = 0.0..=1.0;
+/// How far off a contact shadow's caster may stand, in scene units.
+pub const CONTACT_RANGE: RangeInclusive<f32> = 0.0..=1.0;
 
 /// What the cascaded shadow maps do; [`Self::sanitized`] is what the renderer reads.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ShadowSettings {
     pub enabled: bool,
     /// One of [`SHADOW_MAP_RESOLUTIONS`]; a change reallocates the maps.
     pub resolution: u32,
     /// 1 to [`CASCADE_COUNT`]; a change reallocates the maps.
     pub cascade_count: u32,
-    /// (2r+1)^2 comparison taps, each a bilinear 2x2 PCF; 0 gives hard edges.
+    /// The least an edge is softened, in texels to each side; a sun with a size softens it further.
     pub pcf_radius: u32,
+    /// Whether an edge spreads with the distance to its caster, as the sun's size has it: up to 56 reads of the maps a
+    /// pixel. A shadow ray always takes the sun's size.
+    pub soft_edges: bool,
     /// How dark shadowed areas get: 0 leaves them lit, 1 takes all of the sun away.
     pub strength: f32,
-    /// How far from the camera the cascades reach, along its view axis.
+    /// How far from the camera the cascades reach, along its view axis; every load fits it to the scene, so no file keeps it.
+    #[serde(skip)]
     pub distance: f32,
     /// 0 splits the cascades evenly, 1 logarithmically (Zhang's practical split scheme).
     pub split_lambda: f32,
+    /// How far off the caster of a contact shadow may stand, in scene units; 0 draws none. They come from the depth buffer
+    /// and close the gap the maps' texels leave where things touch.
+    pub contact: f32,
     /// A cube for each of the first four point and spot lights, the C++ LIGHT SHADOWS switch; independent of `enabled`.
     pub punctual: bool,
 }
@@ -44,9 +58,11 @@ impl Default for ShadowSettings {
             resolution: 2048,
             cascade_count: CASCADE_COUNT as u32,
             pcf_radius: 2,
+            soft_edges: true,
             strength: 0.65,
             distance: DEFAULT_SHADOW_DISTANCE,
             split_lambda: 0.0,
+            contact: 0.0,
             punctual: true,
         }
     }
@@ -56,23 +72,20 @@ impl ShadowSettings {
     /// Every field in its C++ range, a non-finite one at its default; an unlisted resolution takes the nearest listed one.
     pub fn sanitized(&self) -> Self {
         let defaults = Self::default();
-        let finite = |value: f32, fallback: f32| if value.is_finite() { value } else { fallback };
-        let within =
-            |value: f32, range: &RangeInclusive<f32>| value.clamp(*range.start(), *range.end());
         Self {
             enabled: self.enabled,
             resolution: nearest_resolution(self.resolution),
             cascade_count: self.cascade_count.clamp(1, CASCADE_COUNT as u32),
             pcf_radius: self.pcf_radius.min(MAX_PCF_RADIUS),
-            strength: within(finite(self.strength, defaults.strength), &STRENGTH_RANGE),
-            distance: within(
-                finite(self.distance, defaults.distance),
-                &SHADOW_DISTANCE_RANGE,
-            ),
+            soft_edges: self.soft_edges,
+            strength: within(self.strength, defaults.strength, &STRENGTH_RANGE),
+            distance: within(self.distance, defaults.distance, &SHADOW_DISTANCE_RANGE),
             split_lambda: within(
-                finite(self.split_lambda, defaults.split_lambda),
+                self.split_lambda,
+                defaults.split_lambda,
                 &SPLIT_LAMBDA_RANGE,
             ),
+            contact: within(self.contact, defaults.contact, &CONTACT_RANGE),
             punctual: self.punctual,
         }
     }
@@ -107,9 +120,10 @@ mod tests {
         assert_eq!(settings.resolution, 2048);
         assert_eq!(settings.cascade_count, 3);
         assert_eq!(settings.pcf_radius, 2);
+        assert!(settings.soft_edges);
         assert_eq!(settings.strength, 0.65);
         assert_eq!(settings.distance, 60.0);
-        assert_eq!(settings.split_lambda, 0.0);
+        assert_eq!((settings.split_lambda, settings.contact), (0.0, 0.0));
         assert!(settings.punctual);
         assert_eq!(settings.sanitized(), settings);
         assert_eq!(settings.active_cascades(), 3);
@@ -122,9 +136,11 @@ mod tests {
             resolution: 3000,
             cascade_count: 9,
             pcf_radius: 40,
+            soft_edges: false,
             strength: f32::NAN,
             distance: 0.5,
             split_lambda: 7.0,
+            contact: 3.0,
             punctual: false,
         }
         .sanitized();
@@ -136,8 +152,11 @@ mod tests {
             "a NaN takes the default, not the range's top"
         );
         assert_eq!(wild.distance, 5.0);
-        assert_eq!(wild.split_lambda, 1.0);
-        assert!(!wild.punctual, "the switch passes through");
+        assert_eq!((wild.split_lambda, wild.contact), (1.0, 1.0));
+        assert!(
+            !wild.punctual && !wild.soft_edges,
+            "a switch passes through"
+        );
         let none = ShadowSettings {
             cascade_count: 0,
             resolution: 1,
@@ -166,6 +185,7 @@ mod tests {
                 strength: bad,
                 distance: bad,
                 split_lambda: bad,
+                contact: bad,
                 ..defaults
             }
             .sanitized();

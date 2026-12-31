@@ -2,6 +2,9 @@
   "classes": [
     "cat"
   ],
+  "device": "auto",
+  "device_error": null,
+  "device_switching": false,
   "ignore": [],
   "name": "Cam",
   "privacy": "off",

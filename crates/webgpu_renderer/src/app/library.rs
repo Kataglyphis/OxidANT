@@ -3,6 +3,8 @@
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
+use kataglyphis_render_core::views::scene_name;
+
 /// The browser's showcase scenes, small enough to embed; the first is the native fallback too.
 pub const EMBEDDED_SCENES: &[(&str, &[u8])] = &[
     (
@@ -64,17 +66,18 @@ impl LibraryEntry {
         split_display(&self.display).1
     }
 
+    /// What the editor and the view file call the scene once it is loaded, however the library groups its row.
+    pub fn scene_name(&self) -> String {
+        match &self.source {
+            SceneSource::File(path) => scene_name(&path.to_string_lossy()),
+            SceneSource::Embedded(_) | SceneSource::Url(_) => self.display.clone(),
+        }
+    }
+
     /// A file named by its parent folder and stem, as the C++ scan names `Models/<folder>/<file>`.
     pub fn file(path: &Path, location: String) -> Self {
-        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned());
-        let folder = path.parent().and_then(Path::file_name);
-        let display = match (folder, stem) {
-            (Some(folder), Some(stem)) => format!("{}/{stem}", folder.to_string_lossy()),
-            (None, Some(stem)) => stem,
-            _ => path.display().to_string(),
-        };
         Self {
-            display,
+            display: scene_name(&path.to_string_lossy()),
             location,
             source: SceneSource::File(path.to_path_buf()),
             credit: None,
@@ -360,6 +363,19 @@ mod tests {
         assert_eq!(
             LibraryEntry::file(Path::new("cube.glb"), "x".into()).display,
             "cube"
+        );
+        // Rows below a root show every folder, and one directly in it none.
+        for (display, path, name) in [
+            ("A/B/c", "Models/A/B/c.gltf", "B/c"),
+            ("plane", "Models/plane.obj", "Models/plane"),
+        ] {
+            let mut row = LibraryEntry::file(Path::new(path), "x".into());
+            row.display = display.to_owned();
+            assert_eq!(row.scene_name(), name);
+        }
+        assert_eq!(
+            ModelLibrary::web("").entries()[0].scene_name(),
+            "cube_on_plane"
         );
         let mut library = ModelLibrary::default();
         assert_eq!(library.add(file.clone()), 0);

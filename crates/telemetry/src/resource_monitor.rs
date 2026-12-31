@@ -1,30 +1,17 @@
 // src/resource_monitor.rs — Lightweight background resource monitor.
 
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicBool, AtomicU64, Ordering},
-    Arc,
-};
-use std::thread;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use log::info;
-use sysinfo::{Pid, ProcessesToUpdate, System};
+
+use crate::gpu::GpuSample;
+use crate::usage::{Sampling, Usage};
 
 const BYTES_PER_MIB: f64 = 1024.0 * 1024.0;
-
-#[cfg(target_os = "windows")]
-use crate::gpu_wmi::{gpu_connect, gpu_sample_wmi};
-
-#[derive(Clone, Debug, Default)]
-pub(crate) struct GpuSample {
-    pub utilization_pct: Option<f64>,
-    pub dedicated_used_bytes: Option<u64>,
-    pub shared_used_bytes: Option<u64>,
-    pub total_committed_bytes: Option<u64>,
-}
 
 /// Global counters singleton for tracking inference and camera metrics.
 static GLOBAL_COUNTERS: GlobalCounters = GlobalCounters {
@@ -105,38 +92,28 @@ pub fn bytes_to_mib(bytes: u64) -> f64 {
     (bytes as f64) / BYTES_PER_MIB
 }
 
+/// Logs a line for every sample until it is dropped.
 pub struct ResourceMonitor {
-    stop: Arc<AtomicBool>,
-    handle: Option<thread::JoinHandle<()>>,
+    sampling: Option<Sampling>,
 }
 
 impl ResourceMonitor {
     pub fn start(config: ResourceMonitorConfig) -> Self {
-        let stop = Arc::new(AtomicBool::new(false));
-        let stop_thread = Arc::clone(&stop);
-
-        let handle = match thread::Builder::new()
-            .name("resource-monitor".to_string())
-            .spawn(move || run_monitor_loop(config, stop_thread))
-        {
-            Ok(h) => Some(h),
-            Err(e) => {
-                log::warn!("Failed to spawn resource-monitor thread: {e}");
-                None
-            }
+        let mut log = MonitorLog {
+            file: config.log_file.as_ref().and_then(open_log),
+            counters: CounterSnapshot::new(),
         };
-
-        Self { stop, handle }
+        let sampling = Sampling::start(config.interval, config.include_gpu, move |usage| {
+            log.write(&usage)
+        });
+        Self { sampling }
     }
 }
 
 impl Drop for ResourceMonitor {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(handle) = self.handle.take() {
-            if let Err(e) = handle.join() {
-                log::warn!("Resource monitor thread panicked: {e:?}");
-            }
+        if let Some(sampling) = self.sampling.take() {
+            sampling.finish();
         }
     }
 }
@@ -212,97 +189,58 @@ impl CounterSnapshot {
     }
 }
 
-fn run_monitor_loop(config: ResourceMonitorConfig, stop: Arc<AtomicBool>) {
-    let pid = Pid::from_u32(std::process::id());
-    let mut sys = System::new();
+fn open_log(path: &PathBuf) -> Option<BufWriter<File>> {
+    OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .inspect_err(|e| log::warn!("Failed to open the resource log {}: {e}", path.display()))
+        .ok()
+        .map(BufWriter::new)
+}
 
-    let mut file_writer = config
-        .log_file
-        .as_ref()
-        .and_then(|path| OpenOptions::new().create(true).append(true).open(path).ok())
-        .map(BufWriter::new);
+struct MonitorLog {
+    file: Option<BufWriter<File>>,
+    counters: CounterSnapshot,
+}
 
-    #[cfg(target_os = "windows")]
-    let wmi_conn = if config.include_gpu {
-        gpu_connect()
-    } else {
-        None
-    };
-
-    let mut next_tick = Instant::now();
-    let mut counters = CounterSnapshot::new();
-
-    loop {
-        if stop.load(Ordering::Relaxed) {
-            break;
+impl MonitorLog {
+    fn write(&mut self, usage: &Usage) {
+        let rates = self.counters.tick(Instant::now());
+        let mut line = resource_line(usage, &rates);
+        if let Some(sample) = &usage.gpu {
+            append_gpu_metrics(&mut line, sample);
         }
-
-        let sample_instant = Instant::now();
-        sys.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
-        sys.refresh_memory();
-
-        let gpu = if config.include_gpu {
-            #[cfg(target_os = "windows")]
-            {
-                wmi_conn.as_ref().and_then(gpu_sample_wmi)
-            }
-            #[cfg(not(target_os = "windows"))]
-            {
-                None
-            }
-        } else {
-            None
-        };
-
-        let rates = counters.tick(sample_instant);
-
-        let mut line = resource_line(&sys, pid, &rates);
-
-        if let Some(sample) = gpu {
-            append_gpu_metrics(&mut line, &sample);
-        }
-
         info!("{line}");
-        write_line(&mut file_writer, &line);
-
-        next_tick += config.interval;
-        let sleep_for = next_tick.saturating_duration_since(Instant::now());
-        thread::sleep(sleep_for);
+        write_line(&mut self.file, &line);
     }
+}
 
-    if let Some(mut w) = file_writer {
-        if let Err(e) = w.flush() {
+impl Drop for MonitorLog {
+    fn drop(&mut self) {
+        if let Some(Err(e)) = self.file.as_mut().map(Write::flush) {
             log::warn!("Failed to flush resource log file: {e}");
         }
     }
 }
 
 /// The sample's log line without the GPU part: this process's CPU and memory, the system's, and the rates.
-fn resource_line(sys: &System, pid: Pid, rates: &Rates) -> String {
-    let (proc_cpu_pct, proc_rss_bytes) = sys
-        .process(pid)
-        .map(|p| (p.cpu_usage() as f64, p.memory()))
-        .unwrap_or((0.0, 0));
-
-    let sys_total_bytes = sys.total_memory();
-    let sys_used_bytes = sys.used_memory();
-
+fn resource_line(usage: &Usage, rates: &Rates) -> String {
     format!(
         "resource cpu={cpu:.1}% rss={rss:.1}MiB sys_used={sys_used:.1}MiB \
          sys_total={sys_total:.1}MiB cam_fps={cam_fps:.2} infer_fps={infer_fps:.2} \
          infer_ms={infer_ms:.2} infer_capacity_fps={infer_cap:.2}",
-        cpu = proc_cpu_pct,
-        rss = bytes_to_mib(proc_rss_bytes),
-        sys_used = bytes_to_mib(sys_used_bytes),
-        sys_total = bytes_to_mib(sys_total_bytes),
+        cpu = usage.process_cpu_pct,
+        rss = bytes_to_mib(usage.process_memory_bytes),
+        sys_used = bytes_to_mib(usage.used_memory_bytes),
+        sys_total = bytes_to_mib(usage.total_memory_bytes),
         cam_fps = rates.cam_fps,
         infer_fps = rates.infer_fps,
         infer_ms = rates.infer_latency_ms,
         infer_cap = rates.infer_capacity_fps,
     )
 }
-
-fn write_line(writer: &mut Option<BufWriter<std::fs::File>>, line: &str) {
+fn write_line(writer: &mut Option<BufWriter<File>>, line: &str) {
     let Some(w) = writer.as_mut() else {
         return;
     };
@@ -412,7 +350,7 @@ mod tests {
             log_file: Some(path.clone()),
             include_gpu: false,
         });
-        std::thread::sleep(Duration::from_millis(150));
+        std::thread::sleep(Duration::from_millis(500));
         let started = Instant::now();
         drop(monitor);
         assert!(

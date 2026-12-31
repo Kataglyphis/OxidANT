@@ -19,6 +19,77 @@
       ]
     },
     {
+      "_comment": "The picture and the editor onto an HDR surface: WGSL for Rust/WebGPU, SPIR-V of fs_main for BeschleunigerBallett.",
+      "file": "hdr_present/hdr_present.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "hdr_present/hdr_present.slang",
+      "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "The debug lines over the scene: WGSL for Rust/WebGPU, SPIR-V for BeschleunigerBallett.",
+      "file": "debug_lines/debug_lines.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "debug_lines/debug_lines.slang",
+      "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "debug_lines/debug_lines.slang",
+      "entry": "fs_behind",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "debug_lines/debug_lines.slang",
+      "entry": "fs_traced",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "The line round a picked part (WGSL emit).",
+      "file": "outline/outline.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "outline/outline.slang",
+      "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
       "_comment": "FXAA after the tonemap: WGSL for Rust/WebGPU; fs_main's SPIR-V is BeschleunigerBallett's, guarded here.",
       "file": "fxaa/fxaa.slang",
       "entry": "vs_main",
@@ -79,6 +150,22 @@
     },
     {
       "file": "forward/forward.slang",
+      "entry": "fs_silhouette",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "forward/forward.slang",
+      "entry": "fs_silhouette_masked",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "forward/forward.slang",
       "entry": "fs_gbuffer",
       "stage": "fragment",
       "targets": [
@@ -97,6 +184,39 @@
       "file": "forward/forward.slang",
       "entry": "fs_deferred_lighting",
       "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "forward/forward.slang",
+      "entry": "fs_reflections",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "forward/forward.slang",
+      "entry": "vs_wire",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "forward/forward.slang",
+      "entry": "fs_wire",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "_comment": "The fog's volume of the sun's light, filled before the passes that draw into the picture (WGSL emit).",
+      "file": "forward/fog_volume.slang",
+      "entry": "cs_fog_volume",
+      "stage": "compute",
       "targets": [
         "wgsl"
       ]
@@ -191,6 +311,133 @@
       ]
     },
     {
+      "_comment": "SSAO with bent normals in both renderers; the SPIR-V is BeschleunigerBallett's.",
+      "file": "ssao/ssao.slang",
+      "entry": "fs_ssao_bent",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "ssao/ssao.slang",
+      "entry": "fs_blur_bent",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "The nearest depths and the blurred lit picture that both renderers' reflections march over; the SPIR-V is BeschleunigerBallett's.",
+      "file": "reflection_levels/reflection_levels.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "reflection_levels/reflection_levels.slang",
+      "entry": "fs_nearest_first",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "reflection_levels/reflection_levels.slang",
+      "entry": "fs_nearest",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "reflection_levels/reflection_levels.slang",
+      "entry": "fs_lit_first",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "reflection_levels/reflection_levels.slang",
+      "entry": "fs_lit",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "Temporal anti-aliasing in both renderers; the SPIR-V is BeschleunigerBallett's. fs_clouds composites the clouds first; the _samples entries read a smaller scene's MSAA samples one by one.",
+      "file": "taa/taa.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "taa/taa.slang",
+      "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "taa/taa.slang",
+      "entry": "fs_clouds",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "taa/taa.slang",
+      "entry": "fs_samples",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "taa/taa.slang",
+      "entry": "fs_clouds_samples",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "The motion picture temporal.slang reads: the surfaces that moved by themselves since the last frame. The C++ engine poses its vertices on the GPU and has a vertex stage of its own.",
+      "file": "motion/motion.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "motion/motion.slang",
+      "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
       "_comment": "The split-sum IBL precompute (WGSL for Rust/WebGPU; SPIR-V for C++, which bakes the drawn skybox's cube).",
       "file": "ibl/ibl.slang",
       "entry": "vs_fullscreen",
@@ -221,6 +468,15 @@
       "stage": "fragment",
       "targets": [
         "wgsl"
+      ]
+    },
+    {
+      "file": "ibl/ibl.slang",
+      "entry": "fs_sky_view_to_cube",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
       ]
     },
     {
@@ -326,6 +582,31 @@
     {
       "file": "occlusion_bbox/occlusion_bbox.slang",
       "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "_comment": "The picture behind transmissive surfaces, level by level (WGSL emit).",
+      "file": "scene_behind/scene_behind.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "scene_behind/scene_behind.slang",
+      "entry": "fs_copy",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "scene_behind/scene_behind.slang",
+      "entry": "fs_half",
       "stage": "fragment",
       "targets": [
         "wgsl"
@@ -561,6 +842,276 @@
       ]
     },
     {
+      "file": "tests/vertex_pose_test.slang",
+      "entry": "vertex_pose_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/gtao_test.slang",
+      "entry": "gtao_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/temporal_test.slang",
+      "entry": "temporal_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/soft_shadow_test.slang",
+      "entry": "soft_shadow_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/sun_disk_test.slang",
+      "entry": "sun_disk_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/specular_aa_test.slang",
+      "entry": "specular_aa_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/color_lut_test.slang",
+      "entry": "color_lut_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/hdr_display_test.slang",
+      "entry": "hdr_display_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/box_cull_test.slang",
+      "entry": "box_cull_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/screen_reflection_test.slang",
+      "entry": "screen_reflection_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/sky_visibility_test.slang",
+      "entry": "sky_visibility_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/layered_brdf_test.slang",
+      "entry": "layered_brdf_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "_comment": "The layered bounce and the sky table together in a uniform sky, for tests/layered_furnace.rs.",
+      "file": "tests/layered_furnace.slang",
+      "entry": "cs_layered_furnace",
+      "stage": "compute",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/transmission_test.slang",
+      "entry": "transmission_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/thin_film_test.slang",
+      "entry": "thin_film_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/layered_bounce_test.slang",
+      "entry": "layered_bounce_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/sheen_test.slang",
+      "entry": "sheen_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/anisotropy_test.slang",
+      "entry": "anisotropy_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/denoise_test.slang",
+      "entry": "denoise_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/debug_view_test.slang",
+      "entry": "debug_view_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/traced_occlusion_test.slang",
+      "entry": "traced_occlusion_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/contact_shadow_test.slang",
+      "entry": "contact_shadow_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/thin_lens_test.slang",
+      "entry": "thin_lens_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/sky_table_test.slang",
+      "entry": "sky_table_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/ray_cone_test.slang",
+      "entry": "ray_cone_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/blend_chance_test.slang",
+      "entry": "blend_chance_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/emitters_test.slang",
+      "entry": "emitters_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/bvh_walk_test.slang",
+      "entry": "bvh_walk_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/sky_view_test.slang",
+      "entry": "sky_view_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/fog_test.slang",
+      "entry": "fog_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/cascade_visibility_test.slang",
       "entry": "cascade_visibility_test_main",
       "stage": "compute",
@@ -668,6 +1219,14 @@
       ]
     },
     {
+      "file": "tracer/trace_debug.slang",
+      "entry": "cs_count_surfaces",
+      "stage": "compute",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
       "_comment": "Rust/WebGPU ray-traced and path-traced modes: the kernels over the tracer's scene, then the resolve into the HDR target (WGSL emit).",
       "file": "tracer/traced.slang",
       "entry": "cs_ray_trace",
@@ -678,7 +1237,23 @@
     },
     {
       "file": "tracer/traced.slang",
+      "entry": "cs_ray_trace_solid",
+      "stage": "compute",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tracer/traced.slang",
       "entry": "cs_path_trace",
+      "stage": "compute",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tracer/traced.slang",
+      "entry": "cs_path_trace_plain",
       "stage": "compute",
       "targets": [
         "wgsl"
@@ -699,12 +1274,132 @@
       "targets": [
         "wgsl"
       ]
+    },
+    {
+      "file": "tracer/trace_resolve.slang",
+      "entry": "fs_denoised",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tracer/denoise_passes.slang",
+      "entry": "cs_join",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tracer/denoise_passes.slang",
+      "entry": "cs_filter",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "_comment": "The deferred path's traced shadows and ambient occlusion: Rust/WebGPU's rays, then the passes both renderers run.",
+      "file": "tracer/occlusion_rays.slang",
+      "entry": "cs_occlusion_rays",
+      "stage": "compute",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tracer/occlusion_passes.slang",
+      "entry": "cs_join",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tracer/occlusion_passes.slang",
+      "entry": "cs_filter",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "_comment": "GPU particles: WGSL for Rust/WebGPU; the SPIR-V is for BeschleunigerBallett, which does not draw them yet, guarded here.",
+      "file": "particles/simulate.slang",
+      "entry": "cs_simulate",
+      "stage": "compute",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "particles/simulate.slang",
+      "entry": "cs_sort",
+      "stage": "compute",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "particles/simulate.slang",
+      "entry": "cs_sort_local",
+      "stage": "compute",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "particles/sprites.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "particles/sprites.slang",
+      "entry": "vs_vulkan_main",
+      "stage": "vertex",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "particles/sprites.slang",
+      "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "tests/particles_test.slang",
+      "entry": "particles_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
     }
   ],
   "wgslMap": [
     {
       "src": "forward/forward.slang",
       "out": "forward.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "forward/fog_volume.slang",
+      "out": "fog_volume.wgsl",
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {
@@ -720,6 +1415,21 @@
     {
       "src": "ssao/ssao.slang",
       "out": "ssao.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "reflection_levels/reflection_levels.slang",
+      "out": "reflection_levels.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "taa/taa.slang",
+      "out": "taa.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "motion/motion.slang",
+      "out": "motion.wgsl",
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {
@@ -748,8 +1458,28 @@
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {
+      "src": "hdr_present/hdr_present.slang",
+      "out": "hdr_present.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "debug_lines/debug_lines.slang",
+      "out": "debug_lines.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "outline/outline.slang",
+      "out": "outline.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
       "src": "fxaa/fxaa.slang",
       "out": "fxaa.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "scene_behind/scene_behind.slang",
+      "out": "scene_behind.wgsl",
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {
@@ -795,6 +1525,21 @@
     {
       "src": "tracer/trace_resolve.slang",
       "out": "trace_resolve.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "tracer/denoise_passes.slang",
+      "out": "denoise_passes.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "tracer/occlusion_rays.slang",
+      "out": "occlusion_rays.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "tracer/occlusion_passes.slang",
+      "out": "occlusion_passes.wgsl",
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {
@@ -863,6 +1608,156 @@
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {
+      "src": "tests/vertex_pose_test.slang",
+      "out": "vertex_pose_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/gtao_test.slang",
+      "out": "gtao_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/temporal_test.slang",
+      "out": "temporal_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/soft_shadow_test.slang",
+      "out": "soft_shadow_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/sun_disk_test.slang",
+      "out": "sun_disk_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/specular_aa_test.slang",
+      "out": "specular_aa_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/color_lut_test.slang",
+      "out": "color_lut_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/hdr_display_test.slang",
+      "out": "hdr_display_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/box_cull_test.slang",
+      "out": "box_cull_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/screen_reflection_test.slang",
+      "out": "screen_reflection_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/sky_visibility_test.slang",
+      "out": "sky_visibility_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/layered_brdf_test.slang",
+      "out": "layered_brdf_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/layered_furnace.slang",
+      "out": "layered_furnace.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/transmission_test.slang",
+      "out": "transmission_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/thin_film_test.slang",
+      "out": "thin_film_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/layered_bounce_test.slang",
+      "out": "layered_bounce_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/sheen_test.slang",
+      "out": "sheen_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/anisotropy_test.slang",
+      "out": "anisotropy_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/denoise_test.slang",
+      "out": "denoise_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/debug_view_test.slang",
+      "out": "debug_view_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/traced_occlusion_test.slang",
+      "out": "traced_occlusion_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/contact_shadow_test.slang",
+      "out": "contact_shadow_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/thin_lens_test.slang",
+      "out": "thin_lens_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/sky_table_test.slang",
+      "out": "sky_table_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/ray_cone_test.slang",
+      "out": "ray_cone_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/blend_chance_test.slang",
+      "out": "blend_chance_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/emitters_test.slang",
+      "out": "emitters_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/bvh_walk_test.slang",
+      "out": "bvh_walk_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/sky_view_test.slang",
+      "out": "sky_view_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/fog_test.slang",
+      "out": "fog_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
       "src": "tests/cascade_visibility_test.slang",
       "out": "cascade_visibility_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
@@ -906,78 +1801,22 @@
       "src": "tests/tonemappers_test.slang",
       "out": "tonemappers_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "particles/simulate.slang",
+      "out": "particles_simulate.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "particles/sprites.slang",
+      "out": "particles_sprites.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "tests/particles_test.slang",
+      "out": "particles_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
     }
   ],
-  "depthTexturePatches": {
-    "_comment": [
-      "Slang's WGSL backend has no depth-texture resource type in HLSL syntax",
-      "(a Texture2DArray/Texture2DMS<float> sampled via SampleCmp/Load from a",
-      "depth-format image), so it always emits the sampled-float WGSL type even",
-      "where the Rust bind group layout declares TextureSampleType::Depth.",
-      "Patch the emitted declaration(s) until slangc gains a depth-texture",
-      "control (checked 2026-07-31: no such control exists yet)."
-    ],
-    "forward.wgsl": [
-      {
-        "pattern": "(var shadowMap_\\w+\\s*:\\s*)texture_2d_array<f32>",
-        "replacement": "${1}texture_depth_2d_array"
-      },
-      {
-        "_comment": "The punctual lights' cube faces, one depth layer each.",
-        "pattern": "(var punctualShadowMap_\\w+\\s*:\\s*)texture_2d_array<f32>",
-        "replacement": "${1}texture_depth_2d_array"
-      },
-      {
-        "_comment": "The deferred lighting pass reads the G-buffer depth the geometry pass wrote.",
-        "pattern": "(var gbufferDepth_\\w+\\s*:\\s*)texture_2d<f32>",
-        "replacement": "${1}texture_depth_2d"
-      },
-      {
-        "_comment": "As in ssao.wgsl: textureLoad on texture_depth_2d returns f32 directly, so the trailing .x goes.",
-        "pattern": "(textureLoad\\(\\(gbufferDepth_\\w+\\), \\(\\(\\w+\\)\\)\\.xy, \\(\\(\\w+\\)\\)\\.z\\))\\.x",
-        "replacement": "${1}"
-      }
-    ],
-    "depth_resolve.wgsl": [
-      {
-        "pattern": "(var msaaDepth_\\w+\\s*:\\s*)texture_multisampled_2d<f32>",
-        "replacement": "${1}texture_depth_multisampled_2d"
-      },
-      {
-        "_comment": [
-          "textureLoad on texture_multisampled_2d<f32> returns vec4<f32> (hence",
-          "Slang's trailing .x); textureLoad on texture_depth_multisampled_2d",
-          "returns f32 directly, so the accessor becomes invalid once the type",
-          "above is patched. Drop it from this specific call."
-        ],
-        "pattern": "(textureLoad\\(\\(msaaDepth_\\w+\\), \\(\\w+\\), \\(i32\\(\\w+\\)\\)\\))\\.x",
-        "replacement": "${1}"
-      }
-    ],
-    "ssao.wgsl": [
-      {
-        "pattern": "(var depthTex_\\w+\\s*:\\s*)texture_2d<f32>",
-        "replacement": "${1}texture_depth_2d"
-      },
-      {
-        "_comment": [
-          "See the depth_resolve.wgsl comment above: textureLoad on",
-          "texture_depth_2d returns f32 directly, so the trailing .x Slang",
-          "emitted for the texture_2d<f32> case becomes invalid."
-        ],
-        "pattern": "(textureLoad\\(\\(depthTex_\\w+\\), \\(\\(\\w+\\)\\)\\.xy, \\(\\(\\w+\\)\\)\\.z\\))\\.x",
-        "replacement": "${1}"
-      }
-    ],
-    "gpu_cull.wgsl": [
-      {
-        "pattern": "(var depthTex_\\w+\\s*:\\s*)texture_2d<f32>",
-        "replacement": "${1}texture_depth_2d"
-      },
-      {
-        "pattern": "(textureLoad\\(\\(depthTex_\\w+\\), \\(\\(\\w+\\)\\)\\.xy, \\(\\(\\w+\\)\\)\\.z\\))\\.x",
-        "replacement": "${1}"
-      }
-    ]
-  }
+  "depthTexturePatches": {}
 }

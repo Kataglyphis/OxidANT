@@ -5,8 +5,7 @@
 
     CargoTargetDir = 'target'
 
-    # The GUI pipeline's by-name elements plus autovideosrc's fallbacks; GSTREAMER_PLUGIN_DIR overrides the dir.
-    GStreamerPluginDir = 'C:\runtime\lib\gstreamer-1.0'
+    # The GUI pipeline's by-name elements plus autovideosrc's fallbacks, from the plugin folder beside the image's GSTREAMER_BIN.
     GStreamerPlugins = @('gstcoreelements', 'gstapp', 'gstvideoconvertscale', 'gstmediafoundation', 'gstautodetect', 'gstwinks', 'gstvideotestsrc')
     # Staged beside the tests only: ObservANT's capture always has a videoflip, and its image source a multifilesrc and jpegdec.
     TestGStreamerPlugins = @('gstvideofilter', 'gstmultifile', 'gstjpeg')
@@ -30,8 +29,8 @@
     ProductName = 'OxidANT'
     # Manufacturer name
     Manufacturer = 'Kataglyphis'
-    # Path to WiX source file (relative to workspace root)
-    WxsFile = 'wix/main.wxs'
+    # Windows and the setup find an installed MSI by this code, so it never changes
+    UpgradeCode = 'E8B9F4A1-2C3D-4E5F-A6B7-8C9D0E1F2A3B'
     # Output filename pattern (version will be appended)
     OutputName = 'kataglyphis_cli'
   }

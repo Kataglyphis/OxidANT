@@ -2,7 +2,7 @@
 
 @binding(1) @group(0) var<storage, read_write> vectorOutputs_0 : array<u32>;
 
-var<private> BLOOM_WEIGHTS_0 : array<f32, i32(5)> = array<f32, i32(5)>( 0.22702699899673462f, 0.194594606757164f, 0.12162160128355026f, 0.05405399948358536f, 0.01621600054204464f );
+const BLOOM_WEIGHTS_0 : array<f32, i32(5)> = array<f32, i32(5)>( 0.22702699899673462f, 0.194594606757164f, 0.12162160128355026f, 0.054053999483585358f, 0.01621600054204464f );
 struct VectorInputs_0
 {
      at_0 : u32,
@@ -57,7 +57,7 @@ fn vector_outputs_0( case_index_1 : u32) -> VectorOutputs_0
 fn hdr_safe_0( radiance_0 : vec3<f32>) -> vec3<f32>
 {
     var _S3 : vec3<f32> = vec3<f32>(0.0f);
-    return clamp(select(radiance_0, _S3, (((bitcast<vec3<u32>>((radiance_0))) & (vec3<u32>(u32(2147483647))))) > vec3<u32>(u32(2139095040))), _S3, vec3<f32>(65000.0f));
+    return clamp(select(radiance_0, _S3, ((((bitcast<vec3<u32>>((radiance_0))) & (vec3<u32>(u32(2147483647))))) > vec3<u32>(u32(2139095040)))), _S3, vec3<f32>(65000.0f));
 }
 
 fn bloom_bright_0( exposed_0 : vec3<f32>) -> vec3<f32>
@@ -78,17 +78,11 @@ fn VectorOutputs_put_1( this_5 : ptr<function, VectorOutputs_0>,  value_0 : f32)
     return;
 }
 
-fn VectorOutputs_put_2( this_6 : ptr<function, VectorOutputs_0>,  value_1 : f32)
+fn VectorOutputs_put_2( this_6 : ptr<function, VectorOutputs_0>,  value_1 : vec3<f32>)
 {
-    VectorOutputs_put_0(&((*this_6)), (bitcast<u32>((value_1))));
-    return;
-}
-
-fn VectorOutputs_put_3( this_7 : ptr<function, VectorOutputs_0>,  value_2 : vec3<f32>)
-{
-    VectorOutputs_put_2(&((*this_7)), value_2.x);
-    VectorOutputs_put_2(&((*this_7)), value_2.y);
-    VectorOutputs_put_2(&((*this_7)), value_2.z);
+    VectorOutputs_put_1(&((*this_6)), value_1.x);
+    VectorOutputs_put_1(&((*this_6)), value_1.y);
+    VectorOutputs_put_1(&((*this_6)), value_1.z);
     return;
 }
 
@@ -96,7 +90,7 @@ fn bloom_tap_weight_0( offset_0 : i32) -> f32
 {
     var distance_0 : i32 = abs(offset_0);
     var _S4 : f32;
-    if(distance_0 <= i32(4))
+    if((distance_0 <= i32(4)))
     {
         _S4 = BLOOM_WEIGHTS_0[distance_0];
     }
@@ -116,13 +110,13 @@ fn bloom_filter_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var exposed_1 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var offset_1 : i32 = VectorInputs_i32_0(&(inputs_1));
     var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S5);
-    VectorOutputs_put_3(&(outputs_1), bloom_bright_0(exposed_1));
+    VectorOutputs_put_2(&(outputs_1), bloom_bright_0(exposed_1));
     VectorOutputs_put_1(&(outputs_1), bloom_tap_weight_0(offset_1));
     var i_0 : i32 = i32(-5);
     var sum_0 : f32 = 0.0f;
-    for(;;)
+    loop
     {
-        if(i_0 <= i32(5))
+        if((i_0 <= i32(5)))
         {
         }
         else

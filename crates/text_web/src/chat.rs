@@ -1,12 +1,13 @@
 //! One chat turn over the browser's own decode loop (hub `ort-web-generate.mjs`): the request in family terms, the
 //! prompt ids through the model's template with the tools, the schema the guide holds the answer to, and the reply's
-//! visible text and calls as GenAI's turn makes them ([`kataglyphis_text::reply::ReplyStream`]).
+//! visible text and calls as GenAI's turn makes them ([`kataglyphis_text::reply::ReplyStream`]). An endpoint's reply
+//! goes through the same stream.
 
 use kataglyphis_text::reply::ReplyStream;
 use kataglyphis_text::tools::{forced_call_schema, forces_call, template_tools};
 use kataglyphis_text::{
     check_request, messages_json, ChatMessage, FinishReason, GenerationOptions, GenerationResult,
-    TextError, ToolCall, ToolChoice, ToolSpec,
+    TextError, ToolCall, ToolChoice, ToolSpec, STREAM_LINE_LIMIT,
 };
 use serde_json::{json, Value};
 
@@ -169,14 +170,17 @@ impl ChatTokenizer {
     ) -> Result<Turn, TextError> {
         check_request(messages, options)?;
         let tools = template_tools(options);
-        let text = self
-            .render(
+        let render = |messages: &[ChatMessage]| {
+            self.render(
                 &messages_json(messages).to_string(),
                 true,
                 tools.as_deref(),
                 options.enable_thinking,
             )
-            .map_err(template_error)?;
+            .map_err(template_error)
+        };
+        let text = render(messages)?;
+        let reply = ReplyStream::to_prompt(options, messages, &text, render)?;
         let prompt_ids = self.encode(&text).map_err(template_error)?;
         // llguidance holds a forced reply to one call's JSON; check_request refused a schema beside it.
         let json_schema = if forces_call(options) {
@@ -187,7 +191,7 @@ impl ChatTokenizer {
         Ok(Turn {
             prompt_ids,
             json_schema,
-            reply: Some(ReplyStream::new(options)),
+            reply: Some(reply),
             ids: Vec::new(),
             decoded: String::new(),
             stopped: false,
@@ -245,6 +249,7 @@ impl Turn {
             thinking_chars: 0,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         };
         if let Some(reply) = self.reply.take() {
             reply.finish(&mut result, finish == "stop", on_text);
@@ -264,6 +269,16 @@ pub fn reply_json(result: &GenerationResult) -> Value {
            "thinking_chars": result.thinking_chars, "thinking": result.thinking})
 }
 
+/// [`reply_json`] with the figures, named as `ort-web-generate.mjs` and `endpoint-generate.mjs` name them.
+pub fn reply_figures_json(result: &GenerationResult) -> Value {
+    let mut out = reply_json(result);
+    out["prompt_tokens"] = result.prompt_tokens.into();
+    out["completion_tokens"] = result.completion_tokens.into();
+    out["time_to_first_token_ms"] = result.time_to_first_token_ms.into();
+    out["decode_tokens_per_s"] = result.decode_tokens_per_second.into();
+    out
+}
+
 /// One endpoint turn: the conversation with its calls as `{id, name, arguments}`, the OpenAI tools and the options.
 pub fn endpoint_move(messages: &[ChatMessage], options: &GenerationOptions) -> Value {
     let mut messages = messages_json(messages);
@@ -271,7 +286,8 @@ pub fn endpoint_move(messages: &[ChatMessage], options: &GenerationOptions) -> V
         .as_array_mut()
         .into_iter()
         .flatten()
-        .filter_map(|m| m["tool_calls"].as_array_mut())
+        // An index would write a null into every message without calls, which a strict server refuses.
+        .filter_map(|m| m.get_mut("tool_calls")?.as_array_mut())
         .flatten()
     {
         let function = &call["function"];
@@ -287,23 +303,84 @@ pub fn endpoint_move(messages: &[ChatMessage], options: &GenerationOptions) -> V
            "tool_choice": options.tool_choice.to_openai(), "options": out})
 }
 
-/// An endpoint's reply as the loop's result; an unknown finish reason or a nameless call is a failure.
-pub fn endpoint_result(r: &Value) -> Result<GenerationResult, TextError> {
-    if let Some(error) = r.get("error").filter(|e| !e.is_null()) {
-        return Err(loop_error(error));
-    }
-    let finish_reason = match r["finish_reason"].as_str() {
-        Some("stop") => FinishReason::Stop,
-        Some("length") => FinishReason::Length,
-        Some("cancelled") => FinishReason::Cancelled,
-        Some("tool_calls") => FinishReason::ToolCalls,
-        other => {
-            return Err(TextError::GenerationFailed(format!(
-                "the endpoint's reply has no known finish_reason: {other:?}"
-            )))
+/// An endpoint's reply as its words arrive. Its server ends it at a stop string and sends the calls apart, so the
+/// stream only splits the thinking off, as the native client does.
+pub struct EndpointReply {
+    words: ReplyStream,
+    streamed: bool,
+}
+
+impl Default for EndpointReply {
+    fn default() -> Self {
+        Self {
+            words: ReplyStream::new(&GenerationOptions::default()),
+            streamed: false,
         }
-    };
-    let tool_calls = r["tool_calls"]
+    }
+}
+
+impl EndpointReply {
+    /// Takes the next words and passes on the answer text they settle.
+    pub fn push(&mut self, piece: &str, on_text: &mut dyn FnMut(&str)) {
+        self.streamed = true;
+        self.words.push(piece, on_text);
+    }
+
+    /// The loop's result from `r`, the reply `endpoint-generate.mjs` gives; an unknown finish reason or a nameless
+    /// call is a failure.
+    pub fn finish(
+        mut self,
+        r: &Value,
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<GenerationResult, TextError> {
+        if let Some(error) = r.get("error").filter(|e| !e.is_null()) {
+            return Err(loop_error(error));
+        }
+        let finish_reason = endpoint_finish(r)?;
+        let count = |key: &str| usize::try_from(r[key].as_u64().unwrap_or(0)).unwrap_or(usize::MAX);
+        let mut result = GenerationResult {
+            text: String::new(),
+            tokens: Vec::new(),
+            finish_reason,
+            prompt_tokens: count("prompt_tokens"),
+            completion_tokens: count("completion_tokens"),
+            time_to_first_token_ms: r["time_to_first_token_ms"].as_f64().unwrap_or(0.0),
+            decode_tokens_per_second: r["decode_tokens_per_s"].as_f64().unwrap_or(0.0),
+            thinking_chars: 0,
+            thinking: String::new(),
+            tool_calls: endpoint_calls(r)?,
+            server_reason: r["raw_finish_reason"]
+                .as_str()
+                .and_then(|raw| finish_reason.own_word(raw)),
+        };
+        // A host that streamed nothing hands the whole text over here.
+        if !self.streamed {
+            self.push(r["text"].as_str().unwrap_or_default(), on_text);
+        }
+        self.words.finish(&mut result, true, on_text);
+        // The stream knows neither the server's `length` nor that it sent calls.
+        result.finish_reason = finish_reason;
+        let apart = r["thinking"].as_str().unwrap_or_default();
+        result.thinking_chars += apart.chars().count();
+        result.thinking.insert_str(0, apart);
+        Ok(result)
+    }
+}
+
+fn endpoint_finish(r: &Value) -> Result<FinishReason, TextError> {
+    match r["finish_reason"].as_str() {
+        Some("stop") => Ok(FinishReason::Stop),
+        Some("length") => Ok(FinishReason::Length),
+        Some("cancelled") => Ok(FinishReason::Cancelled),
+        Some("tool_calls") => Ok(FinishReason::ToolCalls),
+        other => Err(TextError::GenerationFailed(format!(
+            "the endpoint's reply has no known finish_reason: {other:?}"
+        ))),
+    }
+}
+
+fn endpoint_calls(r: &Value) -> Result<Vec<ToolCall>, TextError> {
+    r["tool_calls"]
         .as_array()
         .into_iter()
         .flatten()
@@ -317,20 +394,7 @@ pub fn endpoint_result(r: &Value) -> Result<GenerationResult, TextError> {
                 "the endpoint's call has no name: {c}"
             ))),
         })
-        .collect::<Result<_, _>>()?;
-    let count = |key: &str| usize::try_from(r[key].as_u64().unwrap_or(0)).unwrap_or(usize::MAX);
-    Ok(GenerationResult {
-        text: r["text"].as_str().unwrap_or_default().to_owned(),
-        tokens: Vec::new(),
-        finish_reason,
-        prompt_tokens: count("prompt_tokens"),
-        completion_tokens: count("completion_tokens"),
-        time_to_first_token_ms: r["time_to_first_token_ms"].as_f64().unwrap_or(0.0),
-        decode_tokens_per_second: r["decode_tokens_per_s"].as_f64().unwrap_or(0.0),
-        thinking_chars: r["thinking"].as_str().map_or(0, |t| t.chars().count()),
-        thinking: String::new(),
-        tool_calls,
-    })
+        .collect()
 }
 
 /// A refusal of `ort-web-generate.mjs` or `endpoint-generate.mjs` by its contract name.
@@ -343,6 +407,7 @@ pub fn loop_error(error: &Value) -> TextError {
         "invalid_model" => TextError::ModelLoadFailed(message),
         "endpoint_unreachable" => TextError::EndpointUnreachable(message),
         "endpoint_timed_out" => TextError::EndpointTimedOut(message),
+        "stream_line_too_long" => TextError::StreamLineTooLong(STREAM_LINE_LIMIT),
         "endpoint_status" => match error["status"].as_u64().and_then(|s| u16::try_from(s).ok()) {
             Some(status) => TextError::EndpointStatus(status, message),
             None => TextError::GenerationFailed(message),
@@ -359,7 +424,7 @@ mod tests {
     const TOKENIZER: &str = r###"{"version":"1.0","truncation":null,"padding":null,
       "added_tokens":[{"id":0,"content":"<s>","single_word":false,"lstrip":false,"rstrip":false,"normalized":false,"special":true}],
       "normalizer":null,"pre_tokenizer":{"type":"Whitespace"},"post_processor":null,"decoder":{"type":"WordPiece","prefix":"##","cleanup":false},
-      "model":{"type":"WordLevel","vocab":{"<s>":0,"hello":1,"world":2,"pick":3,"<think>":4,"</think>":5,"7":6,"[unk]":7},"unk_token":"[unk]"}}"###;
+      "model":{"type":"WordLevel","vocab":{"<s>":0,"hello":1,"world":2,"pick":3,"<think>":4,"</think>":5,"7":6,"[unk]":7,"</th":8,"##ink>":9},"unk_token":"[unk]"}}"###;
     const TEMPLATE: &str =
         "{% if tools %}{% for t in tools %}{{ t.function.name }} {% endfor %}{% endif %}\
         {% for m in messages %}{{ m.content }} {% endfor %}";
@@ -504,6 +569,59 @@ mod tests {
         );
     }
 
+    /// Qwen3.5's template in small: the block is open in the prompt, or closed and empty with `enable_thinking` false.
+    const OPENING: &str = "{% for m in messages %}{{ m.content }}\n{% endfor %}{% if add_generation_prompt %}<think>\n\
+        {% if enable_thinking is defined and enable_thinking is false %}\n</think>\n\n{% endif %}{% endif %}";
+
+    /// What a page saw of `ids` as the reply to the user's `content` under `template`, and the reply.
+    fn replied(
+        template: &str,
+        content: &str,
+        options: &GenerationOptions,
+        ids: &[u32],
+    ) -> (String, GenerationResult) {
+        let tok = ChatTokenizer::new(TOKENIZER.as_bytes(), template).unwrap();
+        let mut turn = tok.turn(&[ChatMessage::user(content)], options).unwrap();
+        let mut shown = String::new();
+        for id in ids {
+            turn.token(&tok, *id, &mut |t| shown.push_str(t)).unwrap();
+        }
+        let result = turn.finish("stop", &mut |t| shown.push_str(t));
+        (shown, result)
+    }
+
+    #[test]
+    fn a_reply_starts_inside_the_block_its_template_opened() {
+        let plain = options(json!({}), Value::Null);
+        // "world", then the closing tag in two tokens, then "hello".
+        let (shown, result) = replied(OPENING, "hello", &plain, &[2, 8, 9, 1]);
+        assert_eq!((shown.as_str(), result.text.as_str()), ("hello", "hello"));
+        assert_eq!(result.thinking.trim(), "world");
+        assert_eq!(
+            result.thinking_chars,
+            "world </think>".len(),
+            "the prompt's own tag is not the model's"
+        );
+        let (shown, result) = replied(OPENING, "hello <think>", &plain, &[2, 1]);
+        assert_eq!((shown.as_str(), result.text.as_str()), ("", ""));
+        let why = result.no_answer("max_new_tokens").unwrap();
+        assert!(why.contains("it only thought (11 characters"), "{why}");
+        let off = options(json!({"enable_thinking": false}), Value::Null);
+        let (shown, result) = replied(OPENING, "hello", &off, &[2, 1]);
+        assert_eq!((shown.as_str(), result.thinking_chars), ("world hello", 0));
+    }
+
+    #[test]
+    fn a_users_tag_or_a_schema_does_not_start_the_reply_inside() {
+        let plain = options(json!({}), Value::Null);
+        let (shown, _) = replied(TEMPLATE, "hello <think>", &plain, &[2, 1]);
+        assert_eq!(shown, "world hello");
+        let guided = options(json!({"json_schema": "{\"enum\":[7]}"}), Value::Null);
+        assert_eq!(replied(OPENING, "hello", &guided, &[6]).0, "7");
+        let forced = options(json!({"tool_choice": "required"}), pick());
+        assert_eq!(replied(OPENING, "hello", &forced, &[6]).1.thinking_chars, 0);
+    }
+
     #[test]
     fn a_stop_string_ends_the_answer_before_it() {
         let user = chat_messages(&json!([{"role": "user", "content": "hello"}])).unwrap();
@@ -551,6 +669,11 @@ mod tests {
             json!({"id": "c1", "name": "act", "arguments": "{}"}),
             "calls in the family's flat shape, as endpoint-generate.mjs reads them"
         );
+        assert_eq!(
+            out["messages"][0],
+            json!({"role": "user", "content": "hello"}),
+            "a message without calls has no tool_calls key"
+        );
         assert_eq!(out["messages"][2]["tool_call_id"], "c1");
         assert_eq!(out["tools"][0]["function"]["name"], "act");
         assert!(
@@ -564,13 +687,53 @@ mod tests {
         );
     }
 
+    /// What the page saw of `pieces` and the loop's result once the endpoint gave `reply`.
+    fn endpoint_result(
+        pieces: &[&str],
+        reply: Value,
+    ) -> (String, Result<GenerationResult, TextError>) {
+        let mut shown = String::new();
+        let mut words = EndpointReply::default();
+        for piece in pieces {
+            words.push(piece, &mut |t| shown.push_str(t));
+        }
+        let result = words.finish(&reply, &mut |t| shown.push_str(t));
+        (shown, result)
+    }
+
+    #[test]
+    fn an_endpoints_thinking_reaches_neither_the_page_nor_the_answer() {
+        let pieces = ["<think>plan</th", "ink>\n\nHi <"];
+        let raw = pieces.concat();
+        let reply =
+            json!({"text": raw, "thinking": "hm", "finish_reason": "length", "prompt_tokens": 9});
+        let (shown, result) = endpoint_result(&pieces, reply.clone());
+        let result = result.unwrap();
+        assert_eq!((shown.as_str(), result.text.as_str()), ("Hi <", "Hi <"));
+        assert_eq!(
+            (result.finish_reason, result.prompt_tokens),
+            (FinishReason::Length, 9),
+            "the server's own reason and count"
+        );
+        assert_eq!(
+            (result.thinking.as_str(), result.thinking_chars),
+            ("hmplan", 2 + "<think>plan</think>".len()),
+            "what the server sent apart, then the block"
+        );
+        // A host that streamed nothing leaves the split to the end.
+        assert_eq!(endpoint_result(&[], reply), ("Hi <".into(), Ok(result)));
+    }
+
     #[test]
     fn an_endpoint_reply_is_the_loops_result() {
-        let r = endpoint_result(&json!({"text": "hi", "thinking": "hmm", "finish_reason": "tool_calls",
+        let (_, r) = endpoint_result(
+            &["hi"],
+            json!({"text": "hi", "thinking": "hmm", "finish_reason": "tool_calls",
             "tool_calls": [{"id": "c1", "name": "act", "arguments": "{\"a\":1}"}], "prompt_tokens": 5,
             "completion_tokens": 3, "time_to_first_token_ms": 12.5, "decode_tokens_per_s": null,
-            "answered_by": "endpoint"}))
-        .unwrap();
+            "answered_by": "endpoint"}),
+        );
+        let r = r.unwrap();
         assert_eq!(
             (
                 r.text.as_str(),
@@ -590,7 +753,17 @@ mod tests {
                 arguments: "{\"a\":1}".into()
             }]
         );
-        let refused = |reply: Value| endpoint_result(&reply).unwrap_err();
+        let figures = reply_figures_json(&r);
+        assert_eq!(
+            (
+                &figures["prompt_tokens"],
+                &figures["completion_tokens"],
+                &figures["time_to_first_token_ms"],
+                &figures["decode_tokens_per_s"]
+            ),
+            (&json!(5), &json!(3), &json!(12.5), &json!(0.0))
+        );
+        let refused = |reply: Value| endpoint_result(&[], reply).1.unwrap_err();
         assert_eq!(
             refused(
                 json!({"error": {"code": "endpoint_status", "status": 503, "message": "down"}})
@@ -609,11 +782,104 @@ mod tests {
             refused(json!({"text": "", "finish_reason": "content_filter"})).kind(),
             "generation_failed"
         );
+        let filtered =
+            json!({"text": "", "finish_reason": "stop", "raw_finish_reason": "content_filter"});
+        assert_eq!(
+            endpoint_result(&[], filtered)
+                .1
+                .unwrap()
+                .no_words("knob")
+                .as_deref(),
+            Some("the model gave no answer (finish_reason content_filter)"),
+            "the server's own word"
+        );
         assert_eq!(
             refused(json!({"finish_reason": "tool_calls", "tool_calls": [{"id": "c1", "arguments": "{}"}]}))
                 .kind(),
             "generation_failed",
             "a call without a name"
+        );
+    }
+
+    #[test]
+    fn a_message_or_option_of_the_wrong_shape_is_refused_by_name() {
+        let refused = |m: Value| chat_messages(&m).unwrap_err().to_string();
+        assert!(refused(json!({})).contains("not a JSON array"));
+        assert!(refused(json!([{"content": "hi"}])).contains("message 0 has no string role"));
+        assert!(refused(json!([{"role": "user", "content": 7}]))
+            .contains("message 0 has no string content"));
+        for (options, name) in [
+            (json!({"top_k": "many"}), "top_k"),
+            (json!({"temperature": "hot"}), "temperature"),
+            (json!({"stop": "x"}), "stop is not a JSON array"),
+            (json!({"stop": [1]}), "a stop is not a string"),
+            (json!({"json_schema": {}}), "json_schema is not JSON text"),
+        ] {
+            let error = generation_options(&options, &Value::Null).unwrap_err();
+            assert_eq!(error.kind(), "invalid_options");
+            assert!(error.to_string().contains(name), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_calls_arguments_become_json_text() {
+        let call = |arguments: Value| {
+            let messages = json!([{"role": "assistant", "content": null, "tool_calls": [{"id": "c1",
+                "function": {"name": "act", "arguments": arguments}}]}]);
+            chat_messages(&messages).unwrap()[0].tool_calls[0]
+                .arguments
+                .clone()
+        };
+        assert_eq!(call(Value::Null), "{}");
+        assert_eq!(call(json!({"n": 7})), r#"{"n":7}"#);
+        assert_eq!(call(json!("{}")), "{}");
+    }
+
+    #[test]
+    fn the_time_limit_reaches_the_loop() {
+        let limited = options(json!({"max_millis": 250}), Value::Null);
+        assert_eq!(loop_options(&limited, None)["max_millis"], 250);
+    }
+
+    #[test]
+    fn a_template_that_fails_is_the_requests_error() {
+        let user = chat_messages(&json!([{"role": "user", "content": "hello"}])).unwrap();
+        let tok = ChatTokenizer::new(TOKENIZER.as_bytes(), "{{ messages.nope() }}").unwrap();
+        let error = tok
+            .turn(&user, &options(json!({}), Value::Null))
+            .err()
+            .unwrap();
+        assert!(matches!(error, TextError::ChatTemplateFailed(_)), "{error}");
+        let other = template_error(TextWebError::Tokenizer("broken".into()));
+        assert!(matches!(other, TextError::EncodeFailed(_)), "{other}");
+    }
+
+    #[test]
+    fn the_loops_refusals_keep_their_contract_names() {
+        for code in [
+            "invalid_options",
+            "json_schema_unsupported",
+            "context_length_exceeded",
+            "endpoint_unreachable",
+            "endpoint_timed_out",
+            "generation_failed",
+        ] {
+            let error = loop_error(&json!({"code": code, "message": "why"}));
+            assert_eq!(error.kind(), code);
+            assert!(error.to_string().contains("why"), "{error}");
+        }
+        let error = |e: Value| loop_error(&e);
+        assert!(matches!(
+            error(json!({"code": "invalid_model", "message": "m"})),
+            TextError::ModelLoadFailed(_)
+        ));
+        assert!(matches!(
+            error(json!({"code": "endpoint_status", "message": "no status"})),
+            TextError::GenerationFailed(_)
+        ));
+        assert_eq!(
+            error(json!({"code": "stream_line_too_long", "message": "over 1 MiB"})),
+            TextError::StreamLineTooLong(STREAM_LINE_LIMIT)
         );
     }
 }

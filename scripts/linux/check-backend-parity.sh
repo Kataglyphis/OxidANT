@@ -7,6 +7,7 @@ gpu_check_argc "$#" 2 2 'usage: check-backend-parity.sh LAUNCHER FIXTURE.jpg'
 launcher=$(gpu_check_launcher "$1") fixture=$(gpu_check_fixture "$2")
 comparator=$(gpu_check_comparator 'Pinned ANTfrastructure lacks the detector parity tools')
 profiler=$(gpu_check_profile_tool 'Pinned ANTfrastructure lacks the detector parity tools')
+gpu_check_load_package_helpers
 work=$(gpu_check_workspace backend-parity)
 trap 'rm -rf -- "$work"' EXIT
 clean=(env -u KATAGLYPHIS_ONNX_BACKEND -u KATAGLYPHIS_PREPROCESS -u KATAGLYPHIS_SWAP_XY -u KATAGLYPHIS_SCORE_THRESHOLD)
@@ -17,7 +18,7 @@ detect_on() {
     --output "$work/$device.json" --profile "$work/$device-profile" 2>"$work/$device.log" \
     || { cat "$work/$device.log" >&2; return 1; }
   # detect_on also runs as an if condition, where errexit is off and a missing profile must still stop the run.
-  profile=$(gpu_check_one_profile "$work/$device-profile" "$device detector") || exit 1
+  profile=$(gpu_package_only "$device detector profile" "$work/$device-profile"*.json) || exit 1
   python3 -I "$profiler" "$profile" --device "$device"
 }
 
@@ -34,5 +35,6 @@ if detect_on dnnl; then
 else
   grep -q 'ProviderUnavailable: DnnlExecutionProvider' "$work/dnnl.log" \
     || { echo 'DNNL failed without ProviderUnavailable' >&2; exit 1; }
+  [ "$(uname -m)" != x86_64 ] || { echo 'DNNL is unavailable on x86_64, where the image ships libdnnl.so.3' >&2; exit 1; }
   echo 'DNNL is ProviderUnavailable here'
 fi

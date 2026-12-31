@@ -15,6 +15,9 @@ assert sys.argv[1] == "--lock"
 if sys.argv[2].endswith("resources/models/llm.lock"):
     assert sys.argv[3] == "--extract"
     print("FETCHED-LLM", flush=True)
+elif sys.argv[2].endswith("crates/inference/tests/frames/frames.lock"):
+    assert sys.argv[3] == "--extract"
+    print("FETCHED-FRAMES", flush=True)
 else:
     assert sys.argv[2].endswith("resources/models/models.lock")
     print("FETCHED", flush=True)
@@ -54,9 +57,9 @@ import os
 import xml.etree.ElementTree as ET
 
 root = ET.Element("coverage")
-for area in ("observant", "webgpu_renderer", "inference", "text", "cli", "core", "telemetry",
-             "esp32", "esp32-protocol", "esp32-protocol-web", "burn_demos", "cxx_bridge", "bridge_support", "accel_bridge", "py_bridge", "assets",
-             "render_core", "vision_core", "vision_core_web", "text_web", "media", "gui", "src"):
+for area in ("observant", "webgpu_renderer", "ort", "inference", "text", "cli", "core", "telemetry",
+             "esp32", "esp32-protocol", "esp32-protocol-web", "burn_demos", "cxx_bridge", "bridge_support", "accel_bridge", "py_bridge", "speech", "probes", "assets",
+             "render_core", "etc2_decode", "vision_core", "vision_core_web", "text_web", "media", "gui", "knowledge", "knowledge_cli", "src"):
     filename = "src/lib.rs" if area == "src" else f"crates/{area}/src/lib.rs"
     cls = ET.SubElement(root, "class", filename=filename)
     hits = os.environ.get("CI_GUI_HITS", "1") if area == "gui" else "1"
@@ -78,7 +81,8 @@ case "$1" in
     metadata) printf '{"target_directory": "%s"}\n' "${CI_TARGET_DIR}" ;;
     test)
         printf 'CARGO-TEST scalar=%s genai=%s model=%s %s\n' "${ORT_MLAS_RISCV_FORCE_SCALAR-unset}" \
-            "${KATAGLYPHIS_REQUIRE_GENAI-unset}" "${KATAGLYPHIS_REQUIRE_MODEL-unset}" "$*"
+            "${KATAGLYPHIS_REQUIRE_GENAI-unset}" "${KATAGLYPHIS_REQUIRE_MODEL-unset}" \
+            "${KATAGLYPHIS_PACKAGE_ORT_DEVICE:+package=${KATAGLYPHIS_PACKAGE_ORT_DEVICE} }$*"
         exit "${CI_CARGO_TEST_RC:-0}"
         ;;
     *) exit 94 ;;
@@ -90,6 +94,10 @@ mkdir -p "${work}/target/debug" "${work}/hub/shared/python"
 cp "${tests_dir}/fake-detector-cli.sh" "${work}/target/debug/kataglyphis_cli"
 for tool in compare_detector_parity.py verify_ort_profile.py; do
     cp "$(antfrastructure_path "shared/python/${tool}")" "${work}/hub/shared/python/"
+done
+# The entry point's guard and the parity check's helpers are the hub's, so the fake hub carries them and the logger they source.
+for lib in container-guard.sh gpu-profile-env.sh log-bootstrap.sh; do
+    cp "$(antfrastructure_path "linux/scripts/lib/${lib}")" "${work}/hub/linux/scripts/lib/"
 done
 chmod +x "${work}/bin/xvfb-run" "${work}/bin/cargo" "${work}/target/debug/kataglyphis_cli"
 
@@ -114,7 +122,7 @@ run_step() {
     rm -f "${work}/cobertura.xml"
     (
         cd "${work}" || exit 1
-        CI_DRIVER_RC="${driver_rc}" CI_LAUNCHER_PID="${work}/launcher.pid" CI_TARGET_DIR="${work}/target" \
+        KATAGLYPHIS_IN_CONTAINER=1 CI_DRIVER_RC="${driver_rc}" CI_LAUNCHER_PID="${work}/launcher.pid" CI_TARGET_DIR="${work}/target" \
             ANTFRASTRUCTURE_DIR="${work}/hub" PATH="${work}/bin:${PATH}" \
             bash -c 'printf "%s\n" "$$" > "$CI_LAUNCHER_PID"; exec bash "$@"' \
             launcher "$gate" "$step" "$@"
@@ -139,14 +147,24 @@ t_case "genai.rs's GenAI signatures are checked against the header before the te
 t_assert_grep "${work}/out" '^check-genai-signatures: OK, [0-9]+ bound GenAI signatures match'
 t_case "the text contract's language model is fetched and unpacked before the tests"
 t_assert_grep "${work}/out" '^FETCHED-LLM$'
+t_case "the detector's labelled photos are fetched too"
+t_assert_grep "${work}/out" '^FETCHED-FRAMES$'
 t_case "arguments, including spaces and an empty value, reach the driver"
 t_assert_grep "${work}/out" '^ARG=--package$'
 t_assert_grep "${work}/out" '^ARG=two words$'
 t_assert_grep "${work}/out" '^ARG=$'
-t_case "after the tests, the CLI is built and the backend parity check runs on ModelANT's photo"
-t_assert_grep "${work}/out" '^CARGO-BUILD build --locked -p kataglyphis_cli$'
+t_case "the log shows the free disk before the step"
+t_assert_grep "${work}/out" '^free disk before test: +[0-9]+G$'
+t_case "after the tests, their own build of the CLI runs the backend parity check on ModelANT's photo"
+t_assert_grep "${work}/out" '^CARGO-TEST .* test --locked --workspace --test integration --no-run$'
+t_assert_no_grep "${work}/out" '^CARGO-BUILD'
 t_assert_grep "${work}/out" '^ORT and tract agree$'
 t_assert_grep "${work}/out" '^ORT CPU and XNNPACK agree$'
+t_case "the probes are tested in a release build too"
+t_assert_grep "${work}/out" '^CARGO-TEST .* test --locked --release -p kataglyphis_probes$'
+t_case "one more build, as a CUDA package, tests that its device reaches every reader; the CLI is built without it"
+t_assert_grep "${work}/out" '^CARGO-TEST .* package=cuda test --locked --workspace --test package_device -- --ignored$'
+t_assert_no_grep "${work}/out" 'package=cuda .*--test integration'
 t_case "all required services default to mandatory"
 t_assert_grep "${work}/out" '^GPU=1$'
 t_assert_grep "${work}/out" '^MODEL=1$'
@@ -157,14 +175,25 @@ export KATAGLYPHIS_REQUIRE_GPU=caller-gpu KATAGLYPHIS_REQUIRE_MODEL=caller-model
 export KATAGLYPHIS_REQUIRE_GST=caller-gst KATAGLYPHIS_REQUIRE_GTK=caller-gtk
 rm -rf "${work}/logs"
 run_step test 37
-t_case "the driver's failure status reaches CI"
+t_case "the driver's failure status reaches CI, and nothing is built after it"
 t_assert_grep "${work}/rc" '^37$'
-t_assert_no_grep "${work}/out" '^CARGO-BUILD'
+t_assert_no_grep "${work}/out" '^CARGO-'
 t_case "caller overrides are preserved while GTK stays mandatory"
 t_assert_grep "${work}/out" '^GPU=caller-gpu$'
 t_assert_grep "${work}/out" '^MODEL=caller-model$'
 t_assert_grep "${work}/out" '^GST=caller-gst$'
 t_assert_grep "${work}/out" '^GTK=1$'
+
+TEST_TIER=quick run_step test 0
+t_case "a pull request's quick run makes no package, so it leaves the package build out and runs the rest"
+t_assert_no_grep "${work}/out" 'package=cuda'
+t_assert_grep "${work}/out" '^CARGO-TEST .* test --locked --workspace --test integration --no-run$'
+t_assert_grep "${work}/out" '^ORT and tract agree$'
+
+CI_CARGO_TEST_RC=41 run_step test 0
+t_case "a probe that records in a release build fails the test step"
+t_assert_grep "${work}/rc" '^41$'
+t_assert_no_grep "${work}/out" '^CARGO-BUILD'
 
 sed 's/OgaCreateConfig(const char\* config_path/OgaCreateConfig(const char* path, int flags/' "${work}/ort_genai_c.h" > "${work}/bumped.h"
 KATAGLYPHIS_GENAI_HEADER="${work}/bumped.h" run_step test 0
@@ -184,12 +213,13 @@ t_assert_grep "${work}/rc" '^0$'
 t_assert_grep "${work}/out" '^XVFB$'
 t_assert_grep "${work}/out" '^FETCHED$'
 t_assert_grep "${work}/out" '^FETCHED-LLM$'
+t_assert_grep "${work}/out" '^FETCHED-FRAMES$'
 t_assert_grep "${work}/out" '^DRIVER$'
-t_assert_grep "${work}/out" '^crates/gui .*100.0 % .*floor +29 % +ok$'
+t_assert_grep "${work}/out" '^crates/gui .*100.0 % .*floor +39 % +ok$'
 t_case "coverage warns about floor slack over 3 points without failing"
-t_assert_grep "${work}/out" '^warning: floor slack over 3 points: src 100\.0 % is 35\.0 points over its 65 % floor; raise the floor$'
+t_assert_grep "${work}/out" '^warning: floor slack over 3 points: src 100\.0 % is 24\.0 points over its 76 % floor; raise the floor$'
 t_case "coverage retains its workspace scope, vendor and generated-code exclusions, timeout and aggregate floor"
-for arg in --workspace --exclude-files 'third_party/*' 'src/frb_generated.rs' --timeout 300 --fail-under 70 --package 'two words' ''; do
+for arg in --workspace --exclude-files 'third_party/*' 'src/frb_generated.rs' --timeout 900 --fail-under 70 --package 'two words' ''; do
     t_assert_grep "${work}/out" "^ARG=${arg//\*/\\*}$"
 done
 t_case "coverage requires all four services"
@@ -208,7 +238,7 @@ t_assert_no_grep "${work}/out" '^crates/gui '
 CI_GUI_HITS=0 run_step coverage 0
 t_case "a successful coverage driver cannot bypass the unchanged GUI floor"
 t_assert_grep "${work}/rc" '^1$'
-t_assert_grep "${work}/out" '^crates/gui .*0.0 % .*floor +29 % +BELOW$'
+t_assert_grep "${work}/out" '^crates/gui .*0.0 % .*floor +39 % +BELOW$'
 t_assert_grep "${work}/out" 'Coverage below its floor: crates/gui'
 
 rm -rf "${work}/logs"

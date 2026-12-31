@@ -381,6 +381,50 @@ fn a_cancel_ends_the_download_and_leaves_nothing() {
     assert_empty(&models);
 }
 
+/// Two plain files on this disk, as a lock names them, and the directory they are fetched into.
+fn two_files(root: &Path) -> (Vec<LockedModel>, PathBuf) {
+    let files = [("a.json", b"{}".as_slice()), ("weights", b"12345")]
+        .map(|(name, bytes)| {
+            fs::write(root.join(name), bytes).expect("write");
+            locked(name, bytes, format!("file://{}", root.join(name).display()))
+        })
+        .to_vec();
+    (files, root.join("model"))
+}
+
+#[test]
+fn plain_files_are_checked_counted_together_and_kept() {
+    let root = tempfile::tempdir().expect("tmp");
+    let (files, dir) = two_files(root.path());
+    assert!(!files_here(&files, &dir));
+    let mut seen = Vec::new();
+    let idle = AtomicBool::new(false);
+    ensure_files(&files, &dir, &idle, &mut |bytes| seen.push(bytes)).expect("fetched");
+    assert_eq!(seen, [0, 2, 2, 7]);
+    assert!(files_here(&files, &dir));
+    assert_eq!(fs::read(dir.join("weights")).expect("file"), b"12345");
+    // Without their sources a second fetch would fail, so this one takes what is there.
+    fs::remove_file(root.path().join("a.json")).expect("remove");
+    fs::remove_file(root.path().join("weights")).expect("remove");
+    ensure_files(&files, &dir, &idle, &mut |_| {}).expect("kept");
+    assert_eq!(fs::read_dir(&dir).expect("dir").count(), 2);
+}
+
+#[test]
+fn a_changed_or_cancelled_plain_file_never_gets_its_name() {
+    let root = tempfile::tempdir().expect("tmp");
+    let (files, dir) = two_files(root.path());
+    fs::write(root.path().join("weights"), b"12344").expect("change");
+    let err = ensure_files(&files, &dir, &AtomicBool::new(false), &mut |_| {}).expect_err("hash");
+    assert!(matches!(err, DownloadError::HashMismatch { .. }), "{err}");
+    assert!(!files_here(&files, &dir));
+    let left = fs::read_dir(&dir).expect("dir").flatten();
+    assert_eq!(left.map(|e| e.file_name()).collect::<Vec<_>>(), ["a.json"]);
+    let err = ensure_files(&files, &dir, &AtomicBool::new(true), &mut |_| {}).expect_err("cancel");
+    assert_eq!(err, DownloadError::Cancelled);
+    assert!(!files_here(&files, &dir));
+}
+
 #[test]
 fn the_remote_size_comes_from_a_head_request_or_the_file() {
     let (base, server) = serve(vec![http("200 OK", b"", 1234), http("500 Oops", b"", 0)]);
@@ -406,6 +450,20 @@ fn the_remote_size_comes_from_a_head_request_or_the_file() {
             "{url}"
         );
     }
+}
+
+#[test]
+fn an_https_url_reaches_tls_over_aws_lc() {
+    // ureq 3.6 panics on https without a provider; the server's plain HTTP reply fails the handshake instead.
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("https://{}/a", listener.local_addr().expect("addr"));
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept");
+        let _ = stream.write_all(&http("200 OK", b"", 0));
+    });
+    let err = remote_size(&url).expect_err("no TLS server");
+    assert!(matches!(err, DownloadError::Unreachable(_)), "{err}");
+    server.join().expect("server");
 }
 
 #[test]

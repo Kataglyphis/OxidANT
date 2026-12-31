@@ -8,9 +8,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use kataglyphis_media::{CameraSource, CaptureConfig, CaptureSession};
+use kataglyphis_probes::{self as probes, Stage};
 
 use crate::detection_history::{DetectionLog, RanOn};
-use crate::person_detection::PersonDetector;
+use crate::person_detection::{PersonDetector, RunStopped, RunStopper};
 use crate::texture_abi::{ApiVersionFn, PushFrameFn, API_VERSION, OK};
 use crate::Detection;
 
@@ -113,7 +114,9 @@ impl TexturePusher {
     fn into_observer(self) -> kataglyphis_media::FrameObserver {
         let mut rejected = false;
         Box::new(move |frame| {
+            let pushing = probes::span(Stage::Display);
             let pushed = self.push(&frame.rgba, frame.width, frame.height);
+            drop(pushing);
             // Once per streak: a texture that is gone rejects every frame.
             if !pushed && !rejected {
                 log::warn!("texture push rejected frame {}", frame.sequence);
@@ -150,6 +153,7 @@ pub struct WebcamEngine {
     capture: CaptureSession,
     status: Arc<Mutex<EngineStatus>>,
     stop: Arc<AtomicBool>,
+    stopper: RunStopper,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -163,6 +167,8 @@ type OnEvent = Box<dyn Fn(Result<EngineEvent, String>) + Send + 'static>;
 /// What the inference worker keeps once the capture runs.
 struct Inference {
     detect: Detect,
+    /// Ends a run of `detect` in flight.
+    stopper: RunStopper,
     backend: &'static str,
     execution_provider: &'static str,
     score_threshold: f32,
@@ -185,7 +191,9 @@ impl WebcamEngine {
     /// Starts capture and inference; `on_event` gets every result, and once an `Err` when the session ends by itself.
     pub fn start(config: EngineConfig, on_event: OnEvent) -> Result<Self> {
         let model_path = crate::person_detection::resolve_model_path(Some(&config.model_path));
-        let mut detector = open_detector(&model_path, config.device.as_deref())?;
+        let stopper = RunStopper::default();
+        let mut detector =
+            open_detector(&model_path, config.device.as_deref())?.stopped_by(&stopper);
 
         let pusher = config
             .texture
@@ -208,6 +216,7 @@ impl WebcamEngine {
             detect: Box::new(move |rgba, width, height, score, filter| {
                 detector.infer_rgba(rgba, width, height, score, filter)
             }),
+            stopper,
             backend,
             execution_provider,
             score_threshold: config.score_threshold,
@@ -223,6 +232,7 @@ impl WebcamEngine {
         let frames = capture.frames();
         let stop = Arc::new(AtomicBool::new(false));
         let stop_worker = stop.clone();
+        let stopper = inference.stopper.clone();
         let status = Arc::new(Mutex::new(EngineStatus {
             backend: inference.backend,
             execution_provider: inference.execution_provider,
@@ -241,6 +251,7 @@ impl WebcamEngine {
             capture,
             status,
             stop,
+            stopper,
             worker: Some(worker),
         })
     }
@@ -257,16 +268,17 @@ impl WebcamEngine {
         self.worker.as_ref().is_none_or(JoinHandle::is_finished)
     }
 
-    /// Ends the worker after its current frame without waiting for it; `stop` and the drop wait.
+    /// Ends the worker and its model run in flight without waiting for them; `stop` and the drop wait.
     pub fn request_stop(&self) {
         self.stop.store(true, Ordering::Release);
+        self.stopper.stop();
     }
 
     pub fn stop(&mut self) {
-        self.stop.store(true, Ordering::Release);
+        self.request_stop();
         self.capture.stop();
         if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+            let _ = self.stopper.join(worker);
         }
     }
 }
@@ -284,18 +296,13 @@ fn infer_until_done(
     while !stop.load(Ordering::Acquire) {
         let Some(frame) = frames.take_latest(Duration::from_millis(200)) else {
             if frames.is_closed() {
-                // Closed by stop() there is nothing to say; closed by the pipeline, the viewer must hear why.
-                if !stop.load(Ordering::Acquire) {
-                    let reason = frames.error();
-                    on_event(Err(
-                        reason.unwrap_or_else(|| "the camera stream ended".into())
-                    ));
-                }
+                report_closed(frames, stop, on_event);
                 break;
             }
             continue;
         };
 
+        probes::set_frame(frame.sequence);
         let started = Instant::now();
         let filter = (!inference.classes.is_empty()).then_some(inference.classes.as_slice());
         let detections = match (inference.detect)(
@@ -306,6 +313,7 @@ fn infer_until_done(
             filter,
         ) {
             Ok(d) => d,
+            Err(e) if e.is::<RunStopped>() => break,
             Err(e) => {
                 failed_runs += 1;
                 // The first of a streak: every frame of a broken model would say the same.
@@ -322,6 +330,7 @@ fn infer_until_done(
         failed_runs = 0;
         let inference_ms = started.elapsed().as_secs_f64() * 1000.0;
 
+        let _publishing = probes::span(Stage::Publish);
         if let Some(on_detections) = &inference.on_detections {
             on_detections(&detections);
         }
@@ -352,6 +361,15 @@ fn infer_until_done(
     }
 }
 
+/// Closed by `stop()` there is nothing to say; closed by the pipeline, the viewer must hear why.
+fn report_closed(frames: &kataglyphis_media::FrameSlot, stop: &AtomicBool, on_event: &OnEvent) {
+    if !stop.load(Ordering::Acquire) {
+        let reason = frames.error();
+        on_event(Err(
+            reason.unwrap_or_else(|| "the camera stream ended".into())
+        ));
+    }
+}
 /// The latest frame into the session's status, for the agent's `webcam_status`.
 fn note_frame(status: &Mutex<EngineStatus>, fps: f32, sequence: u64) {
     let mut latest = status
@@ -599,6 +617,7 @@ pub(crate) mod tests {
         capture.frames().set_stall_after(stall);
         let inference = Inference {
             detect,
+            stopper: RunStopper::default(),
             backend: "fake",
             execution_provider: "none",
             score_threshold: 0.5,
@@ -703,6 +722,37 @@ pub(crate) mod tests {
             ended.is_empty(),
             "ended though no streak reached 30: {ended:?}"
         );
+    }
+
+    /// The endless model on the test picture's white bar: its first run would last for centuries.
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn a_stop_ends_a_model_run_that_hangs_and_reports_no_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let model = crate::endless::endless_model(dir.path());
+        let (tx, rx) = mpsc::channel();
+        let mut engine = WebcamEngine::start(
+            EngineConfig {
+                device: Some("cpu".into()),
+                ..config(model.to_str().unwrap().into(), None)
+            },
+            Box::new(move |event| {
+                let _ = tx.send(event.map(|event| event.frame_sequence));
+            }),
+        )
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !engine.stopper.runs() {
+            assert!(Instant::now() < deadline, "no run started");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        engine.request_stop();
+        while !engine.is_finished() {
+            assert!(Instant::now() < deadline, "the run outlived its stop");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        engine.stop();
+        assert_eq!(rx.recv(), Err(mpsc::RecvError), "an event for no result");
     }
 
     #[test]
@@ -824,6 +874,71 @@ pub(crate) mod tests {
         let last = *inferred.last().unwrap();
         let pushed = unsafe { pushed() } as u64;
         assert!(pushed >= last, "{pushed} pushed, frame {last} inferred");
+    }
+
+    // The one test that records: the probes are shared by the whole process.
+    #[cfg(all(target_os = "linux", debug_assertions))]
+    #[test]
+    fn a_recording_times_every_stage_of_the_frames_it_infers() {
+        let Some(model) = model() else { return };
+        let _turn = crate::model_turn();
+        let directory = tempfile::tempdir().unwrap();
+        let source = format!(
+            "int knt_api_version(void) {{ return {API_VERSION}; }}\n\
+             int knt_push_frame(long long id, const unsigned char *rgba, unsigned w, unsigned h) {{ return 0; }}"
+        );
+        let target = TextureTarget {
+            library: texture_stub(directory.path(), &source),
+            texture_id: 1,
+        };
+
+        probes::set_recording(true);
+        let (tx, rx) = mpsc::channel();
+        let mut engine = WebcamEngine::start(
+            config(model, Some(target)),
+            Box::new(move |event| {
+                let _ = tx.send(event.map(|event| event.frame_sequence));
+            }),
+        )
+        .unwrap();
+        let inferred: Vec<u64> = (0..3)
+            .map(|_| {
+                rx.recv_timeout(Duration::from_secs(60))
+                    .expect("no event within 60 s")
+                    .expect("the session ended by itself")
+            })
+            .collect();
+        engine.stop();
+        // Android's page hands its frames in one by one instead, each under its own number.
+        let handed_in = u32::MAX;
+        crate::api::onnx::detect_frame(String::new(), vec![0; 64 * 48 * 4], 64, 48, handed_in)
+            .unwrap();
+        probes::set_recording(false);
+
+        let spans = probes::drain();
+        for stage in [Stage::Preprocess, Stage::Model, Stage::Postprocess] {
+            assert!(
+                spans
+                    .iter()
+                    .any(|span| span.stage == stage && span.frame == u64::from(handed_in)),
+                "no {stage:?} span for the frame handed in"
+            );
+        }
+        for stage in [
+            Stage::Capture,
+            Stage::Display,
+            Stage::Preprocess,
+            Stage::Model,
+            Stage::Postprocess,
+            Stage::Publish,
+        ] {
+            assert!(
+                spans
+                    .iter()
+                    .any(|span| span.stage == stage && inferred.contains(&span.frame)),
+                "no {stage:?} span for an inferred frame"
+            );
+        }
     }
 
     #[test]

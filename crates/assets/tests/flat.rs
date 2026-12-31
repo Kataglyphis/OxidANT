@@ -22,6 +22,8 @@ fn mirrored_uv_quad() -> PathBuf {
 const MIKKTSPACE: LoadOptions = LoadOptions {
     mikktspace_tangents: true,
     blocks: NO_BLOCKS,
+    share_meshes: false,
+    level_chains: false,
 };
 
 const NO_BLOCKS: BlockSupport = BlockSupport {
@@ -105,6 +107,64 @@ fn assert_consistent(model: &FlatModel) {
             model.material_index.len()
         )
     );
+    assert_instances_consistent(model);
+    assert_rig_consistent(model);
+}
+
+/// Ranges drawn once, then shared ones, then the clip's; each shared one names places the model has, with inverses.
+fn assert_instances_consistent(model: &FlatModel) {
+    let still = &model.ranges[..model.ranges.len() - model.rig.parts.len()];
+    let once = still.partition_point(|range| range.instance_count == 0);
+    assert!(still[once..].iter().all(|range| range.instance_count > 1));
+    for range in &still[once..] {
+        let places = &model.instances[range.first_instance..][..range.instance_count];
+        assert!(places
+            .iter()
+            .all(|at| at.is_finite() && at.inverse().is_finite()));
+    }
+    for part in &model.rig.parts {
+        assert_eq!(model.ranges[part.range].instance_count, 0, "a clip's part");
+    }
+}
+
+/// The rig's parts pose the model's last ranges in order, from vertices, deltas, matrices and weights it has.
+fn assert_rig_consistent(model: &FlatModel) {
+    let rig = &model.rig;
+    let mut animator = rig.animator.clone();
+    let still = model.ranges.len() - rig.parts.len();
+    let (mut vertices, mut deltas) = (0, 0);
+    for (i, part) in rig.parts.iter().enumerate() {
+        assert_eq!(
+            (part.range, part.first_vertex, part.first_delta),
+            (still + i, vertices, deltas)
+        );
+        let count = model.ranges[part.range].vertex_count;
+        for vertex in &rig.vertices[vertices..][..count] {
+            for (&joint, &weight) in vertex.joints.iter().zip(&vertex.weights) {
+                let matrix = part.first_matrix + 1 + joint as usize;
+                assert!(weight == 0.0 || matrix < animator.matrix_count());
+            }
+        }
+        vertices += count;
+        deltas += count * part.target_count;
+    }
+    assert_eq!((vertices, deltas), (rig.vertices.len(), rig.deltas.len()));
+    for clip in 0..=animator.clips().count() {
+        for time in [0.0, 0.7] {
+            animator.pose(clip, time);
+            assert_eq!(animator.matrices().len(), animator.matrix_count());
+            assert_eq!(animator.poses().len(), rig.parts.len());
+            let mut weights = 0;
+            for (pose, part) in animator.poses().iter().zip(&rig.parts) {
+                assert_eq!(pose.first_weight, weights);
+                weights += pose.weight_count;
+                assert!(animator.weights()[pose.first_weight..weights]
+                    .iter()
+                    .all(|weight| (weight.target as usize) < part.target_count));
+            }
+            assert_eq!(weights, animator.weights().len());
+        }
+    }
 }
 
 #[test]
@@ -574,7 +634,7 @@ fn assert_near(got: &[f32], want: &[f32], what: &str) {
     assert!(off < 1e-5, "{what}: {got:?}, expected {want:?}");
 }
 
-/// The engine draws no animation, so a skin arrives at its joints' rest pose; its node's transform is ignored.
+/// A skin arrives at its joints' rest pose, which an engine that plays no clip draws; its node's transform is ignored.
 #[test]
 fn a_skinned_mesh_is_baked_at_its_joints_rest_pose() {
     let dir = tempfile::tempdir().unwrap();
@@ -714,6 +774,73 @@ fn a_gltfpack_quantized_skin_arrives_dequantized() {
             .any(|v| v.position[1] > 16000.0),
         "the scene keeps the stored integers for its joints to pose"
     );
+}
+
+const SHARED: LoadOptions = LoadOptions {
+    mikktspace_tangents: false,
+    blocks: NO_BLOCKS,
+    share_meshes: true,
+    level_chains: false,
+};
+
+/// Vulkan refuses an instance matrix without an inverse, and a flat triangle squashed along its normal still shows.
+#[test]
+fn a_place_without_an_inverse_is_baked_beside_the_shared_mesh() {
+    let dir = tempfile::tempdir().unwrap();
+    let nodes = r#"{"children":[1,2,3]},{"mesh":0},{"mesh":0,"translation":[2,0,0]},
+        {"mesh":0,"translation":[4,0,0],"scale":[1,1,0]}"#;
+    let path = triangle_gltf(dir.path(), "squashed.gltf", nodes, "");
+    let model = load_flat(&path, &SHARED).unwrap();
+    assert_consistent(&model);
+    let counts: Vec<usize> = model.ranges.iter().map(|r| r.instance_count).collect();
+    assert_eq!(counts, [0, 2], "the squashed one, then the shared mesh");
+    assert_eq!(model.vertices[1].position, [5.0, 0.0, 0.0]);
+
+    let nodes = r#"{"children":[1,2]},{"mesh":0},{"mesh":0,"scale":[1,1,0]}"#;
+    let path = triangle_gltf(dir.path(), "one_left.gltf", nodes, "");
+    let one_left = load_flat(&path, &SHARED).unwrap();
+    assert!(one_left.instances.is_empty(), "one place is no run");
+    assert_eq!(
+        one_left,
+        load_flat(&path, &LoadOptions::default()).unwrap(),
+        "so it is baked as well"
+    );
+}
+
+/// Two nodes share a morphed mesh only in one pose: the node's weights replace the mesh's.
+#[test]
+fn a_morphed_mesh_is_shared_by_the_nodes_with_its_weights() {
+    let bytes = std::fs::read(fixture("cube_morph.gltf")).unwrap();
+    let mut gltf: gltf::json::Value = gltf::json::deserialize::from_slice(&bytes).unwrap();
+    gltf.as_object_mut().unwrap().remove("animations");
+    gltf["meshes"][0]["weights"] = vec![0.5].into();
+    let nodes = br#"[{"mesh":0},{"mesh":0,"weights":[0.5]},{"mesh":0,"weights":[1]}]"#;
+    gltf["nodes"] = gltf::json::deserialize::from_slice(nodes).unwrap();
+    gltf["scenes"][0]["nodes"] = vec![0, 1, 2].into();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("poses.gltf");
+    std::fs::write(&path, gltf.to_string()).unwrap();
+    let model = load_flat(&path, &SHARED).unwrap();
+    assert_consistent(&model);
+    let counts: Vec<usize> = model.ranges.iter().map(|r| r.instance_count).collect();
+    assert_eq!(counts, [0, 2], "weight 1 alone, then the two at 0.5");
+}
+
+/// A skin's joints place its mesh, so neither a second node nor the extension gives it a transform to share.
+#[test]
+fn a_skinned_mesh_is_never_shared_and_its_instances_draw_once() {
+    let dir = tempfile::tempdir().unwrap();
+    // The attribute is a valid one of three places, in case the loader reads it.
+    let nodes = r#"{"mesh":0,"skin":0,"extensions":{"EXT_mesh_gpu_instancing":{"attributes":{"TRANSLATION":0}}}},
+        {"children":[2]},{"mesh":0,"skin":0}"#;
+    let path = skinned_triangle(dir.path(), nodes, IDENTITY);
+    for options in [SHARED, LoadOptions::default()] {
+        let model = load_flat(&path, &options).unwrap();
+        assert_consistent(&model);
+        assert_eq!((model.ranges.len(), model.instances.len()), (2, 0));
+    }
+    let scene = kataglyphis_assets::load_gltf(&path).unwrap();
+    assert_eq!(scene.primitives.len(), 2);
 }
 
 /// Per triangle: whether its corners in index order wind counter-clockwise about their summed normals.
@@ -1068,6 +1195,14 @@ const MESHOPT_FUZZ_SEEDS: [&str; 5] = [
     "cube_colors_meshopt_khr.glb",
 ];
 
+/// Files with a clip over a node or over joints, apart for the same reason.
+const ANIMATED_FUZZ_SEEDS: [&str; 4] = [
+    "cube_animated.gltf",
+    "moving_parts.gltf",
+    "skinned_bar.gltf",
+    "skinned_bar_meshopt.glb",
+];
+
 #[derive(Clone, Debug)]
 enum Mutation {
     Overwrite(proptest::sample::Index, u8),
@@ -1109,22 +1244,25 @@ fn mutate(mut bytes: Vec<u8>, mutations: &[Mutation]) -> Vec<u8> {
     bytes
 }
 
+fn fuzz_options(mikktspace_tangents: bool, bc: bool) -> LoadOptions {
+    LoadOptions {
+        mikktspace_tangents,
+        blocks: BlockSupport { bc, ..NO_BLOCKS },
+        ..LoadOptions::default()
+    }
+}
+
 /// The fuzz targets' oracle: `name` mutated is an error, or flattens into consistent arrays and texture slots.
 fn check_mutant(
     name: &str,
     mutations: &[Mutation],
-    mikktspace_tangents: bool,
-    bc: bool,
+    options: &LoadOptions,
 ) -> Result<(), proptest::test_runner::TestCaseError> {
     let bytes = mutate(std::fs::read(fixture(name)).unwrap(), mutations);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(name);
     std::fs::write(&path, bytes).unwrap();
-    let options = LoadOptions {
-        mikktspace_tangents,
-        blocks: BlockSupport { bc, ..NO_BLOCKS },
-    };
-    if let Ok(model) = load_flat(&path, &options) {
+    if let Ok(model) = load_flat(&path, options) {
         assert_consistent(&model);
         let materials = model.materials.len();
         for material in &model.materials {
@@ -1153,7 +1291,7 @@ proptest::proptest! {
         mikktspace_tangents in proptest::bool::ANY,
         bc in proptest::bool::ANY,
     ) {
-        check_mutant(FUZZ_SEEDS[seed], &mutations, mikktspace_tangents, bc)?;
+        check_mutant(FUZZ_SEEDS[seed], &mutations, &fuzz_options(mikktspace_tangents, bc))?;
     }
 
     /// The same target over gltfpack's compressed views: a mutated stream, count or offset is an error or draws.
@@ -1164,7 +1302,26 @@ proptest::proptest! {
         mikktspace_tangents in proptest::bool::ANY,
         bc in proptest::bool::ANY,
     ) {
-        check_mutant(MESHOPT_FUZZ_SEEDS[seed], &mutations, mikktspace_tangents, bc)?;
+        check_mutant(MESHOPT_FUZZ_SEEDS[seed], &mutations, &fuzz_options(mikktspace_tangents, bc))?;
+    }
+
+    /// The same target over clips: a mutated sampler loses its channel or plays.
+    #[test]
+    fn a_mutated_animation_is_dropped_or_plays(
+        seed in 0..ANIMATED_FUZZ_SEEDS.len(),
+        mutations in proptest::collection::vec(mutation(), 1..8),
+    ) {
+        check_mutant(ANIMATED_FUZZ_SEEDS[seed], &mutations, &LoadOptions::default())?;
+    }
+
+    /// The same target over instances and a mesh several nodes use, stored once or copied.
+    #[test]
+    fn a_mutated_instanced_file_is_rejected_or_flattens_consistently(
+        mutations in proptest::collection::vec(mutation(), 1..8),
+        share_meshes in proptest::bool::ANY,
+    ) {
+        let options = LoadOptions { share_meshes, ..LoadOptions::default() };
+        check_mutant("instanced_props.gltf", &mutations, &options)?;
     }
 }
 
@@ -1207,6 +1364,51 @@ fn accessors_the_reader_would_panic_on_are_rejected() {
         );
     }
     assert!(load_flat(&path, &LoadOptions::default()).is_ok());
+}
+
+/// gltf 1.4.1 panics on a channel whose target names no node or property, and on a sampler whose accessor has another
+/// format or overruns its view; the file has to draw without the clip instead, as it did while no clip was read.
+#[test]
+fn a_clip_the_reader_would_panic_on_is_dropped_and_the_model_still_loads() {
+    let dir = tempfile::tempdir().unwrap();
+    let json = std::fs::read_to_string(fixture("cube_animated.gltf")).unwrap();
+    assert_eq!(json.matches(r#""input": 4"#).count(), 1);
+    assert_eq!(json.matches(r#""output": 5"#).count(), 1);
+    assert_eq!(json.matches(r#""node": 0,"#).count(), 1);
+    assert_eq!(json.matches(r#""path": "translation""#).count(), 1);
+    let cases = [
+        ("a node it lacks", r#""node": 0,"#, r#""node": 2,"#),
+        ("no node, as an extension targets", r#""node": 0,"#, ""),
+        (
+            "a property glTF lacks",
+            r#""path": "translation""#,
+            r#""path": "visibility""#,
+        ),
+        ("times that are positions", r#""input": 4"#, r#""input": 0"#),
+        ("values that are times", r#""output": 5"#, r#""output": 4"#),
+        (
+            "translations as rotations",
+            r#""path": "translation""#,
+            r#""path": "rotation""#,
+        ),
+        (
+            "translations as weights",
+            r#""path": "translation""#,
+            r#""path": "weights""#,
+        ),
+    ];
+    for (name, from, to) in cases {
+        let case = dir.path().join("case.gltf");
+        std::fs::write(&case, json.replacen(from, to, 1)).unwrap();
+        let model = load_flat(&case, &LoadOptions::default()).unwrap();
+        assert_consistent(&model);
+        assert_eq!(model.rig.animator.clips().count(), 0, "{name}");
+        let scene = kataglyphis_assets::load_gltf(&case).unwrap();
+        assert!(scene.animations.is_empty(), "{name}");
+    }
+    let model = load_flat(fixture("cube_animated.gltf"), &LoadOptions::default()).unwrap();
+    let clips: Vec<(&str, f32)> = model.rig.animator.clips().collect();
+    assert_eq!(clips, [("slide", 2.0)]);
 }
 
 /// Two primitives on one 1000-vertex POSITION and NORMAL accessor, drawing corners 0, 1, 10 and 987, 997, 998.
@@ -1572,6 +1774,89 @@ fn flat_with(extra: &str) -> FlatModel {
 fn same_png_images(count: usize) -> String {
     let image = format!(r#"{{"uri":"{}"}}"#, embedded_png_uri());
     format!(r#""images":[{}]"#, vec![image; count].join(","))
+}
+
+/// KHR_materials_ior and KHR_materials_specular: alone, together, past their range, and glTF's defaults without them.
+#[test]
+fn the_index_of_refraction_and_the_specular_factors_reach_the_flat_material() {
+    let model = flat_with(
+        r#","extensionsUsed":["KHR_materials_ior","KHR_materials_specular"],"materials":[{},
+        {"extensions":{"KHR_materials_ior":{"ior":2.0}}},
+        {"extensions":{"KHR_materials_specular":{"specularFactor":0.5,"specularColorFactor":[1.0,0.5,0.0]}}},
+        {"extensions":{"KHR_materials_ior":{"ior":2.0},"KHR_materials_specular":{"specularColorFactor":[1.0,2.0,20.0]}}},
+        {"extensions":{"KHR_materials_ior":{"ior":0.0}}},
+        {"extensions":{"KHR_materials_ior":{"ior":1.0}}}]"#,
+    );
+    let ninth = 1.0 / 9.0;
+    let expected = [
+        [0.04, 0.04, 0.04, 1.0],
+        [ninth, ninth, ninth, 1.0],
+        [0.02, 0.01, 0.0, 0.5],
+        [ninth, 2.0 * ninth, 1.0, 1.0],
+        [1.0; 4],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    for (index, (material, expected)) in model.materials.iter().zip(expected).enumerate() {
+        for (got, want) in material.dielectric.iter().zip(expected) {
+            assert!(
+                (got - want).abs() < 1e-6,
+                "material {index}: {:?}, not {expected:?}",
+                material.dielectric
+            );
+        }
+    }
+}
+
+/// The KHR_materials extensions that lie on a material, in the row the shaders of both engines read.
+#[test]
+fn a_materials_layers_reach_the_flat_material() {
+    let model = flat_with(
+        r#","extensionsUsed":["KHR_materials_clearcoat","KHR_materials_sheen","KHR_materials_anisotropy"],"materials":[{},
+        {"extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":0.75,"clearcoatRoughnessFactor":0.25},
+        "KHR_materials_sheen":{"sheenColorFactor":[0.25,0.5,1],"sheenRoughnessFactor":0.375},
+        "KHR_materials_anisotropy":{"anisotropyStrength":0.5,"anisotropyRotation":1.5}}}]"#,
+    );
+    let lobes: Vec<[f32; 4]> = model.materials.iter().map(|m| m.lobes).collect();
+    assert_eq!(lobes[..2], [[0.0; 4], [0.75, 0.25, 0.5, 1.5]]);
+    let sheen: Vec<[f32; 4]> = model.materials.iter().map(|m| m.sheen).collect();
+    assert_eq!(sheen[..2], [[0.0; 4], [0.25, 0.5, 1.0, 0.375]]);
+}
+
+/// KHR_materials_iridescence, in the row the shaders of both engines read.
+#[test]
+fn a_materials_film_reaches_the_flat_material() {
+    let model = flat_with(
+        r#","extensionsUsed":["KHR_materials_iridescence"],"materials":[{},{"extensions":{"KHR_materials_iridescence":
+        {"iridescenceFactor":0.5,"iridescenceIor":1.75,"iridescenceThicknessMaximum":300}}}]"#,
+    );
+    let film: Vec<[f32; 4]> = model.materials.iter().map(|m| m.film).collect();
+    assert_eq!(film[..2], [[0.0, 1.3, 400.0, 0.0], [0.5, 1.75, 300.0, 0.0]]);
+}
+
+/// KHR_materials_transmission and KHR_materials_volume, with the index light bends by, in the rows the shaders read.
+#[test]
+fn a_materials_glass_reaches_the_flat_material() {
+    let model = flat_with(
+        r#","extensionsUsed":["KHR_materials_ior","KHR_materials_transmission","KHR_materials_volume"],"materials":[{},
+        {"extensions":{"KHR_materials_ior":{"ior":1.25},"KHR_materials_transmission":{"transmissionFactor":0.75},
+        "KHR_materials_volume":{"thicknessFactor":0.5,"attenuationDistance":2,"attenuationColor":[1,0.5,0.25]}}}]"#,
+    );
+    let [plain, bottle] = &model.materials[..2] else {
+        panic!("two materials");
+    };
+    assert_eq!(
+        (plain.glass, plain.absorption),
+        ([0.0, 1.5, 0.0, 0.0], [0.0; 4])
+    );
+    assert_eq!(bottle.glass, [0.75, 1.25, 0.5, 0.0]);
+    let halves = std::f32::consts::LN_2 / 2.0;
+    let expected = [0.0, halves, 2.0 * halves];
+    for (channel, (got, want)) in bottle.absorption.iter().zip(expected).enumerate() {
+        assert!(
+            (got - want).abs() < 1e-6,
+            "channel {channel}: {got}, not {want}"
+        );
+    }
 }
 
 #[test]
@@ -2049,8 +2334,8 @@ fn authored_tangents_are_kept_instead_of_generated() {
     let mut bytes = f32_bytes(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
     bytes.extend(f32_bytes(&[0.0f32, 0.0, 1.0].repeat(3)));
     bytes.extend(f32_bytes(&[0.0, 0.0, 1.0, 0.0, 0.0, 1.0]));
-    // Lengyel's tangent from these UVs is (1, 0, 0, 1); the authored one differs in axis and handedness.
-    bytes.extend(f32_bytes(&[0.0f32, 1.0, 0.0, -1.0].repeat(3)));
+    // The generated tangent for these UVs is (1, 0, 0, -1); the authored one differs in axis and handedness.
+    bytes.extend(f32_bytes(&[0.0f32, 1.0, 0.0, 1.0].repeat(3)));
     let (position, view) = position_parts(3);
     let accessors = format!(
         r#"{position},{{"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"}},
@@ -2069,7 +2354,7 @@ fn authored_tangents_are_kept_instead_of_generated() {
     assert!(model
         .vertices
         .iter()
-        .all(|v| v.tangent == [0.0, 1.0, 0.0, -1.0]));
+        .all(|v| v.tangent == [0.0, 1.0, 0.0, 1.0]));
 }
 
 #[test]

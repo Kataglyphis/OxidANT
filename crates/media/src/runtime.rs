@@ -10,7 +10,7 @@ static GST_INIT: OnceLock<Result<(), String>> = OnceLock::new();
 /// The only supported entry point: the plugin variables must be set before `gst::init()`.
 pub fn ensure_gst_initialized() -> anyhow::Result<()> {
     let result = GST_INIT.get_or_init(|| {
-        // Runs before any GStreamer thread exists; frb init calls this before others race.
+        // Other threads run by now. glibc's getenv bears a setenv beside it since 2.41, and no package starts on an older one.
         if let Some(dir) = bundled_plugin_dir() {
             if std::env::var_os("GST_PLUGIN_PATH").is_none() {
                 log::info!(
@@ -18,9 +18,11 @@ pub fn ensure_gst_initialized() -> anyhow::Result<()> {
                     dir.display()
                 );
             }
-            for (name, value) in missing_bundle_env(&dir, cache_root().as_deref(), |name| {
-                std::env::var_os(name).is_some()
-            }) {
+            for (name, value) in missing_bundle_env(
+                &dir,
+                kataglyphis_core::config::user_cache_dir().as_deref(),
+                |name| std::env::var_os(name).is_some(),
+            ) {
                 std::env::set_var(name, value);
             }
         } else if std::env::var_os("GST_PLUGIN_PATH").is_none() {
@@ -70,7 +72,10 @@ fn bundled_env(plugin_dir: &Path, cache_root: Option<&Path>) -> Vec<(&'static st
     ];
     // One registry per installed copy: a copy never reads what another GStreamer wrote.
     if let Some(root) = cache_root {
-        let name = format!("gstreamer-{:016x}.bin", fnv1a(plugin_dir));
+        let name = format!(
+            "gstreamer-{:016x}.bin",
+            kataglyphis_core::config::fnv1a(plugin_dir.as_os_str().as_encoded_bytes())
+        );
         env.push((
             "GST_REGISTRY",
             root.join("kataglyphis").join(name).into_os_string(),
@@ -91,27 +96,6 @@ fn missing_bundle_env(
         .into_iter()
         .filter(|(name, _)| !is_set(name) && !(scanner && *name == "GST_REGISTRY_FORK"))
         .collect()
-}
-
-/// The user's cache directory: `%LOCALAPPDATA%`, else `$XDG_CACHE_HOME`, else `~/.cache`.
-fn cache_root() -> Option<PathBuf> {
-    let non_empty = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
-    if cfg!(windows) {
-        return non_empty("LOCALAPPDATA").map(PathBuf::from);
-    }
-    non_empty("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| non_empty("HOME").map(|home| PathBuf::from(home).join(".cache")))
-}
-
-/// FNV-1a over the path's bytes: stable across runs and builds, unlike `DefaultHasher`.
-fn fnv1a(path: &Path) -> u64 {
-    path.as_os_str()
-        .as_encoded_bytes()
-        .iter()
-        .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-            (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
-        })
 }
 
 #[cfg(test)]
@@ -259,7 +243,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("oxidant-gst-{}-{stamp}", std::process::id()));
         std::fs::create_dir_all(dir.join("lib/gstreamer-1.0")).unwrap();
         let executable = dir.join("media-test");
-        std::fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
+        // By a process of its own: a file open for writing here leaks into another test's child, and then cannot run.
+        let copied = std::process::Command::new("cp")
+            .arg(std::env::current_exe().unwrap())
+            .arg(&executable)
+            .status();
+        assert!(copied.unwrap().success());
         for mode in ["default", "explicit", "empty"] {
             let mut child = std::process::Command::new(&executable);
             child
@@ -321,12 +310,5 @@ mod tests {
         let env = bundled_env(Path::new("/b/lib/gstreamer-1.0"), None);
         assert_eq!(value(&env, "GST_REGISTRY"), None);
         assert_eq!(env.len(), 4);
-    }
-
-    #[test]
-    fn the_registry_hash_is_fnv1a() {
-        // The published FNV-1a 64 vectors: the empty input and "a".
-        assert_eq!(fnv1a(Path::new("")), 0xcbf2_9ce4_8422_2325);
-        assert_eq!(fnv1a(Path::new("a")), 0xaf63_dc4c_8601_ec8c);
     }
 }

@@ -1,0 +1,41 @@
+{
+  "about": "Inputs, f64 references and tolerances for tests/color_lut_test.slang, which runs every public function of common/color_lut.slang once per case. OxidANT's crates/webgpu_renderer/tests/shader_vectors.rs and BeschleunigerBallett's C++ runner check it. The kernel reads two u32 header words (input words per case, output words per case), then each case's inputs in `inputs` order, one 32-bit word per component (an f32 as its IEEE bits, a u32 or i32 as the integer), and writes each case's outputs the same way in `outputs` order. An f32 output passes when |gpu - ref| <= abs + rel * |ref| in every component; a u32 or i32 output must be equal. Written by scripts/generate-shader-vectors.py from an f64 model of the module: edit that.",
+  "module": "common/color_lut.slang",
+  "kernel": "tests/color_lut_test.slang",
+  "entry": "color_lut_test_main",
+  "inputs": [
+    {"name": "size", "type": "i32", "width": 1},
+    {"name": "encoded", "type": "f32", "width": 3},
+    {"name": "strength", "type": "f32", "width": 1},
+    {"name": "display", "type": "f32", "width": 3}
+  ],
+  "outputs": [
+    {"name": "lut_color", "type": "f32", "width": 3, "abs": 1e-05, "rel": 0.0001},
+    {"name": "graded", "type": "f32", "width": 3, "abs": 1e-05, "rel": 0.0001}
+  ],
+  "cases": [
+    {"name": "a colour inside a cell", "inputs": {"size": [17], "encoded": [0.31, 0.62, 0.17], "strength": [1.0], "display": [0.2, 0.45, 0.08]}, "outputs": {"lut_color": [0.114687501453, 0.366015629843, 0.177265626611], "graded": [0.0528795465394, 0.205463409892, 0.050480453582]}},
+    {"name": "half the grade", "inputs": {"size": [17], "encoded": [0.31, 0.62, 0.17], "strength": [0.5], "display": [0.2, 0.45, 0.08]}, "outputs": {"lut_color": [0.114687501453, 0.366015629843, 0.177265626611], "graded": [0.112638382068, 0.313916835783, 0.0642531943044]}},
+    {"name": "no strength changes nothing", "inputs": {"size": [17], "encoded": [0.31, 0.62, 0.17], "strength": [0.0], "display": [0.2, 0.45, 0.08]}, "outputs": {"lut_color": [0.114687501453, 0.366015629843, 0.177265626611], "graded": [0.20000000298, 0.449999988079, 0.0799999982119]}},
+    {"name": "no table changes nothing", "inputs": {"size": [0], "encoded": [0.31, 0.62, 0.17], "strength": [1.0], "display": [0.2, 0.45, 0.08]}, "outputs": {"lut_color": [0.275000002235, 0.542500004172, 0.282500002533], "graded": [0.20000000298, 0.449999988079, 0.0799999982119]}},
+    {"name": "black", "inputs": {"size": [17], "encoded": [0.0, 0.0, 0.0], "strength": [1.0], "display": [0.0, 0.0, 0.0]}, "outputs": {"lut_color": [0.0, 0.0, 0.0], "graded": [0.0, 0.0, 0.0]}},
+    {"name": "white is the last corner of the last cell", "inputs": {"size": [17], "encoded": [1.0, 1.0, 1.0], "strength": [1.0], "display": [1.0, 1.0, 1.0]}, "outputs": {"lut_color": [1.0, 1.0, 1.0], "graded": [0.999999916578, 0.999999916578, 0.999999916578]}},
+    {"name": "grey takes the cell's diagonal", "inputs": {"size": [17], "encoded": [0.4, 0.4, 0.4], "strength": [1.0], "display": [0.13, 0.13, 0.13]}, "outputs": {"lut_color": [0.220703130122, 0.220703130122, 0.220703130122], "graded": [0.0387066935701, 0.0387066935701, 0.0387066935701]}},
+    {"name": "beyond the ends", "inputs": {"size": [17], "encoded": [-0.5, 1.5, 0.3], "strength": [1.0], "display": [0.0, 1.0, 0.3]}, "outputs": {"lut_color": [0.0750000029802, 0.75, 0.317968755029], "graded": [0.0186915845546, 0.522521484313, 0.219921573006]}},
+    {"name": "the smallest table", "inputs": {"size": [2], "encoded": [0.31, 0.62, 0.17], "strength": [1.0], "display": [0.2, 0.45, 0.08]}, "outputs": {"lut_color": [0.275000002235, 0.542500004172, 0.282500002533], "graded": [0.164009201712, 0.376431295379, 0.140224010268]}},
+    {"name": "a table of an even size", "inputs": {"size": [32], "encoded": [0.31, 0.62, 0.17], "strength": [1.0], "display": [0.2, 0.45, 0.08]}, "outputs": {"lut_color": [0.114760667516, 0.365933928092, 0.176828825809], "graded": [0.0526627584897, 0.20513984452, 0.0505293583362]}},
+    {"name": "the largest table", "inputs": {"size": [128], "encoded": [0.31, 0.62, 0.17], "strength": [1.0], "display": [0.2, 0.45, 0.08]}, "outputs": {"lut_color": [0.114585840731, 0.365808951635, 0.176686250019], "graded": [0.0526611113544, 0.205008620614, 0.0504687041429]}},
+    {"name": "inside a cell at (0.2, 0.5, 0.8)", "inputs": {"size": [9], "encoded": [0.275, 0.3125, 0.35], "strength": [1.0], "display": [0.2, 0.45, 0.08]}, "outputs": {"lut_color": [0.146093751304, 0.14492187649, 0.171874997206], "graded": [0.0531769700104, 0.207527857834, 0.0516406476571]}},
+    {"name": "inside a cell at (0.2, 0.8, 0.5)", "inputs": {"size": [9], "encoded": [0.275, 0.35, 0.3125], "strength": [1.0], "display": [0.2, 0.45, 0.08]}, "outputs": {"lut_color": [0.136718752794, 0.162499998696, 0.16367187351], "graded": [0.0531769700104, 0.207527857834, 0.0516406476571]}},
+    {"name": "inside a cell at (0.5, 0.2, 0.8)", "inputs": {"size": [9], "encoded": [0.3125, 0.275, 0.35], "strength": [1.0], "display": [0.2, 0.45, 0.08]}, "outputs": {"lut_color": [0.16367187351, 0.136718752794, 0.162499998696], "graded": [0.0531769700104, 0.207527857834, 0.0516406476571]}},
+    {"name": "inside a cell at (0.5, 0.8, 0.2)", "inputs": {"size": [9], "encoded": [0.3125, 0.35, 0.275], "strength": [1.0], "display": [0.2, 0.45, 0.08]}, "outputs": {"lut_color": [0.14492187649, 0.171874997206, 0.146093751304], "graded": [0.0531769700104, 0.207527857834, 0.0516406476571]}},
+    {"name": "inside a cell at (0.8, 0.2, 0.5)", "inputs": {"size": [9], "encoded": [0.35, 0.275, 0.3125], "strength": [1.0], "display": [0.2, 0.45, 0.08]}, "outputs": {"lut_color": [0.171874997206, 0.146093751304, 0.14492187649], "graded": [0.0531769700104, 0.207527857834, 0.0516406476571]}},
+    {"name": "inside a cell at (0.8, 0.5, 0.2)", "inputs": {"size": [9], "encoded": [0.35, 0.3125, 0.275], "strength": [1.0], "display": [0.2, 0.45, 0.08]}, "outputs": {"lut_color": [0.162499998696, 0.16367187351, 0.136718752794], "graded": [0.0531769700104, 0.207527857834, 0.0516406476571]}},
+    {"name": "seeded colour 0", "inputs": {"size": [38], "encoded": [0.3573688, 0.24209338, 0.31363457], "strength": [0.9232073], "display": [0.5481931, 0.9204671, 0.61866105]}, "outputs": {"lut_color": [0.174287804451, 0.133321420615, 0.134429311822], "graded": [0.382833188376, 0.776986909222, 0.503250766947]}},
+    {"name": "seeded colour 1", "inputs": {"size": [38], "encoded": [0.7992178, 0.6775524, 0.1321374], "strength": [0.7077383], "display": [0.596276, 0.81909615, 0.8310812]}, "outputs": {"lut_color": [0.512230388758, 0.544147798328, 0.182537345481], "graded": [0.494328984518, 0.698813198671, 0.753064000882]}},
+    {"name": "seeded colour 2", "inputs": {"size": [44], "encoded": [0.9093143, 0.63215804, 0.8128495], "strength": [0.3685271], "display": [0.6920346, 0.5149368, 0.21388234]}, "outputs": {"lut_color": [0.823388391005, 0.527107003107, 0.653601110046], "graded": [0.57461050654, 0.451248894792, 0.173386802119]}},
+    {"name": "seeded colour 3", "inputs": {"size": [51], "encoded": [0.71672857, 0.5395725, 0.90181094], "strength": [0.12838066], "display": [0.24206077, 0.97879267, 0.71380323]}, "outputs": {"lut_color": [0.610768661022, 0.397542261505, 0.744865058005], "graded": [0.229038301195, 0.943902236561, 0.700177192363]}},
+    {"name": "seeded colour 4", "inputs": {"size": [42], "encoded": [0.9732397, 0.5684012, 0.662311], "strength": [0.3336559], "display": [0.0696492, 0.38013524, 0.41248772]}, "outputs": {"lut_color": [0.876013560142, 0.485714367525, 0.471150577042], "graded": [0.0604384962634, 0.277438104925, 0.339384913306]}},
+    {"name": "seeded colour 5", "inputs": {"size": [44], "encoded": [0.8184268, 0.14177765, 0.0026023632], "strength": [0.50869036], "display": [0.26738602, 0.2194483, 0.72515917]}, "outputs": {"lut_color": [0.503080410976, 0.219717718901, 0.0354898024369], "graded": [0.213666668617, 0.144794372136, 0.567239774494]}}
+  ]
+}

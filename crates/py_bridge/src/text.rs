@@ -1,14 +1,15 @@
 //! The chain GenAI's generation pulled piece by piece on the caller's thread, as AccelerANTgine's bridge drives it: a
-//! Python iterator is a pull, and a cancel token reaches it from any thread.
+//! Python iterator is a pull, and a cancel token reaches it from any thread. An [`endpoint`] answers a whole turn instead.
 
 use std::path::Path;
 
 use kataglyphis_text::genai::{self, GenaiGenerator, Pulled};
 use kataglyphis_text::ChatMessage;
 
+pub use kataglyphis_text::endpoint::Endpoint;
 pub use kataglyphis_text::genai::Provider;
 pub use kataglyphis_text::{
-    CancelToken, FinishReason, GenerationOptions, GenerationResult, TextError,
+    CancelToken, FinishReason, GenerationOptions, GenerationResult, TextBackend, TextError,
 };
 
 /// The providers GenAI has a route to, as `TextSource::provider` names them.
@@ -35,12 +36,12 @@ impl Generator {
     pub fn load(model_dir: &Path, provider: &str) -> Result<Self, TextError> {
         let name = provider.trim().to_ascii_lowercase();
         let provider: Provider = name.parse()?;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         kataglyphis_text::genai::set_plugin_registrar(kataglyphis_inference::ort_plugin::register);
-        // Only Linux has a registrar; elsewhere GenAI would load and read the model before refusing the name.
-        if cfg!(not(target_os = "linux")) && provider.plugin().is_some() {
+        // Only Linux and Windows have a registrar; elsewhere GenAI would load and read the model before refusing the name.
+        if cfg!(not(any(target_os = "linux", windows))) && provider.plugin().is_some() {
             return Err(TextError::ProviderUnavailable(format!(
-                "{name} needs a plugin module, and only Linux registers one"
+                "{name} needs a plugin module, and only Linux and Windows register one"
             )));
         }
         Ok(Self {
@@ -55,11 +56,7 @@ impl Generator {
         messages: &[(String, String)],
         options: &GenerationOptions,
     ) -> Result<(), TextError> {
-        let chat: Vec<ChatMessage> = messages
-            .iter()
-            .map(|(role, content)| ChatMessage::new(role.clone(), content.clone()))
-            .collect();
-        self.engine.start(&chat, options, &self.cancel)
+        self.engine.start(&chat(messages), options, &self.cancel)
     }
 
     /// Decodes up to the answer's next text, or to the end, whose pull carries the result.
@@ -67,10 +64,43 @@ impl Generator {
         self.engine.pull()
     }
 
+    /// The loaded model as the backend an agent's run drives; it drops a generation left unfinished.
+    pub fn backend(&mut self) -> &mut dyn TextBackend {
+        &mut self.engine
+    }
+
     /// A token that ends this generator's generations at their next pull, from any thread.
     pub fn cancel_token(&self) -> CancelToken {
         self.cancel.clone()
     }
+}
+
+/// `(role, content)` turns as the backends take them.
+pub(crate) fn chat(messages: &[(String, String)]) -> Vec<ChatMessage> {
+    messages
+        .iter()
+        .map(|(role, content)| ChatMessage::new(role.clone(), content.clone()))
+        .collect()
+}
+
+/// A server with OpenAI's chat API, such as `orchestrant-serve`; `base_url` ends before its `/v1`.
+pub fn endpoint(base_url: &str, model: Option<String>, api_key: Option<String>) -> Endpoint {
+    Endpoint {
+        model,
+        api_key,
+        ..Endpoint::new(base_url)
+    }
+}
+
+/// One whole turn of `backend`, each piece through `on_text`; `cancel` ends it after its current one.
+pub fn generate(
+    backend: &mut dyn TextBackend,
+    messages: &[(String, String)],
+    options: &GenerationOptions,
+    cancel: &CancelToken,
+    on_text: &mut dyn FnMut(&str),
+) -> Result<GenerationResult, TextError> {
+    backend.generate(&chat(messages), options, cancel, on_text)
 }
 
 /// The finish reason's name, as the app's `TextFinishReason` spells it.

@@ -90,7 +90,6 @@ impl Notifier {
     }
 }
 
-/// The event for a finished clip; `best_score` lets a receiver apply the same threshold as to arrivals.
 /// Posts `event` to `url`, tried again after each of the retry delays until the receiver takes it.
 fn deliver(
     agent: &ureq::Agent,
@@ -130,6 +129,7 @@ fn deliver(
     );
 }
 
+/// The event for a finished clip; `best_score` lets a receiver apply the same threshold as to arrivals.
 fn clip_payload(name: &str, arrival: Arrival, stayed_s: Option<u64>) -> serde_json::Value {
     let mut event = serde_json::json!({
         "event": "clip",
@@ -479,6 +479,33 @@ mod tests {
         // With a timeout per try, the last retry still starts well before the event is dropped.
         let worst = last_try + TIMEOUT * (RETRY_DELAYS.len() as u32 + 1);
         assert!(worst < MAX_AGE, "{worst:?} against {MAX_AGE:?}");
+    }
+
+    #[test]
+    fn an_https_receiver_is_reached_over_aws_lc() {
+        // ureq 3.6 panics on https without a provider; a plain HTTP reply fails the handshake instead.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("https://{}/hook", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let mut stream = accept_within(&listener, Duration::from_secs(5));
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        });
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(2)))
+            .build()
+            .into();
+        let retry = Retry {
+            delays: &[],
+            max_age: Duration::from_secs(60),
+        };
+        deliver(
+            &agent,
+            &url,
+            Instant::now(),
+            &serde_json::json!({"event": "arrived"}),
+            retry,
+        );
+        server.join().unwrap();
     }
 
     #[test]

@@ -7,15 +7,16 @@ use super::culling::DrawSlot;
 use super::primitive::GpuPrimitive;
 use super::readback::{read_texture, TextureRegion};
 use super::shadow_casters::CasterBundles;
+use super::streams::Skinning;
 use super::{ForwardRenderer, CASCADE_COUNT, DEPTH_FORMAT, SHADOW_MAP_SIZE};
 use crate::context::GpuContext;
 use crate::render::bind_layout;
 use crate::render::cascades::{fit_cascades, CascadeLens};
 use crate::render::gpu_timing::TimedPass;
 use crate::scene::camera::OrbitCamera;
-use crate::scene::{InstanceRaw, Vertex, VertexLayout as _};
+use crate::scene::{BaseVertex, InstanceRaw, PositionVertex, VertexLayout as _};
 
-/// The caster pipelines: back-culled, unculled for double-sided materials, alpha-tested for MASK.
+/// The caster pipelines: back-culled, unculled for double-sided materials, both over positions alone; alpha-tested for MASK.
 pub(super) struct ShadowPipelines {
     opaque: wgpu::RenderPipeline,
     /// `opaque` with clockwise front faces, for mirrored transforms; built when first needed.
@@ -94,8 +95,6 @@ fn back_culled(front_face: wgpu::FrontFace) -> wgpu::PrimitiveState {
 pub(super) struct ShadowResources {
     pub(super) pipelines: ShadowPipelines,
     pub(super) pipeline_layout: wgpu::PipelineLayout,
-    // Read only by the native shader hot-reload path, so unread on wasm32.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) masked_pipeline_layout: wgpu::PipelineLayout,
     pub(super) bind_group_layout: wgpu::BindGroupLayout,
     pub(super) masked_bind_group_layout: wgpu::BindGroupLayout,
@@ -111,6 +110,8 @@ pub(super) struct ShadowResources {
     pub(super) view_layout: wgpu::BindGroupLayout,
     pub(super) cascade_matrices: [Mat4; CASCADE_COUNT],
     pub(super) cascade_splits: [f32; 4],
+    /// The view depth the last cascade ends at.
+    pub(super) reach: f32,
     pub(super) bias_scales: [f32; CASCADE_COUNT],
     /// The camera's forward axis the splits are measured on.
     pub(super) view_dir: Vec3,
@@ -128,11 +129,13 @@ impl ShadowResources {
         shader: &wgpu::ShaderModule,
         frame_layout: &wgpu::BindGroupLayout,
     ) -> Self {
+        let [matrices, joints] = Skinning::layout_entries();
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("shadow_bind_group_layout"),
             entries: &[
                 bind_layout::uniform(0, wgpu::ShaderStages::VERTEX),
-                bind_layout::storage_buffer(13, wgpu::ShaderStages::VERTEX, true),
+                matrices,
+                joints,
             ],
         });
         let masked_bind_group_layout = create_masked_bind_group_layout(device);
@@ -174,12 +177,18 @@ impl ShadowResources {
             cascade_matrices: [Mat4::IDENTITY; CASCADE_COUNT],
             // z, w (tile counts) are written per frame by `write_frame_uniforms`.
             cascade_splits: [10.0, 30.0, 0.0, 0.0],
+            reach: 0.0,
             bias_scales: [1.0; CASCADE_COUNT],
             view_dir: Vec3::NEG_Z,
             caster_bundles: None,
             casters_drawn: 0,
             casters_considered: 0,
         }
+    }
+
+    /// The layouts `vs_shadow` and `vs_shadow_masked` draw with, a caster's and the outlined part's.
+    pub(super) fn caster_layouts(&self) -> [&wgpu::PipelineLayout; 2] {
+        [&self.pipeline_layout, &self.masked_pipeline_layout]
     }
 
     /// One caster's indirect draws, one per slot at `args`' offsets: MASK casters alpha-test, double-sided ones are not culled.
@@ -190,9 +199,9 @@ impl ShadowResources {
         slots: impl Iterator<Item = (wgpu::BufferAddress, DrawSlot)>,
         args: &'a wgpu::Buffer,
     ) {
-        let masked_group = masked_group(prim);
+        let masked_group = prim.cut_out_group();
         bundle.set_bind_group(0, masked_group.unwrap_or(&prim.shadow_bind_group), &[]);
-        bundle.set_vertex_buffer(0, prim.vertex_buffer.slice(..));
+        bundle.set_vertex_buffer(0, prim.streams.for_caster().slice(..));
         bundle.set_index_buffer(prim.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         for (offset, slot) in slots {
             bundle.set_vertex_buffer(1, prim.instance_buffer.slice(slot.instance_offset()..));
@@ -203,9 +212,9 @@ impl ShadowResources {
 
     /// As [`Self::record_caster`], drawn directly: every instance run of `prim`, unculled by the draw cull.
     pub(super) fn draw_caster(&self, pass: &mut wgpu::RenderPass<'_>, prim: &GpuPrimitive) {
-        let masked_group = masked_group(prim);
+        let masked_group = prim.cut_out_group();
         pass.set_bind_group(0, masked_group.unwrap_or(&prim.shadow_bind_group), &[]);
-        pass.set_vertex_buffer(0, prim.vertex_buffer.slice(..));
+        pass.set_vertex_buffer(0, prim.streams.for_caster().slice(..));
         pass.set_index_buffer(prim.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         let stride = std::mem::size_of::<InstanceRaw>() as wgpu::BufferAddress;
         for (instances, clockwise) in prim.instance_runs() {
@@ -225,7 +234,7 @@ impl ShadowResources {
         clockwise: bool,
     ) -> &wgpu::RenderPipeline {
         let pipelines = &self.pipelines;
-        match (masked, prim.double_sided) {
+        match (masked, prim.draws_both_sides()) {
             (true, _) => &pipelines.masked,
             (false, true) => &pipelines.double_sided,
             (false, false) => pipelines.opaque_for(clockwise),
@@ -233,14 +242,8 @@ impl ShadowResources {
     }
 }
 
-/// The alpha-tested caster group of a MASK primitive that has one.
-fn masked_group(prim: &GpuPrimitive) -> Option<&wgpu::BindGroup> {
-    prim.shadow_masked_bind_group
-        .as_ref()
-        .filter(|_| prim.alpha_masked)
-}
-
-/// Group 1 of a caster pass: `index.x` is the cascade, or 3 for a punctual cube face drawn through `face`.
+/// Group 1 of a caster pass: `index.x` is the cascade, or 3 for a view of its own, a punctual cube face's or the outline's,
+/// drawn through `face`.
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct ShadowViewRaw {
@@ -271,7 +274,8 @@ impl ForwardRenderer {
             self.ensure_shadow_caster_bundles(&gpu.device, count);
             self.encode_cascade_passes(encoder, count);
         }
-        if self.punctual_shadow_faces() > 0 {
+        // A traced frame draws the cascades for its fog alone; its punctual lights ask rays.
+        if self.punctual_shadow_faces() > 0 && !self.drawn_mode().is_traced() {
             self.encode_punctual_shadow_faces(encoder);
         }
     }
@@ -284,12 +288,12 @@ impl ForwardRenderer {
             .caster_bundles
             .as_ref()
             .expect("just built above when absent");
-        for cascade in 0..count {
+        for (cascade, view) in shadow.layer_views[..count].iter().enumerate() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shadow_pass"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &shadow.layer_views[cascade],
+                    view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,
@@ -365,6 +369,7 @@ impl ForwardRenderer {
         let fit = fit_cascades(&lens, light_dir, &self.shadows, self.scene_bounds);
         // z, w (tile counts) are written per frame by `write_frame_uniforms`.
         self.shadow.cascade_splits = [fit.splits[0], fit.splits[1], 0.0, 0.0];
+        self.shadow.reach = fit.splits[CASCADE_COUNT - 1];
         self.shadow.cascade_matrices = fit.matrices;
         self.shadow.bias_scales = fit.bias_scales;
         self.shadow.view_dir = fit.view_dir;
@@ -373,6 +378,7 @@ impl ForwardRenderer {
 
 /// Slots 3/4 match the main pass so WGSL globals are shared; the alpha test reads binding 0.
 fn create_masked_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let [matrices, joints] = Skinning::layout_entries();
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("shadow_masked_bind_group_layout"),
         entries: &[
@@ -383,7 +389,8 @@ fn create_masked_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayo
                 wgpu::ShaderStages::FRAGMENT,
                 wgpu::SamplerBindingType::Filtering,
             ),
-            bind_layout::storage_buffer(13, wgpu::ShaderStages::VERTEX, true),
+            matrices,
+            joints,
         ],
     })
 }
@@ -485,7 +492,7 @@ fn create_masked_shadow_pipeline(
         vertex: wgpu::VertexState {
             module: shader,
             entry_point: Some("vs_shadow_masked"),
-            buffers: &[Some(Vertex::LAYOUT), Some(InstanceRaw::LAYOUT)],
+            buffers: &[Some(BaseVertex::LAYOUT), Some(InstanceRaw::LAYOUT)],
             compilation_options: Default::default(),
         },
         // No color targets: the fragment stage exists only for the alpha-test discard.
@@ -530,7 +537,7 @@ fn create_shadow_pipeline(
         vertex: wgpu::VertexState {
             module: shader,
             entry_point: Some("vs_shadow"),
-            buffers: &[Some(Vertex::LAYOUT), Some(InstanceRaw::LAYOUT)],
+            buffers: &[Some(PositionVertex::LAYOUT), Some(InstanceRaw::LAYOUT)],
             compilation_options: Default::default(),
         },
         fragment: None,

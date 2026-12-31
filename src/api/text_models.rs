@@ -94,7 +94,7 @@ fn event(kind: TextModelEventKind, bytes: u64, total: Option<u64>) -> TextModelE
     }
 }
 
-fn failed(kind: TextModelFailureKind, message: String) -> TextModelEvent {
+pub(crate) fn failed(kind: TextModelFailureKind, message: String) -> TextModelEvent {
     TextModelEvent {
         failure: Some(TextModelFailure { kind, message }),
         ..event(TextModelEventKind::Failed, 0, None)
@@ -102,8 +102,8 @@ fn failed(kind: TextModelFailureKind, message: String) -> TextModelEvent {
 }
 
 #[cfg(any(target_os = "linux", target_os = "android", windows))]
-mod enabled {
-    use std::path::Path;
+pub(crate) mod enabled {
+    use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
 
@@ -169,16 +169,21 @@ mod enabled {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         // A press while nothing ran must not end this download.
         CANCEL.store(false, Ordering::Relaxed);
+        report(emit, |progress| {
+            download::ensure(&locked(entry), Path::new(root), &CANCEL, progress)
+        });
+    }
+
+    /// Runs `fetch` and tells `emit` how far it is, then how it ended.
+    pub(crate) fn report(
+        emit: &mut dyn FnMut(TextModelEvent),
+        fetch: impl FnOnce(&mut dyn FnMut(u64, Option<u64>)) -> Result<PathBuf, DownloadError>,
+    ) {
         let mut last = (0, None);
-        let result = download::ensure(
-            &locked(entry),
-            Path::new(root),
-            &CANCEL,
-            &mut |bytes, total| {
-                last = (bytes, total);
-                emit(event(TextModelEventKind::Progress, bytes, total));
-            },
-        );
+        let result = fetch(&mut |bytes, total| {
+            last = (bytes, total);
+            emit(event(TextModelEventKind::Progress, bytes, total));
+        });
         emit(match result {
             Ok(dir) => super::TextModelEvent {
                 model_dir: Some(dir.display().to_string()),
@@ -227,6 +232,15 @@ mod tests {
     use super::*;
     use kataglyphis_text::download::DownloadError;
 
+    // The cancel flag is process-wide, so tests that download or cancel run one at a time.
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn serial() -> std::sync::MutexGuard<'static, ()> {
+        SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn entry(file: &str, url: String) -> TextModelEntry {
         TextModelEntry {
             name: String::new(),
@@ -258,6 +272,7 @@ mod tests {
 
     #[test]
     fn a_changed_archive_ends_in_a_hash_mismatch_after_its_progress() {
+        let _serial = serial();
         let root = tempfile::tempdir().expect("tmp");
         let file = root.path().join("m.tar.xz");
         std::fs::write(&file, b"not the locked bytes").expect("write");
@@ -280,6 +295,7 @@ mod tests {
 
     #[test]
     fn a_source_or_lock_row_that_cannot_work_fails_typed() {
+        let _serial = serial();
         let root = tempfile::tempdir().expect("tmp");
         let seen = events(&entry("m.tar.xz", "ftp://x/m.tar.xz".into()), root.path());
         assert_eq!(

@@ -14,7 +14,9 @@ param(
   # Cross only: after the build, stage the x64 lane's tests for the target (Stage-CrossTests.ps1, hub CON43).
   [switch]$StageTests,
   # No NSIS setup (Build-Windows.ps1 -SkipNsis), for a lane that ships none.
-  [switch]$SkipNsis
+  [switch]$SkipNsis,
+  # The program `knowledge` too (Build-Windows.ps1 -KnowledgeProgram).
+  [switch]$KnowledgeProgram
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,7 +25,7 @@ Set-StrictMode -Version Latest
 Import-BuildModule @('WindowsTargetArch.Common', 'WindowsBuild.Common')
 $arch = Get-WindowsTargetArch -Arch $TargetArch
 
-# Unset, cc-rs takes MSVC's cl, under which tract-linalg's clang-cl break stayed hidden (third_party/tract-linalg-0.23.8).
+# Unset, cc-rs takes MSVC's cl, under which tract-linalg's clang-cl break stayed hidden (third_party/tract-linalg).
 $clangCl = (Get-Command clang-cl -ErrorAction Stop).Source
 $env:CC = 'clang-cl'
 $env:CXX = 'clang-cl'
@@ -51,6 +53,7 @@ try {
   }
   $buildArgs = @('-SkipTests', '-TargetArch', $arch)
   if ($SkipNsis) { $buildArgs += '-SkipNsis' }
+  if ($KnowledgeProgram) { $buildArgs += '-KnowledgeProgram' }
   Invoke-LaneStep -Script 'Build-Windows.ps1' -Arguments $buildArgs
   if ($StageTests) { Invoke-LaneStep -Script 'Stage-CrossTests.ps1' -Arguments @('-TargetArch', $arch) }
 } finally {

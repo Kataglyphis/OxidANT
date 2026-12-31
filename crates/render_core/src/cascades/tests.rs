@@ -104,6 +104,33 @@ fn every_visible_point_within_the_distance_lies_in_the_cascade_it_selects() {
 }
 
 #[test]
+fn the_next_cascade_holds_every_visible_point_of_the_band_it_fades_in_over() {
+    let camera = camera();
+    for lambda in [0.0, 0.5, 1.0] {
+        let fit = fit_cascades(
+            &CascadeLens::of(&camera, ASPECT),
+            LIGHT,
+            &settings(3, 60.0, lambda),
+            None,
+        );
+        for (next, start) in [(1, 0.0), (2, fit.splits[0])] {
+            let split = fit.splits[next - 1];
+            let band = (split - start) * CASCADE_FADE_PERCENT as f32 / 100.0;
+            for step in 0..=8 {
+                let depth = split - band * step as f32 / 8.0;
+                for ndc in [(-0.99, -0.99), (0.99, 0.99), (-0.99, 0.99), (0.99, -0.99)] {
+                    let world = through_lens(&camera, ndc, depth);
+                    assert!(
+                        covers(fit.matrices[next], world),
+                        "lambda {lambda}: cascade {next} misses {ndc:?} at depth {depth}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn the_colosseum_ground_does_not_spread_the_near_cascade_over_8_km() {
     let camera = OrbitCamera {
         target: Vec3::new(0.0, 0.0, 0.0),
@@ -255,5 +282,20 @@ fn matrices_stay_finite_for_degenerate_inputs() {
             }
             assert!(fit.view_dir.is_finite());
         }
+    }
+}
+
+#[test]
+fn a_map_too_small_for_a_texel_of_padding_is_fitted_without_the_snap() {
+    let basis = Mat4::IDENTITY;
+    let corners: [Vec3; 8] = std::array::from_fn(|i| {
+        let side = |bit: usize| if i & bit == 0 { -1.0 } else { 1.0 };
+        Vec3::new(5.3 + side(1), -2.7 + side(2), side(4))
+    });
+    let (matrix, _) = stabilized_light_matrix(basis, &corners, 2, f32::INFINITY);
+    let center = ndc(matrix, Vec3::new(5.3, -2.7, 0.0));
+    assert!(center.truncate().length() < 1e-5, "unsnapped: {center:?}");
+    for corner in corners {
+        assert!(covers(matrix, corner), "{corner:?}");
     }
 }

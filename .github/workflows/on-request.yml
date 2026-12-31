@@ -14,7 +14,10 @@ on:
 
 permissions: {}
 
-# No concurrency here: each lane's own group lets a newer request for it replace an older one.
+# A group per run that never cancels: each lane's own group lets a newer request for it replace an older one.
+concurrency:
+  group: on-request-${{ github.run_id }}
+  cancel-in-progress: false
 jobs:
   # Skipped, so no runner starts, unless a dispatch or a commit of the push carries "[ci " (contains() ignores case).
   request:
@@ -69,24 +72,14 @@ jobs:
     secrets: inherit
 
   # [ci gpu], [ci gpu-lin] or [ci gpu-win]: the names keep [ci windows] and [ci linux] from starting them.
-  gpu-lin-nvidia:
+  gpu-lin:
     needs: request
     if: contains(needs.request.outputs.lanes, ' gpu-lin ')
     permissions:
       contents: read
       packages: read
-      actions: write
-    uses: ./.github/workflows/linux-nvidia-gpu.yml
-    secrets: inherit
-
-  gpu-lin-amd:
-    needs: request
-    if: contains(needs.request.outputs.lanes, ' gpu-lin ')
-    permissions:
-      contents: read
-      packages: read
-      actions: write
-    uses: ./.github/workflows/linux-x64-amd-gpu.yml
+      actions: read
+    uses: ./.github/workflows/linux-gpu-candidates.yml
     secrets: inherit
 
   gpu-win:
@@ -95,7 +88,7 @@ jobs:
     permissions:
       contents: read
       packages: read
-      actions: write
+      actions: read
     uses: ./.github/workflows/windows-gpu-candidates.yml
     secrets: inherit
 

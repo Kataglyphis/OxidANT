@@ -15,6 +15,8 @@ param(
   [switch]$SkipBuild,
   [switch]$SkipTests,
   [switch]$Clean,
+  # Also builds `knowledge` into dist\windows-<arch>\knowledge, to try on a device; no package or release takes it.
+  [switch]$KnowledgeProgram,
   # amd64 (alias x64) or arm64; empty means the image's WINDOWS_TARGET_ARCH, else amd64.
   [string]$TargetArch = ''
 )
@@ -31,7 +33,7 @@ Import-BuildModule @(
   'WindowsBuild.Common'     # build context/log/step primitives, Sync-BuildArtifacts
   'WindowsConfig.Common'    # Get-OrDefault, Get-ConfigValue
   'WindowsMsix.Common'      # Get-PackageVersion, Invoke-MsixPackage, Invoke-MsiPackage
-  'WindowsMsiLicense.Common' # Resolve the actual MSI file ID before checking its content
+  'WindowsMsiLicense.Common' # Assert-PackageLicenses, one check for every format
   'WindowsMsix.Signing'     # Invoke-MsixSign, which Invoke-MsixPackage -Sign calls
   'WindowsTargetArch.Common' # the arch facts: accepted spellings, cross or not, the Rust triple
   'WindowsCargoTarget.Common' # project-local: where each arch's build lands, what packages call it
@@ -47,49 +49,47 @@ try {
 } catch {
   throw "This build needs ANTfrastructure's WindowsCrossBundle.Common with Get-ProductDllSearchPath (hub commit of 2026-09-25, third_party/ANTfrastructure/docs/windows-cross-builds.md); move third_party/ANTfrastructure to it or later. ($($_.Exception.Message))"
 }
-Import-BuildModule @('WindowsIcon.Common')
+Import-BuildModule @('WindowsMediaRuntime.Common', 'WindowsIcon.Common')
 Import-BuildModule @('WindowsOrtProvenance.Common', 'WindowsOrtLicense.Common')
 # The per-machine setup and the MSVC runtime notice; a hub pin before CON302's module lacks it, named here.
 try { Import-BuildModule @('WindowsNsis.Common', 'WindowsMsvcRuntimeNotice.Common') } catch {
   throw "This build needs ANTfrastructure's WindowsNsis.Common (CON302, third_party/ANTfrastructure/docs/adopting-in-a-new-project.md § NSIS setups); move third_party/ANTfrastructure to it or later. ($($_.Exception.Message))"
 }
 
-# Every payload gets the target's crate texts, and the wheel texts that match its ORT DLL when it ships one.
+# The DLL's own version, as the hub's versions.env writes it; the pinned recipe may already be ahead of the image.
+function Get-OrtDllVersion {
+  param([Parameter(Mandatory)][string]$Path)
+  $version = (Get-Item -LiteralPath $Path).VersionInfo.ProductVersion
+  if ($version -notmatch '^\d+(\.\d+)+') { throw "$Path names no version: '$version'" }
+  return "v$($Matches[0])"
+}
+
+# Every payload gets the target's crate texts, the wheel texts that match its ORT DLL and the list of its native libraries; returns its licenses folder.
 function Add-ThirdPartyLicenses {
   param([Parameter(Mandatory)][string]$Directory, [Parameter(Mandatory)][string]$CargoLicenses)
-  $cargo = Join-Path $Directory 'licenses\cargo'
-  Initialize-BuildDirectory -Path (Join-Path $Directory 'licenses') -Empty
-  Copy-Item -LiteralPath $CargoLicenses -Destination $cargo -Recurse
+  $licenses = Join-Path $Directory 'licenses'
+  Initialize-BuildDirectory -Path $licenses -Empty
+  Copy-Item -LiteralPath $CargoLicenses -Destination (Join-Path $licenses 'cargo') -Recurse
   $ortDll = Join-Path $Directory 'onnxruntime.dll'
-  $ort = if (Test-Path -LiteralPath $ortDll -PathType Leaf) {
-    Copy-OrtWheelLicenses -OrtDll $ortDll -WheelDir (Get-OrtChainWheelStore) -Destination $Directory
-  } else { '' }
-  return [pscustomobject]@{ Root = Join-Path $Directory 'licenses'; Cargo = $cargo; Ort = $ort }
-}
-
-# The read-back rules for an archive or directory payload; MSI members resolve through the WiX fragment instead.
-function Get-ThirdPartyLicenseRules {
-  param([Parameter(Mandatory)]$Licenses, [Parameter(Mandatory)][string]$ProjectLicense, [Parameter(Mandatory)][string]$ModelLicense)
-  @('--require', "LICENSE=$ProjectLicense",
-    '--require', "licenses/cargo/manifest.json=$(Join-Path $Licenses.Cargo 'manifest.json')",
-    # MSIX part names percent-encode the '@' of a crate directory, so the pattern stops before it.
-    '--require', "licenses/cargo/kataglyphis_cli*/workspace/LICENSE=$ProjectLicense",
-    '--require', "resources/models/$(Split-Path $ModelLicense -Leaf)=$ModelLicense")
-}
-
-function Assert-PayloadOrtLicenses {
-  param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)]$Licenses, [ValidateSet('archive', 'msi')][string]$Format = 'archive', [string]$WixPath = '')
-  if (-not $Licenses.Ort) { return }
-  Assert-OrtWheelLicensesInPackage -Path $Path -LicenseDirectory $Licenses.Ort -Format $Format -WixPath $WixPath
-}
-
-# Crate trees repeat the LICENSE basename, so each MSI member resolves by its WiX source path.
-function Assert-MsiLicenseTexts {
-  param([Parameter(Mandatory)][string]$MsiPath, [Parameter(Mandatory)][string]$WixPath, [Parameter(Mandatory)][object[]]$Texts, [Parameter(Mandatory)][string]$VerifierPath)
-  foreach ($text in $Texts) {
-    $member = Get-WixSourceFileId -WixPath $WixPath -SourcePath $text[0]
-    Assert-PackageLicense -Path $MsiPath -Pattern $member -LicensePath $text[1] -VerifierPath $VerifierPath
+  $ownVersions = @()
+  if (Test-Path -LiteralPath $ortDll -PathType Leaf) {
+    $null = Copy-OrtWheelLicenses -OrtDll $ortDll -WheelDir (Get-OrtChainWheelStore) -Destination $Directory
+    $ownVersions = @('--define', "ONNXRUNTIME_VERSION=$(Get-OrtDllVersion -Path $ortDll)")
   }
+  # The hub's reader takes each library's license from its catalogue and fails on a DLL that components.json does not name.
+  $hubScripts = Join-Path $workspacePath 'third_party\ANTfrastructure\linux\scripts'
+  Invoke-BuildExternal -Context $context -File 'python' -Parameters (@('-I', (Join-Path $hubScripts '06-packaging\third_party_notices_tree.py'),
+    '--manifest', (Join-Path $workspacePath 'packaging\third-party\components.json'), '--root', $Directory, '--dest', $licenses,
+    '--platform', 'windows', '--repo', $workspacePath, '--project', 'OxidANT', '--project-license', 'LICENSE',
+    '--versions-env', (Join-Path $hubScripts '01-core\versions.env')) + $ownVersions) | Out-Null
+  return $licenses
+}
+
+# Every format has to carry the project's LICENSE, the model's terms and each text of its payload's licenses folder.
+function Assert-PayloadTexts {
+  param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Licenses)
+  $texts = [ordered]@{ LICENSE = $projectLicense; licenses = $Licenses; "resources/models/$(Split-Path $modelLicense -Leaf)" = $modelLicense }
+  Assert-PackageLicenses -Path $Path -Text $texts -MsiRoot 'APPLICATIONFOLDER'
 }
 
 # The step functions read the script's build settings, as their step script blocks did before.
@@ -178,6 +178,32 @@ function Invoke-CargoBuildStep {
   } | Out-Null
 }
 
+function Copy-CargoLicenseText {
+  # Original crate texts for one program's graph on this target; the hub stager fails on a missing or unreviewed source.
+  param([Parameter(Mandatory)][string]$RootPackage, [Parameter(Mandatory)][string]$Destination)
+  $triple = Get-RustTargetTriple -Arch $layout.Arch
+  Invoke-BuildExternal -Context $context -File 'cargo' -Parameters @('fetch', '--locked', '--target', $triple) | Out-Null
+  Invoke-BuildExternal -Context $context -File 'python' -Parameters @($cargoLicenseStager, '--workspace', $workspacePath,
+    '--root-package', $RootPackage, '--target', $triple, '--policy', $cargoLicensePolicy, '--output-dir', $Destination) | Out-Null
+}
+
+function Invoke-KnowledgeProgramStep {
+  Invoke-BuildStep -Context $context -StepName 'Knowledge Program' -Critical -Script {
+    $buildParams = @('build', '--locked', '--profile', 'knowledge', '--package', 'kataglyphis_knowledge_cli') + $layout.CargoArgs
+    Invoke-BuildExternal -Context $context -File 'cargo' -Parameters $buildParams | Out-Null
+    $programDir = Join-Path $layout.DistDir 'knowledge'
+    Initialize-BuildDirectory -Path $programDir -Empty
+    $exePath = Join-Path $programDir 'knowledge.exe'
+    Copy-Item -LiteralPath (Join-Path $layout.ArchTargetDir 'knowledge\knowledge.exe') -Destination $exePath
+    # The PC it runs on has no checkout, and there an SSH session needs this script to reach network drives.
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Start-KnowledgeTask.ps1') -Destination $programDir
+    $null = Copy-PeImportClosure -Path @($exePath) -SearchDirectory @(Get-ProductDllSearchPath -Arch $layout.Arch) -Destination $programDir -Arch $layout.Arch
+    Copy-PackageLicense -Path $projectLicense -Destination $programDir | Out-Null
+    Copy-CargoLicenseText -RootPackage 'kataglyphis_knowledge_cli' -Destination (Join-Path $programDir 'licenses\cargo')
+    $null = Copy-MsvcRuntimeNotice -Root $programDir
+  } | Out-Null
+}
+
 function Invoke-RuntimeStagingStep {
   # The exe loads ONNX Runtime at run time, so only the chain-built copy goes beside it.
   Invoke-BuildStep -Context $context -StepName 'Stage Chain ONNX Runtime' -Critical -Script {
@@ -202,13 +228,8 @@ function Invoke-RuntimeStagingStep {
       Write-BuildLog -Context $context -Message "$binary.exe does not link GStreamer; no plugins staged."
       return
     }
-    $missing = @($gstPlugins | Where-Object { -not (Test-Path -LiteralPath (Join-Path $gstPluginDir "$_.dll") -PathType Leaf) })
-    if ($missing.Count -gt 0) {
-      throw "GStreamer plugins missing from $gstPluginDir`: $($missing -join ', ') (Build.GStreamerPlugins in Build-Windows.config.psd1)."
-    }
-    New-Item -ItemType Directory -Force -Path $pluginTarget | Out-Null
-    foreach ($name in $gstPlugins) { Copy-Item -LiteralPath (Join-Path $gstPluginDir "$name.dll") -Destination $pluginTarget }
-    Write-BuildLog -Context $context -Message "GStreamer plugins staged in $pluginTarget from $gstPluginDir`: $($gstPlugins -join ', ')"
+    $null = Copy-GStreamerPlugin -Name $gstPlugins -Destination $pluginTarget -Arch $layout.Arch
+    Write-BuildLog -Context $context -Message "GStreamer plugins staged in $pluginTarget from $(Get-GStreamerPluginDirectory): $($gstPlugins -join ', ')"
   } | Out-Null
 
   # A clean machine has no C:\runtime or VC++ redist, so the whole import closure ships.
@@ -232,11 +253,8 @@ function Invoke-PortableBundleStep {
     Copy-PackageLicense -Path $projectLicense -Destination $bundleDir | Out-Null
     # The setup ships this tree, so its own gates read the same texts.
     $script:bundleLicenses = Add-ThirdPartyLicenses -Directory $bundleDir -CargoLicenses $cargoLicenses
-    $bundleLicenses = $script:bundleLicenses
     $script:bundleMsvcRedist = Copy-MsvcRuntimeNotice -Root $bundleDir
-    $bundleRules = Get-ThirdPartyLicenseRules -Licenses $bundleLicenses -ProjectLicense $projectLicense -ModelLicense $modelLicense
-    Invoke-BuildExternal -Context $context -File 'python' -Parameters (@($licenseVerifier, $bundleDir) + $bundleRules) | Out-Null
-    Assert-PayloadOrtLicenses -Path $bundleDir -Licenses $bundleLicenses
+    Assert-PayloadTexts -Path $bundleDir -Licenses $script:bundleLicenses
     Write-BuildLogSuccess -Context $context -Message "Portable bundle: $bundleDir ($(@($bundle.Dlls).Count) DLLs beside $binary.exe)"
   } | Out-Null
 }
@@ -265,7 +283,9 @@ function Invoke-MsixPackagingStep {
     $extraFiles = @($payload.Dlls) + @($payload.Included)
     $extraFiles += Copy-PackageLicense -Path $projectLicense -Destination $payload.Directory
     $msixLicenses = Add-ThirdPartyLicenses -Directory $payload.Directory -CargoLicenses $cargoLicenses
-    $extraFiles += $msixLicenses.Root
+    # After Add-ThirdPartyLicenses, which empties licenses\ first.
+    $null = Copy-MsvcRuntimeNotice -Root $payload.Directory -RedistText ([string]$script:bundleMsvcRedist)
+    $extraFiles += $msixLicenses
     $resourcesSource = Join-Path $workspacePath 'resources'
     if (Test-Path $resourcesSource) { $extraFiles += $resourcesSource }
 
@@ -304,9 +324,8 @@ function Invoke-MsixPackagingStep {
       } `
       -Sign -SigningRoot $workspacePath | Out-Null
 
-    $msixRules = Get-ThirdPartyLicenseRules -Licenses $msixLicenses -ProjectLicense $projectLicense -ModelLicense $modelLicense
-    Invoke-BuildExternal -Context $context -File 'python' -Parameters (@($licenseVerifier, $packageFile) + $msixRules) | Out-Null
-    Assert-PayloadOrtLicenses -Path $packageFile -Licenses $msixLicenses
+    Assert-PayloadTexts -Path $packageFile -Licenses $msixLicenses
+    Assert-PackageMsvcRuntimeNotice -Path $packageFile -RedistText ([string]$script:bundleMsvcRedist)
 
     Write-BuildLogSuccess -Context $context -Message "MSIX package created: $packageFile"
   }
@@ -316,19 +335,14 @@ function Invoke-MsixPackagingStep {
 function Get-MsiIdentity {
   $outputName = Get-OrDefault $env:MSI_OUTPUT_NAME (Get-ConfigValue -Config $config -Path 'Msi.OutputName')
   if ([string]::IsNullOrWhiteSpace($outputName)) { $outputName = $binary }
-  $wxsRel = Get-OrDefault (Get-ConfigValue -Config $config -Path 'Msi.WxsFile') 'wix/main.wxs'
-  $wxsPath = if ([System.IO.Path]::IsPathRooted($wxsRel)) { $wxsRel } else { Join-Path $workspacePath $wxsRel }
-  # The config owns these strings; the WXS takes them as preprocessor variables.
   $productName = Get-OrDefault (Get-ConfigValue -Config $config -Path 'Msi.ProductName') $msixDisplayName
   $manufacturer = Get-OrDefault (Get-ConfigValue -Config $config -Path 'Msi.Manufacturer') $msixPublisherDisplayName
-  if ([string]::IsNullOrWhiteSpace($productName)) { throw "Msi.ProductName is empty and Msix.DisplayName gave no fallback; $wxsPath requires it." }
-  if ([string]::IsNullOrWhiteSpace($manufacturer)) { throw "Msi.Manufacturer is empty and Msix.PublisherDisplayName gave no fallback; $wxsPath requires it." }
-  $package = ([xml](Get-Content -LiteralPath $wxsPath -Raw)).SelectSingleNode("//*[local-name()='Package']")
-  $code = if ($package) { $package.GetAttribute('UpgradeCode') } else { '' }
-  if ($code -cnotmatch '^\{?([0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})\}?$') { throw "$wxsPath names no Package UpgradeCode" }
+  if ([string]::IsNullOrWhiteSpace($productName)) { throw 'Msi.ProductName is empty and Msix.DisplayName gave no fallback; the MSI requires it.' }
+  if ([string]::IsNullOrWhiteSpace($manufacturer)) { throw 'Msi.Manufacturer is empty and Msix.PublisherDisplayName gave no fallback; the MSI requires it.' }
+  $code = [string](Get-ConfigValue -Config $config -Path 'Msi.UpgradeCode')
+  if ($code -cnotmatch '^\{?([0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})\}?$') { throw "Msi.UpgradeCode is no upgrade code: '$code'" }
   return [pscustomobject]@{
-    OutputName = $outputName; WxsPath = $wxsPath; ProductName = $productName; Manufacturer = $manufacturer
-    UpgradeCode = "{$($Matches[1].ToUpperInvariant())}"
+    OutputName = $outputName; ProductName = $productName; Manufacturer = $manufacturer; UpgradeCode = "{$($Matches[1].ToUpperInvariant())}"
   }
 }
 
@@ -339,14 +353,13 @@ function Invoke-MsiPackagingStep {
     $identity = Get-MsiIdentity
     $msiOutputName = $identity.OutputName
 
-    $msiDistDir = Join-Path $layout.DistDir 'msi'
+    # packages\, where the hub's lane installs every MSI and setup it finds.
+    $msiDistDir = Join-Path $layout.DistDir 'packages'
     New-Item -ItemType Directory -Path $msiDistDir -Force | Out-Null
 
     $msiFile = Join-Path $msiDistDir "$msiOutputName-$resolvedVersion-$($layout.PackageArch).msi"
 
     Write-BuildLog -Context $context -Message "Creating MSI package: $msiFile"
-
-    $wxsPath = $identity.WxsPath
 
     $msiExePath = Join-Path $layout.ReleaseDir "$binary.exe"
     if (-not (Test-Path $msiExePath)) {
@@ -356,20 +369,15 @@ function Invoke-MsiPackagingStep {
     $msiPayload = New-OrtProvenPayload -ExePath $msiExePath -Destination (Join-Path $layout.ArchTargetDir 'ort-payload\msi') -IncludeDirectory 'lib'
     $projectIcon = ConvertTo-PythonAppIcon -PngPath (Join-Path $workspacePath 'images\logo.png') -Destination (Join-Path $msiPayload.Directory 'project.ico')
 
-    $licenseGenerator = Join-Path $workspacePath 'wix/GenerateLicenseRtf.cmake'
-    $licenseRtf = Join-Path $layout.ArchTargetDir 'project-license.rtf'
-    Invoke-BuildExternal -Context $context -File 'cmake' -Parameters @("-DLICENSE_INPUT=$projectLicense", "-DLICENSE_OUTPUT=$licenseRtf", '-P', $licenseGenerator) | Out-Null
-
-    $msiProductName = $identity.ProductName
-    $msiManufacturer = $identity.Manufacturer
-
-    # One generated component per payload file for main.wxs's PayloadFiles, laid out like the bundle.
+    # One generated component per payload file, laid out like the bundle.
     $payloadFiles = [System.Collections.Generic.List[object]]::new()
     $payloadLicense = Copy-PackageLicense -Path $projectLicense -Destination $msiPayload.Directory
     $payloadFiles.Add([pscustomobject]@{ Source = $payloadLicense; Subdirectory = '' })
     foreach ($dll in @($msiPayload.Dlls)) { $payloadFiles.Add([pscustomobject]@{ Source = $dll; Subdirectory = '' }) }
     $msiLicenses = Add-ThirdPartyLicenses -Directory $msiPayload.Directory -CargoLicenses $cargoLicenses
-    $trees = @(@($msiPayload.Included) + $msiLicenses.Root | ForEach-Object { [pscustomobject]@{ Base = $msiPayload.Directory; Dir = $_ } })
+    # After Add-ThirdPartyLicenses, which empties licenses\ first.
+    $null = Copy-MsvcRuntimeNotice -Root $msiPayload.Directory -RedistText ([string]$script:bundleMsvcRedist)
+    $trees = @(@($msiPayload.Included) + $msiLicenses | ForEach-Object { [pscustomobject]@{ Base = $msiPayload.Directory; Dir = $_ } })
     $resourcesSource = Join-Path $workspacePath 'resources'
     if (Test-Path -LiteralPath $resourcesSource) { $trees += [pscustomobject]@{ Base = $workspacePath; Dir = $resourcesSource } }
     foreach ($tree in $trees) {
@@ -378,19 +386,20 @@ function Invoke-MsiPackagingStep {
       }
     }
     Write-BuildLog -Context $context -Message "MSI payload: $($payloadFiles.Count) files with $binary.exe, $(@($payloadFiles | Where-Object Subdirectory).Count) of them in subdirectories"
-    Invoke-MsiPackage -Context $context -WxsFile $wxsPath -LicenseFile $licenseRtf -ProductName $msiProductName `
-      -Manufacturer $msiManufacturer -ExeSource $msiPayload.Exe -Version $resolvedVersion -OutFile $msiFile `
+    # The ids, the registry value and the schedule stay those of the first release (third_party/ANTfrastructure/docs/msi-packages.md).
+    Invoke-MsiPackage -Context $context -LicenseFile $projectLicense -ProductName $identity.ProductName `
+      -Manufacturer $identity.Manufacturer -ExeSource $msiPayload.Exe -Version $resolvedVersion -OutFile $msiFile `
       -Arch $layout.PackageArch -PayloadFiles $payloadFiles.ToArray() `
-      -WixVariables @{ IconSource = $projectIcon } `
-      -FragmentPath (Join-Path $layout.ArchTargetDir 'msi-payload-files.wxs') | Out-Null
+      -FragmentPath (Join-Path $layout.ArchTargetDir 'msi-payload-files.wxs') -WixVariables @{
+        UpgradeCode = $identity.UpgradeCode; UpgradeSchedule = 'afterInstallInitialize'
+        FeatureId = 'Binaries'; MenuFeatureId = 'StartMenu'; ExeComponent = 'binary0'; MenuComponent = 'ApplicationShortcut'
+        ShortcutId = 'ApplicationStartMenuShortcut'; KeyRoot = 'HKCU'; KeyValue = 'installed'
+        ShortcutArguments = 'gui'; ShortcutDescription = $msixDescription; Description = $msixDescription
+        IconFile = $projectIcon; HelpLink = 'https://github.com/Kataglyphis/OxidANT'
+      } | Out-Null
 
-    $msiFragment = Join-Path $layout.ArchTargetDir 'msi-payload-files.wxs'
-    $msiTexts = @(
-      @($payloadLicense, $projectLicense),
-      @((Join-Path $msiLicenses.Cargo 'manifest.json'), (Join-Path $cargoLicenses 'manifest.json')),
-      @($modelLicense, $modelLicense))
-    Assert-MsiLicenseTexts -MsiPath $msiFile -WixPath $msiFragment -Texts $msiTexts -VerifierPath $licenseVerifier
-    Assert-PayloadOrtLicenses -Path $msiFile -Licenses $msiLicenses -Format msi -WixPath $msiFragment
+    Assert-PayloadTexts -Path $msiFile -Licenses $msiLicenses
+    Assert-PackageMsvcRuntimeNotice -Path $msiFile -RedistText ([string]$script:bundleMsvcRedist)
 
     Write-BuildLogSuccess -Context $context -Message "MSI package created: $msiFile"
   }
@@ -447,9 +456,7 @@ function Invoke-NsisPackagingStep {
       Remove-Item -LiteralPath $signing.Pfx -Force -ErrorAction SilentlyContinue
     }
 
-    $setupRules = Get-ThirdPartyLicenseRules -Licenses $script:bundleLicenses -ProjectLicense $projectLicense -ModelLicense $modelLicense
-    Invoke-BuildExternal -Context $context -File 'python' -Parameters (@($licenseVerifier, $setupFile) + $setupRules) | Out-Null
-    Assert-PayloadOrtLicenses -Path $setupFile -Licenses $script:bundleLicenses
+    Assert-PayloadTexts -Path $setupFile -Licenses $script:bundleLicenses
     Assert-PackageMsvcRuntimeNotice -Path $setupFile -RedistText ([string]$script:bundleMsvcRedist)
     Write-BuildLogSuccess -Context $context -Message "NSIS setup created and test-signed: $setupFile"
   } | Out-Null
@@ -479,7 +486,6 @@ $workspacePath = Resolve-WorkspacePath -Path $buildSettings.WorkspaceRoot
 $logDir = Get-OrDefault $env:BUILD_LOG_DIR (Get-ConfigValue -Config $config -Path 'Build.LogDir')
 
 $cargoTargetDir = Get-OrDefault $env:CARGO_TARGET_DIR (Get-ConfigValue -Config $config -Path 'Build.CargoTargetDir')
-$gstPluginDir = Get-OrDefault $env:GSTREAMER_PLUGIN_DIR (Get-ConfigValue -Config $config -Path 'Build.GStreamerPluginDir')
 $gstPlugins = @(Get-ConfigValue -Config $config -Path 'Build.GStreamerPlugins')
 
 $binary = Get-OrDefault $env:BINARY (Get-ConfigValue -Config $config -Path 'Msix.Binary')
@@ -511,7 +517,6 @@ try {
   $originalWorkspacePath = $workspacePath
   $workspacePath = $isolatedWorkspace
   $projectLicense = Join-Path $workspacePath 'LICENSE'
-  $licenseVerifier = Join-Path $workspacePath 'third_party\ANTfrastructure\linux\scripts\verify_package_license.py'
   $cargoLicenseStager = Join-Path $workspacePath 'third_party\ANTfrastructure\linux\scripts\06-packaging\stage-cargo-licenses.py'
   $cargoLicensePolicy = Join-Path $workspacePath 'packaging\cargo-license-policy.json'
   $modelLicense = Join-Path $workspacePath "resources\models\$(& (Join-Path $workspacePath 'scripts\windows\Get-ModelLockFile.ps1') -Suffix '.LICENSE')"
@@ -530,6 +535,7 @@ try {
   # Models are not tracked; the real-model tests, the bundle, the MSIX and the MSI take them from resources\models.
   Invoke-BuildStep -Context $context -StepName 'Fetch Models' -Critical -Script {
     & (Join-Path $workspacePath 'scripts\windows\Get-Models.ps1')
+    & (Join-Path $workspacePath 'scripts\windows\Get-Models.ps1') -Frames
   } | Out-Null
 
   if (-not $SkipBuild) {
@@ -538,18 +544,15 @@ try {
     Invoke-RuntimeStagingStep
   }
 
-  # Original crate texts for the CLI's graph on this target; the hub stager fails on a missing or unreviewed source.
   $cargoLicenseRoot = Join-Path $layout.ArchTargetDir 'cargo-licenses'
   $cargoLicenses = Join-Path $cargoLicenseRoot 'cargo'
   Invoke-BuildStep -Context $context -StepName 'Stage Cargo Licenses' -Critical -Script {
     Initialize-BuildDirectory -Path $cargoLicenseRoot -Empty
-    $triple = Get-RustTargetTriple -Arch $layout.Arch
-    Invoke-BuildExternal -Context $context -File 'cargo' -Parameters @('fetch', '--locked', '--target', $triple) | Out-Null
-    Invoke-BuildExternal -Context $context -File 'python' -Parameters @($cargoLicenseStager, '--workspace', $workspacePath,
-      '--root-package', 'kataglyphis_cli', '--target', $triple, '--policy', $cargoLicensePolicy, '--output-dir', $cargoLicenses) | Out-Null
+    Copy-CargoLicenseText -RootPackage 'kataglyphis_cli' -Destination $cargoLicenses
   } | Out-Null
 
   Invoke-PortableBundleStep
+  if ($KnowledgeProgram) { Invoke-KnowledgeProgramStep }
 
   # Invoke-BuildStep, not Invoke-BuildOptional, which hides failures from the summary.
   if (-not $SkipMsix) {

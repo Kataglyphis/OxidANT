@@ -45,8 +45,8 @@ float2 bake_chunk(float2 node, uint chunk)
             if (v_dot_h <= 0.0 || n_dot_l <= 0.0)
                 continue;
             float weight = n_dot_l * 4.0 * v_dot_h / density;
-            float whole = ggx_single_scatter(n_dot_v, n_dot_l, n_dot_h, v_dot_h, roughness, float3(1.0), k).x;
-            float bias = ggx_single_scatter(n_dot_v, n_dot_l, n_dot_h, v_dot_h, roughness, float3(0.0), k).x;
+            float whole = ggx_single_scatter(n_dot_v, n_dot_l, n_dot_h, v_dot_h, roughness, float4(1.0), k).x;
+            float bias = ggx_single_scatter(n_dot_v, n_dot_l, n_dot_h, v_dot_h, roughness, float4(0.0, 0.0, 0.0, 1.0), k).x;
             row += float2(whole - bias, bias) * weight;
         }
         sum += row;

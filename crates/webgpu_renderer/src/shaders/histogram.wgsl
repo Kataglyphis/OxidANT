@@ -14,7 +14,7 @@ var<workgroup> localHist_0 : array<atomic<u32>, i32(64)>;
 
 fn exposure_luminance_0( color_0 : vec3<f32>) -> f32
 {
-    return dot(color_0, vec3<f32>(0.2125999927520752f, 0.71520000696182251f, 0.07220000028610229f));
+    return dot(color_0, vec3<f32>(0.2125999927520752f, 0.71520000696182251f, 0.072200000286102295f));
 }
 
 fn histogram_bin_0( lum_0 : f32) -> u32
@@ -30,7 +30,7 @@ fn histogram_bin_0( lum_0 : f32) -> u32
 @workgroup_size(16, 16, 1)
 fn cs_build_histogram(@builtin(global_invocation_id) id_0 : vec3<u32>, @builtin(local_invocation_index) localIndex_0 : u32)
 {
-    var _S1 : bool = localIndex_0 < u32(64);
+    var _S1 : bool = (localIndex_0 < u32(64));
     if(_S1)
     {
         atomicStore(&(localHist_0[localIndex_0]), u32(0));
@@ -40,9 +40,9 @@ fn cs_build_histogram(@builtin(global_invocation_id) id_0 : vec3<u32>, @builtin(
     var height_0 : u32;
     {var dim = textureDimensions((hdrTex_0));((width_0)) = dim.x;((height_0)) = dim.y;};
     var _S2 : bool;
-    if((id_0.x) < width_0)
+    if(((id_0.x) < width_0))
     {
-        _S2 = (id_0.y) < height_0;
+        _S2 = ((id_0.y) < height_0);
     }
     else
     {
@@ -57,7 +57,7 @@ fn cs_build_histogram(@builtin(global_invocation_id) id_0 : vec3<u32>, @builtin(
     if(_S1)
     {
         var count_0 : u32 = atomicLoad(&(localHist_0[localIndex_0]));
-        if(count_0 > u32(0))
+        if((count_0 > u32(0)))
         {
             var _S5 : u32 = atomicAdd(&(histogram_0[localIndex_0]), count_0);
         }
@@ -70,7 +70,7 @@ fn cs_build_histogram(@builtin(global_invocation_id) id_0 : vec3<u32>, @builtin(
 fn cs_clear_histogram(@builtin(global_invocation_id) id_1 : vec3<u32>)
 {
     var _S6 : u32 = id_1.x;
-    if(_S6 < u32(64))
+    if((_S6 < u32(64)))
     {
         atomicStore(&(histogram_0[_S6]), u32(0));
     }
@@ -101,7 +101,7 @@ fn adapt_exposure_ev_0( currentEv_0 : f32,  targetEv_0 : f32,  dt_0 : f32,  spee
     var _S7 : bool;
     if(is_finite_0(currentEv_0))
     {
-        _S7 = (abs(currentEv_0)) < 1.00000001504746622e+30f;
+        _S7 = ((abs(currentEv_0)) < 1.00000001504746622e+30f);
     }
     else
     {
@@ -116,11 +116,11 @@ fn adapt_exposure_ev_0( currentEv_0 : f32,  targetEv_0 : f32,  dt_0 : f32,  spee
     {
         current_0 = targetEv_0;
     }
-    if(dt_0 <= 0.0f)
+    if((dt_0 <= 0.0f))
     {
         return current_0;
     }
-    if(speed_0 <= 0.0f)
+    if((speed_0 <= 0.0f))
     {
         return targetEv_0;
     }
@@ -133,7 +133,7 @@ fn cs_reduce_exposure()
 {
     var dt_1 : f32 = exposureParams_0.values_0.x;
     var speed_1 : f32 = exposureParams_0.values_0.y;
-    if((exposureParams_0.values_0.z) < 0.5f)
+    if(((exposureParams_0.values_0.z) < 0.5f))
     {
         exposureState_0[i32(0)] = exposureParams_0.values_0.w;
         exposureState_0[i32(1)] = exposureParams_0.values_0.w;
@@ -142,9 +142,9 @@ fn cs_reduce_exposure()
     var bin_1 : u32 = u32(1);
     var weightedLogSum_0 : f32 = 0.0f;
     var counted_0 : f32 = 0.0f;
-    for(;;)
+    loop
     {
-        if(bin_1 < u32(64))
+        if((bin_1 < u32(64)))
         {
         }
         else
@@ -153,7 +153,7 @@ fn cs_reduce_exposure()
         }
         var _S8 : u32 = atomicLoad(&(histogram_0[bin_1]));
         var count_1 : f32 = f32(_S8);
-        if(count_1 > 0.0f)
+        if((count_1 > 0.0f))
         {
             var counted_1 : f32 = counted_0 + count_1;
             weightedLogSum_0 = weightedLogSum_0 + log2(bin_luminance_0(bin_1)) * count_1;
@@ -162,7 +162,7 @@ fn cs_reduce_exposure()
         bin_1 = bin_1 + u32(1);
     }
     var currentEv_1 : f32 = exposureState_0[i32(0)];
-    if(counted_0 <= 0.0f)
+    if((counted_0 <= 0.0f))
     {
         exposureState_0[i32(1)] = currentEv_1;
         return;

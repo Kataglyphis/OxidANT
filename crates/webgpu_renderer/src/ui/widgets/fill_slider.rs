@@ -3,13 +3,10 @@
 use std::ops::RangeInclusive;
 
 use egui::emath::Numeric;
-use egui::{
-    vec2, Align2, CornerRadius, Rect, Response, Role, Sense, TextStyle, Ui, Widget, WidgetInfo,
-};
+use egui::{vec2, Align2, Rect, Response, Role, Sense, TextStyle, Ui, Widget, WidgetInfo};
 
 use super::frame_height;
 use crate::ui::palette as pal;
-use crate::ui::theme;
 
 /// ImGui's fixed padding before an int slider's one-unit grab.
 const GRAB_PADDING: f64 = 2.0;
@@ -146,27 +143,15 @@ impl Widget for FillSlider<'_> {
 /// The frame, the C++ hover tint, the fill up to `t` past the lead, then the digits.
 fn paint(ui: &Ui, rect: Rect, (lead, t): (f32, f32), active: bool, hovered: bool, text: &str) {
     let painter = ui.painter();
-    let radius = f32::from(theme::FRAME_RADIUS);
-    painter.rect_filled(rect, radius, super::frame_fill(ui));
+    painter.rect_filled(rect, 0.0, super::frame_fill(ui));
     if hovered || active {
-        painter.rect_filled(rect, radius, pal::with_alpha(pal::TEXT, 0.04));
+        painter.rect_filled(rect, 0.0, pal::with_alpha(pal::TEXT, 0.04));
     }
     let right = egui::lerp(rect.left() + lead..=rect.right(), t);
     if right > rect.left() {
         let fill = Rect::from_min_max(rect.min, egui::pos2(right, rect.bottom()));
-        let end = if right >= rect.right() - radius {
-            radius
-        } else {
-            0.0
-        };
-        let corners = CornerRadius {
-            nw: radius as u8,
-            sw: radius as u8,
-            ne: end as u8,
-            se: end as u8,
-        };
         let alpha = if active { 0.32 } else { 0.2 };
-        painter.rect_filled(fill, corners, pal::with_alpha(pal::ACCENT, alpha));
+        painter.rect_filled(fill, 0.0, pal::with_alpha(pal::ACCENT, alpha));
     }
     let font = TextStyle::Body.resolve(ui.style());
     painter.text(rect.center(), Align2::CENTER_CENTER, text, font, pal::TEXT);
@@ -175,6 +160,7 @@ fn paint(ui: &Ui, rect: Rect, (lead, t): (f32, f32), active: bool, hovered: bool
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::theme;
     use crate::ui::widgets::test_support::{click, context, frame};
 
     #[test]

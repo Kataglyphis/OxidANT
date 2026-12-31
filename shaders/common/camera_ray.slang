@@ -1,6 +1,7 @@
 // The camera's ray through a pixel as both renderers trace it: from the near plane to the far plane.
 
 import fullscreen;
+import scene_depth;
 
 struct CameraRay
 {
@@ -12,8 +13,8 @@ struct CameraRay
 // clip_to_world is the inverse view-projection; a camera ray starts at the near plane, as raster clips there.
 CameraRay camera_ray(float4x4 clip_to_world, float2 ndc)
 {
-    float4 near = mul(clip_to_world, float4(ndc, 0.0, 1.0));
-    float4 far = mul(clip_to_world, float4(ndc, 1.0, 1.0));
+    float4 near = mul(clip_to_world, float4(ndc, NEAR_DEPTH, 1.0));
+    float4 far = mul(clip_to_world, float4(ndc, FAR_DEPTH, 1.0));
     CameraRay ray;
     ray.origin = near.xyz / near.w;
     float3 span = far.xyz / far.w - ray.origin;

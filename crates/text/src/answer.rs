@@ -1,9 +1,33 @@
 //! The visible answer of a reply as it streams: thinking is split off, and text that may begin a tag or a stop string is held back.
 
-use crate::{stop_scan, GenerationResult};
+use crate::{stop_scan, ChatMessage, GenerationResult, TextError};
 
 /// The tags a thinking model writes around its reasoning inside the text.
 const THINK_TAGS: (&str, &str) = ("<think>", "</think>");
+
+/// Whether the chat template left a `<think>` block open at the end of `prompt`, which it rendered from `messages`;
+/// `render` renders others the same way.
+pub(crate) fn opens_thinking(
+    prompt: &str,
+    messages: &[ChatMessage],
+    render: impl FnOnce(&[ChatMessage]) -> Result<String, TextError>,
+) -> Result<bool, TextError> {
+    let open = |text: &str| text.trim_end().ends_with(THINK_TAGS.0);
+    let brackets = ['<', '>'];
+    if !open(prompt) || !messages.iter().any(|m| m.content.contains(brackets)) {
+        return Ok(open(prompt));
+    }
+    // The tag at the end may be a message's own, or joined from two: without their brackets only the template's is left.
+    let untagged: Vec<ChatMessage> = messages
+        .iter()
+        .map(|m| ChatMessage {
+            // Replaced and not removed: a template may treat an empty message apart.
+            content: m.content.replace(brackets, "-"),
+            ..m.clone()
+        })
+        .collect();
+    render(&untagged).map(|text| open(&text))
+}
 
 /// What a piece settles, in the order of the reply.
 #[derive(Debug, PartialEq)]
@@ -14,7 +38,8 @@ pub(crate) enum Part {
         chars: usize,
         text: String,
     },
-    /// A closing tag came without its opening one, which the chat template wrote into the prompt: all answer text before it was thinking.
+    /// A closing tag came without its opening one, which an endpoint's prompt may hold or a template may leave to the model:
+    /// all answer text before it was thinking.
     EarlierWasThinking,
 }
 
@@ -41,6 +66,8 @@ pub(crate) struct ThinkingSplitter {
     /// The end of the reply so far that may still begin a tag.
     pending: String,
     inside: bool,
+    /// The prompt opened the block and only white space came since: a tag here repeats the prompt's.
+    may_repeat: bool,
     /// A block has just closed: the white space a model writes after it is not the answer's.
     after_close: bool,
 }
@@ -51,7 +78,9 @@ impl ThinkingSplitter {
         self.pending.push_str(piece);
         let mut parts = Vec::new();
         loop {
-            let tags: &[&str] = if self.inside {
+            let start = self.pending.trim_start();
+            self.may_repeat &= start.starts_with(THINK_TAGS.0) || THINK_TAGS.0.starts_with(start);
+            let tags: &[&str] = if self.inside && !self.may_repeat {
                 &[THINK_TAGS.1]
             } else {
                 &[THINK_TAGS.0, THINK_TAGS.1]
@@ -70,6 +99,7 @@ impl ThinkingSplitter {
             }
             parts.extend(Part::tag(tag));
             self.inside = !closing;
+            self.may_repeat = false;
             self.after_close = closing;
         }
     }
@@ -121,6 +151,13 @@ impl Answer {
             shown: 0,
             stopped: false,
         }
+    }
+
+    /// The same for a reply that starts inside a block when `inside`, as [`opens_thinking`] tells.
+    pub(crate) fn starting(mut self, inside: bool) -> Self {
+        self.thinking.inside = inside;
+        self.thinking.may_repeat = inside;
+        self
     }
 
     /// Takes the next piece of the reply; true once a stop string has ended the answer, and nothing after it counts.
@@ -247,16 +284,26 @@ mod tests {
             thinking_chars: 0,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         }
     }
 
     /// Runs `pieces` through an answer: what `on_text` received, the answer, the thinking count, and whether a stop string ended it.
     fn replay(pieces: &[&str], stops: &[&str]) -> (Vec<String>, String, usize, bool) {
+        replay_from(false, pieces, stops)
+    }
+
+    /// [`replay`] of a reply that starts inside a block when `inside`.
+    fn replay_from(
+        inside: bool,
+        pieces: &[&str],
+        stops: &[&str],
+    ) -> (Vec<String>, String, usize, bool) {
         let stops: Vec<String> = stops.iter().map(ToString::to_string).collect();
         let mut result = empty_result();
         let mut shown = Vec::new();
         let mut on_text = |text: &str| shown.push(text.to_string());
-        let mut answer = Answer::new(&stops);
+        let mut answer = Answer::new(&stops).starting(inside);
         for piece in pieces {
             if answer.push(piece, &mut on_text) {
                 break;
@@ -353,6 +400,136 @@ mod tests {
                 "{name}: late closes"
             );
         }
+    }
+
+    #[test]
+    fn a_reply_that_starts_inside_a_block_shows_nothing_until_the_block_closes() {
+        let (shown, text, thinking, _) = replay_from(
+            true,
+            &["Okay, END", " asks.\n</thi", "nk>\n", "\nTwi", "ce."],
+            &["END"],
+        );
+        assert_eq!(shown, ["Twi", "ce."]);
+        assert_eq!(text, "Twice.");
+        // The opening tag stands in the prompt, so the model did not write it and it does not count.
+        assert_eq!(thinking, "Okay, END asks.\n</think>".len());
+        // Closed at once: the model wrote the tag alone.
+        let (shown, _, thinking, _) = replay_from(true, &["</think>", "\n\nTwice."], &[]);
+        assert_eq!((shown.concat().as_str(), thinking), ("Twice.", 8));
+    }
+
+    #[test]
+    fn a_reply_that_starts_inside_a_block_and_never_closes_it_has_no_answer() {
+        let (shown, text, thinking, _) = replay_from(true, &["the log says", " </thi"], &[]);
+        assert!(shown.is_empty() && text.is_empty(), "{shown:?} {text:?}");
+        assert_eq!(thinking, "the log says </thi".len());
+        let (_, text, thinking, _) = replay_from(true, &[], &[]);
+        assert_eq!((text.as_str(), thinking), ("", 0), "no reply, no thinking");
+    }
+
+    #[test]
+    fn a_reply_that_starts_inside_reads_as_one_that_opens_the_block_itself() {
+        for reply in [
+            "",
+            "never closed </thi",
+            "hm \u{e9}t\u{e9}</think>\n\nTwice.",
+            "<think>again</think>Twice END or so",
+            "one</think>two<think>three</think>four",
+            "one</think>two</think>three",
+        ] {
+            let opened = replay(&[&format!("<think>{reply}")], &["END"]);
+            let cut: Vec<String> = reply.chars().map(String::from).collect();
+            let cut: Vec<&str> = cut.iter().map(String::as_str).collect();
+            for pieces in [&[reply][..], &cut[..]] {
+                let (_, text, thinking, stopped) = replay_from(true, pieces, &["END"]);
+                assert_eq!(
+                    (text, thinking + "<think>".len(), stopped),
+                    (opened.1.clone(), opened.2, opened.3),
+                    "{reply}"
+                );
+            }
+        }
+    }
+
+    /// Whether `template` leaves a block open over user messages of `contents`, and how often it was rendered again.
+    fn opens(contents: &[&str], template: impl Fn(&[ChatMessage]) -> String) -> (bool, usize) {
+        let messages: Vec<ChatMessage> = contents.iter().copied().map(ChatMessage::user).collect();
+        let mut again = 0;
+        let open = opens_thinking(&template(&messages), &messages, |others| {
+            again += 1;
+            Ok(template(others))
+        });
+        (open.unwrap(), again)
+    }
+
+    /// Each message on a line of its own, then `end`.
+    fn lines(end: &'static str) -> impl Fn(&[ChatMessage]) -> String {
+        move |messages| {
+            let lines = messages.iter().map(|m| format!("{}\n", m.content));
+            lines.collect::<String>() + end
+        }
+    }
+
+    #[test]
+    fn a_template_opens_the_block_only_when_its_prompt_ends_in_the_tag() {
+        for (end, open) in [
+            ("<bot><think>", true),
+            ("<bot><think>\n", true),
+            ("<bot><think> \n\n", true),
+            ("<bot>", false),
+            ("", false),
+            // Qwen3 with enable_thinking false, and a template that starts the thinking itself.
+            ("<bot><think>\n\n</think>\n\n", false),
+            ("<bot><think>\nOkay", false),
+        ] {
+            assert_eq!(opens(&["Hi"], lines(end)), (open, 0), "{end:?}");
+        }
+    }
+
+    #[test]
+    fn a_messages_own_tag_opens_no_block_and_hides_none_of_the_templates() {
+        for contents in [
+            &["What is <think>"][..],
+            &["<think>\n"],
+            &["<think>", "<think>"],
+            // Taking the inner tag out must not leave a new one.
+            &["<thi<think>nk><think>"],
+            &["<<think>>", "a<think>"],
+        ] {
+            assert!(!opens(contents, lines("")).0, "{contents:?}");
+            assert!(!opens(contents, lines("<bot>")).0, "{contents:?}");
+            assert!(opens(contents, lines("<bot><think>\n")).0, "{contents:?}");
+        }
+        // A template may join messages, or its own text and one, into a tag that no message holds.
+        let joined = |messages: &[ChatMessage]| -> String {
+            messages.iter().map(|m| m.content.as_str()).collect()
+        };
+        assert_eq!(opens(&["<thi", "nk>"], joined), (false, 1));
+        assert_eq!(
+            opens(&["think>"], |m| format!("<{}", m[0].content)),
+            (false, 1)
+        );
+        assert_eq!(
+            opens(&["<think"], |m| format!("{}>", m[0].content)),
+            (false, 1)
+        );
+        // A template that opens the block only for a message that says something.
+        let said = |messages: &[ChatMessage]| {
+            let empty = messages[0].content.is_empty();
+            if empty { "" } else { "<think>" }.to_string()
+        };
+        assert_eq!(opens(&["<>"], said), (true, 1));
+        // A template that leaves the last message out still ends in the one before it.
+        let skips = |messages: &[ChatMessage]| messages[0].content.clone();
+        assert_eq!(opens(&["<think>", "Hi"], skips), (false, 1));
+    }
+
+    #[test]
+    fn a_template_that_fails_the_second_time_is_an_error() {
+        let failed = || TextError::ChatTemplateFailed("broken".into());
+        let messages = [ChatMessage::user("<think>")];
+        let refused = opens_thinking("<think>", &messages, |_| Err(failed()));
+        assert_eq!(refused, Err(failed()));
     }
 
     #[test]
@@ -457,9 +634,14 @@ mod tests {
 
     /// The thinking text of a reply, read in full; `replay` gives the count.
     fn reasoning(pieces: &[&str]) -> String {
+        reasoning_from(false, pieces)
+    }
+
+    /// [`reasoning`] of a reply that starts inside a block when `inside`.
+    fn reasoning_from(inside: bool, pieces: &[&str]) -> String {
         let mut result = empty_result();
         let mut on_text = |_: &str| {};
-        let mut answer = Answer::new(&[]);
+        let mut answer = Answer::new(&[]).starting(inside);
         for piece in pieces {
             if answer.push(piece, &mut on_text) {
                 break;
@@ -472,6 +654,27 @@ mod tests {
     #[test]
     fn a_think_block_is_kept_as_thinking_text_without_its_tags() {
         assert_eq!(reasoning(&["<think>plan it</think>", " Paris"]), "plan it");
+    }
+
+    /// A model may repeat the tag its template wrote; only that first one is a tag, as in a block it opens itself.
+    #[test]
+    fn an_opening_tag_repeated_at_the_start_is_no_thinking_text() {
+        for (reply, thinking) in [
+            ("<think>again</think>Twice", "again"),
+            ("\n <think>again</think>Twice", "\n again"),
+            ("<think><think>again</think>Twice", "<think>again"),
+            ("so <think>again</think>Twice", "so <think>again"),
+            ("<b> <think>again</think>Twice", "<b> <think>again"),
+            ("one</think>two<think>three</think>four", "onethree"),
+            ("</think><think>three</think>four", "three"),
+            ("<thi", "<thi"),
+        ] {
+            let cut: Vec<String> = reply.chars().map(String::from).collect();
+            let cut: Vec<&str> = cut.iter().map(String::as_str).collect();
+            for pieces in [&[reply][..], &cut[..]] {
+                assert_eq!(reasoning_from(true, pieces), thinking, "{reply}");
+            }
+        }
     }
 
     #[test]

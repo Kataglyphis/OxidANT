@@ -3,7 +3,7 @@ import kernel_vectors;
 
 // Every public cloud_upsample.slang function, one thread per case of vectors/cloud_upsample.json.
 
-// A scene at one depth but for a single pixel, a half march that ramps with its texel, and distance proportional to depth.
+// A scene at one depth but for a single pixel, a half march that ramps with its texel, and distances as 1 / depth.
 struct SpotTexels : ICloudUpsampleTexels
 {
     int2 spot;
@@ -23,7 +23,7 @@ struct SpotTexels : ICloudUpsampleTexels
 
     float scene_distance(float depth)
     {
-        return depth * scale;
+        return scale / depth;
     }
 };
 

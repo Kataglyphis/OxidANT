@@ -22,6 +22,12 @@ on:
         description: Middle of the uploaded artifact's name, e.g. ubuntu-26.04-x64.
         type: string
         required: true
+      full:
+        description: >-
+          Also the rustdoc log, coverage, the release build, the packages, the benchmarks and the
+          clean-host check. false is the pull request and develop-push check: build, lint and the quick tests (scripts/nightly-tests.txt).
+        type: boolean
+        default: true
     # Optional for fork PRs: the image is public. The docs site is docs.yml's.
     secrets:
       GHCR_PAT:
@@ -34,15 +40,16 @@ permissions:
 # No image ref here: omitting the actions' `image:` input takes the family image from versions.env.
 env:
   CARGO_TERM_COLOR: always
-  # CARGO_HOME on the cache mount (`cargo-home:/tmp/cargo-home` below), so the registry outlives each step's container.
-  CONTAINER_ENV: -e CARGO_HOME=/tmp/cargo-home -e CARGO_TERM_COLOR=always
+  # Full debug info and incremental caches filled the disk (run 51123040261).
+  CONTAINER_ENV: >-
+    -e CARGO_TERM_COLOR=always -e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_DEV_DEBUG=line-tables-only
 
 jobs:
   build:
     name: Build, test, package (${{ inputs.arch }})
     runs-on: ${{ inputs.runner }}
-    # Room for a cold-cache run (90 min on x64, 2026-10-20) plus a cold image pull.
-    timeout-minutes: 150
+    # Room for a slow runner, on which the full build took 148 minutes (2026-12-30).
+    timeout-minutes: 240
     permissions:
       contents: read
       # compiler-cache-save deletes this key's older cache entries.
@@ -73,14 +80,11 @@ jobs:
         shell: bash
         run: bash scripts/linux/compute-version.sh
 
-      # CARGO_HOME and sccache outlive the per-step containers; the launcher compiles directly if sccache fails.
       - name: Restore the cargo and compiler cache
         id: cc
-        uses: Kataglyphis/ANTfrastructure/.github/actions/compiler-cache-restore@develop
+        uses: ./.github/actions/cargo-cache
         with:
           key: ${{ inputs.arch }}-cargo
-          mounts: 'cargo-home:/tmp/cargo-home sccache:/var/cache/sccache'
-          env: 'SCCACHE_CACHE_SIZE=1500M RUSTC_WRAPPER=/workspace/third_party/ANTfrastructure/linux/scripts/01-core/sccache-launcher.sh'
 
       # Each container step below reproduces by hand as `bash scripts/linux/ci-container-steps.sh <step>` in the family image.
 
@@ -111,6 +115,21 @@ jobs:
           extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh fmt-clippy'
 
+      # Gating, never continue-on-error: the Windows target's clippy (CON239). The arm64 lane skips it.
+      - name: Type-check the Windows target
+        if: inputs.arch == 'x64'
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
+          script: bash -lc 'bash scripts/linux/ci-container-steps.sh clippy-windows'
+
+      # Before the browser's checks: a red one of those skips every step after it.
+      - name: Run unit, integration, and doc tests
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }} -e TEST_TIER=${{ inputs.full && 'full' || 'quick' }}
+          script: bash -lc 'bash scripts/linux/ci-container-steps.sh test'
+
       # Gating: vision_core as the browser's wasm module, ModelANT's contract in node equal to native bit for bit.
       - name: vision_core on wasm32 against native
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
@@ -132,39 +151,31 @@ jobs:
           extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh text-web'
 
-      - name: Run unit, integration, and doc tests
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
-        with:
-          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
-          script: bash -lc 'bash scripts/linux/ci-container-steps.sh test'
-
       - name: Rustdoc warnings log
+        if: inputs.full
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
           extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh rustdoc-log'
 
-      - name: Run coverage
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
-        with:
-          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
-          script: bash -lc 'bash scripts/linux/ci-container-steps.sh coverage'
-
-      - name: 🛠️ Build release binary
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
-        with:
-          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
-          script: bash -lc 'bash scripts/linux/ci-container-steps.sh release'
-
-      # Tests, coverage and docs leave the 145 GB runner a few GB, under ostree's 3 % floor (run 46140341300); packaging reads only target/release.
-      - name: Free the build trees packaging does not read
+      # Tests and docs fill the 145 GB runner; the release build reads none of them, and ostree wants 3 % free (run 46140341300).
+      - name: Free the build trees the release does not read
+        if: inputs.full
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
           extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }}
           script: bash -lc 'df -BG / | tail -n 1; find target -mindepth 1 -maxdepth 1 ! -name release -exec rm -rf {} +; df -BG / | tail -n 1'
 
+      - name: 🛠️ Build release binary
+        if: inputs.full
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
+          script: bash -lc 'bash scripts/linux/ci-container-steps.sh release'
+
       # --privileged: flatpak-builder runs its build under bubblewrap. The CLI travels with its GStreamer, ORT, model and glibc.
       - name: 📦 Create packages (tar, deb, AppImage, flatpak)
+        if: inputs.full
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
           extra-args: >-
@@ -192,50 +203,83 @@ jobs:
       # Named by VERSION: a PR's ref_name is `<n>/merge` and upload-artifact refuses the `/`.
       - name: Name the artifact
         id: artifact
-        if: always()
+        if: always() && inputs.full
         run: echo "name=${BINARY}-${VERSION}-${{ inputs.artifact-suffix }}-all" >> "$GITHUB_OUTPUT"
 
       - name: Upload all artifacts
-        if: always()
+        if: always() && inputs.full
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.artifact.outputs.name }}
           # This also runs after a failed build, which must not look delivered.
           if-no-files-found: error
           path: |
-            tarpaulin-report.html
-            cobertura.xml
             target/release/${{ env.BINARY_FILE }}
             dist/**
 
-      # quality-report.toml reads coverage, rustdoc warnings and the test record from this small same-SHA artifact.
+      # quality-report.toml reads rustdoc warnings and the test record from this small same-SHA artifact.
       - name: Upload the quality reports
-        if: always()
+        if: always() && inputs.full
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lane-reports-${{ inputs.artifact-suffix }}
           if-no-files-found: error
           path: |
-            cobertura.xml
             logs/code-quality/rustdoc.txt
             logs/test-results/cargo-test.xml
 
-      # registry/src and git checkouts re-extract from registry/cache in seconds, so they stay out of the archive.
-      - name: Trim the cargo home
-        if: always() && steps.cc.outputs.path != ''
-        env:
-          CACHE_PATH: ${{ steps.cc.outputs.path }}
-        run: rm -rf "${CACHE_PATH}/cargo-home/registry/src" "${CACHE_PATH}/cargo-home/git/checkouts"
-
       - name: Save the cargo and compiler cache
         if: always() && steps.cc.outputs.path != ''
-        uses: Kataglyphis/ANTfrastructure/.github/actions/compiler-cache-save@develop
+        uses: ./.github/actions/cargo-cache
         with:
           key: ${{ inputs.arch }}-cargo
+          save: ${{ steps.cc.outputs.path }}
+
+  # Its own runner: tarpaulin builds and runs every test a second time, and behind the build job the two passed its limit (run 52037739714).
+  coverage:
+    name: Coverage (${{ inputs.arch }})
+    if: inputs.full
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    env:
+      PLATFORM: ${{ inputs.platform }}
+    steps:
+      - name: Prepare the CI host
+        uses: Kataglyphis/ANTfrastructure/.github/actions/prepare-linux-ci-host@develop
+        with:
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GHCR_PAT }}
+          free-disk-space: 'true'
+
+      # Reads the build job's cache and never writes it.
+      - name: Restore the cargo and compiler cache
+        id: cc
+        uses: ./.github/actions/cargo-cache
+        with:
+          key: ${{ inputs.arch }}-cargo
+
+      - name: Run coverage
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
+          script: bash -lc 'bash scripts/linux/ci-container-steps.sh coverage'
+
+      - name: Upload the coverage reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ inputs.artifact-suffix }}
+          if-no-files-found: error
+          path: |
+            tarpaulin-report.html
+            cobertura.xml
 
   # Its own runner and sccache: the bench profile builds dependencies with panic=unwind, which the build job's 1.5 GB cache always evicted.
   bench:
     name: Benchmarks (${{ inputs.arch }})
+    if: inputs.full
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 60
     permissions:
@@ -253,11 +297,9 @@ jobs:
 
       - name: Restore the cargo and compiler cache
         id: cc
-        uses: Kataglyphis/ANTfrastructure/.github/actions/compiler-cache-restore@develop
+        uses: ./.github/actions/cargo-cache
         with:
           key: ${{ inputs.arch }}-bench
-          mounts: 'cargo-home:/tmp/cargo-home sccache:/var/cache/sccache'
-          env: 'SCCACHE_CACHE_SIZE=1500M RUSTC_WRAPPER=/workspace/third_party/ANTfrastructure/linux/scripts/01-core/sccache-launcher.sh'
 
       - name: Run benchmarks
         id: bench
@@ -286,22 +328,18 @@ jobs:
             "bvh/*": {"direction": "lower", "gate": true},
             "*": {"direction": "lower"}}
 
-      - name: Trim the cargo home
-        if: always() && steps.cc.outputs.path != ''
-        env:
-          CACHE_PATH: ${{ steps.cc.outputs.path }}
-        run: rm -rf "${CACHE_PATH}/cargo-home/registry/src" "${CACHE_PATH}/cargo-home/git/checkouts"
-
       - name: Save the cargo and compiler cache
         if: always() && steps.cc.outputs.path != ''
-        uses: Kataglyphis/ANTfrastructure/.github/actions/compiler-cache-save@develop
+        uses: ./.github/actions/cargo-cache
         with:
           key: ${{ inputs.arch }}-bench
+          save: ${{ steps.cc.outputs.path }}
 
   # Inside the image every library is present; only a bare host shows one the packages lack (hub linux-build-basics.md).
   clean-host:
     name: Packages on a clean Ubuntu 26.04 (${{ inputs.arch }})
     needs: build
+    if: inputs.full
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
     permissions:

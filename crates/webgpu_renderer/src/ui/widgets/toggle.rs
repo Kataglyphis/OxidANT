@@ -1,14 +1,12 @@
-//! The C++ pill switch: a knob that eases along a track, mint when on.
+//! The C++ switch: a knob that eases along a track, mint when on.
 
-use egui::{lerp, pos2, vec2, Color32, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo};
+use egui::{lerp, pos2, vec2, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo};
 
 use super::frame_height;
 use crate::ui::palette as pal;
 
 /// The C++ knob ease, end to end.
 const KNOB_SECONDS: f32 = 0.12;
-/// The C++ off track under the pointer, a step lighter than RAISED_ACTIVE.
-const OFF_HOVER: Color32 = Color32::from_rgb(60, 68, 82);
 
 /// The track's width by the frame height: the C++ `round(round(frame * 0.72) * 1.8)`.
 pub fn toggle_size(ui: &Ui) -> Vec2 {
@@ -39,21 +37,18 @@ fn paint(ui: &Ui, rect: Rect, t: f32, hovered: bool) {
     let track_height = (rect.height() * 0.72).round();
     let track = Rect::from_center_size(rect.center(), vec2(rect.width(), track_height));
     let (off, on) = if hovered {
-        (OFF_HOVER, pal::ACCENT_HOVER)
+        (pal::SWITCH_HOVER, pal::ACCENT_HOVER)
     } else {
         (pal::RAISED_ACTIVE, pal::ACCENT)
     };
     let painter = ui.painter();
-    painter.rect_filled(track, track_height * 0.5, off.lerp_to_gamma(on, t));
+    painter.rect_filled(track, 0.0, off.lerp_to_gamma(on, t));
     let half = track_height * 0.5;
-    let radius = half - (track_height * 0.12).round().max(2.0);
+    let side = track_height - 2.0 * (track_height * 0.12).round().max(2.0);
     let x = lerp(track.left() + half..=track.right() - half, t);
     let idle = if hovered { pal::TEXT } else { pal::TEXT_MUTED };
-    painter.circle_filled(
-        pos2(x, track.center().y),
-        radius,
-        idle.lerp_to_gamma(pal::PANEL, t),
-    );
+    let knob = Rect::from_center_size(pos2(x, track.center().y), Vec2::splat(side));
+    painter.rect_filled(knob, 0.0, idle.lerp_to_gamma(pal::PANEL, t));
 }
 
 #[cfg(test)]

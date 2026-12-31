@@ -9,8 +9,8 @@ FRB_RUST_INPUT='crate::api'
 FRB_DART_PACKAGE='omni_accelerant'
 FRB_FLAGS=(--no-deps-check --no-build-runner --no-dart-fix --no-add-mod-to-lib --no-auto-upgrade-dependency --stop-on-error)
 # The generator otherwise installs whatever cargo-expand is newest on first use.
-CARGO_EXPAND_VERSION='1.0.127'
-CARGO_EXPAND_SHA256='c72c8589dbf5399e67fd6dc66710490ea7ca2c2b898961131dbb7e42c0f3dd9c'
+CARGO_EXPAND_VERSION='1.0.129'
+CARGO_EXPAND_SHA256='8947e80051465855d7f3e39cc96cc33049e2a5aa90cf9530eeea563ea66356ed'
 
 usage() {
     cat >&2 <<'USAGE'

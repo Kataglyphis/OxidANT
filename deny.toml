@@ -13,7 +13,9 @@ targets = [
 version = 2
 yanked = "deny"
 # .cargo/audit.toml holds these plus lockfile-only ones this tool never sees; `advisory-not-detected` means an ignore is stale, so delete it.
-ignore = []
+ignore = [
+  "RUSTSEC-2024-0436", # paste: unmaintained, no safe upgrade; built through candle's gemm and tokenizers (kataglyphis_speech)
+]
 
 [licenses]
 version = 2

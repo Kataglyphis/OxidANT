@@ -1,0 +1,38 @@
+{
+  "about": "Inputs, f64 references and tolerances for tests/hdr_display_test.slang, which runs every public function of common/hdr_display.slang once per case. OxidANT's crates/webgpu_renderer/tests/shader_vectors.rs and BeschleunigerBallett's C++ runner check it. The kernel reads two u32 header words (input words per case, output words per case), then each case's inputs in `inputs` order, one 32-bit word per component (an f32 as its IEEE bits, a u32 or i32 as the integer), and writes each case's outputs the same way in `outputs` order. An f32 output passes when |gpu - ref| <= abs + rel * |ref| in every component; a u32 or i32 output must be equal. Written by scripts/generate-shader-vectors.py from an f64 model of the module: edit that.",
+  "module": "common/hdr_display.slang",
+  "kernel": "tests/hdr_display_test.slang",
+  "entry": "hdr_display_test_main",
+  "inputs": [
+    {"name": "mapped", "type": "f32", "width": 3},
+    {"name": "peak", "type": "f32", "width": 1},
+    {"name": "encoded", "type": "f32", "width": 3},
+    {"name": "ui", "type": "f32", "width": 3},
+    {"name": "coverage", "type": "f32", "width": 1},
+    {"name": "white", "type": "f32", "width": 1}
+  ],
+  "outputs": [
+    {"name": "hdr_highlights", "type": "f32", "width": 3, "abs": 1e-05, "rel": 0.0001},
+    {"name": "hdr_surface", "type": "f32", "width": 3, "abs": 1e-05, "rel": 0.0001}
+  ],
+  "cases": [
+    {"name": "a warm highlight", "inputs": {"mapped": [0.9, 0.7, 0.3], "peak": [4.926], "encoded": [0.8, 0.5, 0.2], "ui": [0.05, 0.1, 0.15], "coverage": [0.5], "white": [2.5375]}, "outputs": {"hdr_highlights": [1.87752851799, 1.46029997225, 0.625842880777], "hdr_surface": [0.433011542788, 0.254971830829, 0.129098076275]}},
+    {"name": "a peak of paper white is SDR", "inputs": {"mapped": [0.9, 0.7, 0.3], "peak": [1.0], "encoded": [0.8, 0.5, 0.2], "ui": [0.05, 0.1, 0.15], "coverage": [0.5], "white": [2.5375]}, "outputs": {"hdr_highlights": [0.899999976158, 0.699999988079, 0.300000011921], "hdr_surface": [0.433011542788, 0.254971830829, 0.129098076275]}},
+    {"name": "below the knee nothing changes", "inputs": {"mapped": [0.3, 0.49, 0.1], "peak": [4.926], "encoded": [0.8, 0.5, 0.2], "ui": [0.05, 0.1, 0.15], "coverage": [0.5], "white": [2.5375]}, "outputs": {"hdr_highlights": [0.300000011921, 0.490000009537, 0.10000000149], "hdr_surface": [0.433011542788, 0.254971830829, 0.129098076275]}},
+    {"name": "just above the knee", "inputs": {"mapped": [0.51, 0.51, 0.51], "peak": [4.926], "encoded": [0.8, 0.5, 0.2], "ui": [0.05, 0.1, 0.15], "coverage": [0.5], "white": [2.5375]}, "outputs": {"hdr_highlights": [0.510180600493, 0.510180600493, 0.510180600493], "hdr_surface": [0.433011542788, 0.254971830829, 0.129098076275]}},
+    {"name": "SDR's white is the peak", "inputs": {"mapped": [1.0, 1.0, 1.0], "peak": [4.926], "encoded": [0.8, 0.5, 0.2], "ui": [0.05, 0.1, 0.15], "coverage": [0.5], "white": [2.5375]}, "outputs": {"hdr_highlights": [4.92600011826, 4.92600011826, 4.92600011826], "hdr_surface": [0.433011542788, 0.254971830829, 0.129098076275]}},
+    {"name": "a table's colour above 1 stops at the peak", "inputs": {"mapped": [1.2, 0.4, 0.4], "peak": [4.926], "encoded": [0.8, 0.5, 0.2], "ui": [0.05, 0.1, 0.15], "coverage": [0.5], "white": [2.5375]}, "outputs": {"hdr_highlights": [4.92600011826, 1.64199999864, 1.64199999864], "hdr_surface": [0.433011542788, 0.254971830829, 0.129098076275]}},
+    {"name": "a saturated highlight keeps its hue", "inputs": {"mapped": [0.95, 0.05, 0.02], "peak": [4.926], "encoded": [0.8, 0.5, 0.2], "ui": [0.05, 0.1, 0.15], "coverage": [0.5], "white": [2.5375]}, "outputs": {"hdr_highlights": [2.73134636478, 0.143755075777, 0.0575020281686], "hdr_surface": [0.433011542788, 0.254971830829, 0.129098076275]}},
+    {"name": "black", "inputs": {"mapped": [0.0, 0.0, 0.0], "peak": [4.926], "encoded": [0.0, 0.0, 0.0], "ui": [0.0, 0.0, 0.0], "coverage": [0.0], "white": [2.5375]}, "outputs": {"hdr_highlights": [0.0, 0.0, 0.0], "hdr_surface": [0.0, 0.0, 0.0]}},
+    {"name": "no editor", "inputs": {"mapped": [0.9, 0.7, 0.3], "peak": [4.926], "encoded": [0.8, 0.5, 0.2], "ui": [0.0, 0.0, 0.0], "coverage": [0.0], "white": [2.5375]}, "outputs": {"hdr_highlights": [1.87752851799, 1.46029997225, 0.625842880777], "hdr_surface": [1.53221201686, 0.543129404398, 0.0840033427844]}},
+    {"name": "a panel hides the picture", "inputs": {"mapped": [0.9, 0.7, 0.3], "peak": [4.926], "encoded": [2.1, 1.9, 1.4], "ui": [0.1, 0.11, 0.13], "coverage": [1.0], "white": [2.5375]}, "outputs": {"hdr_highlights": [1.87752851799, 1.46029997225, 0.625842880777], "hdr_surface": [0.0254329177928, 0.0295502777261, 0.0388876975923]}},
+    {"name": "a highlight's code above 1", "inputs": {"mapped": [0.9, 0.7, 0.3], "peak": [4.926], "encoded": [2.1, 1.9, 1.4], "ui": [0.0, 0.0, 0.0], "coverage": [0.0], "white": [2.5375]}, "outputs": {"hdr_highlights": [1.87752851799, 1.46029997225, 0.625842880777], "hdr_surface": [14.0887877158, 11.1519913561, 5.48872362619]}},
+    {"name": "a surface that takes codes", "inputs": {"mapped": [0.9, 0.7, 0.3], "peak": [4.926], "encoded": [1.7, 0.9, 0.4], "ui": [0.05, 0.1, 0.15], "coverage": [0.5], "white": [0.0]}, "outputs": {"hdr_highlights": [1.87752851799, 1.46029997225, 0.625842880777], "hdr_surface": [0.900000024587, 0.549999989569, 0.350000008941]}},
+    {"name": "seeded picture 0", "inputs": {"mapped": [0.6377321, 0.30061635, 0.69240785], "peak": [6.9648533], "encoded": [1.0655951, 0.04939451, 0.9694192], "ui": [0.1878481, 0.062423535, 0.10366558], "coverage": [0.4450537], "white": [4.9567947]}, "outputs": {"hdr_highlights": [0.735291524916, 0.346604257692, 0.798331510063], "hdr_surface": [2.82123176606, 0.0422172824984, 1.83069923592]}},
+    {"name": "seeded picture 1", "inputs": {"mapped": [0.7452292, 0.82883453, 0.9101818], "peak": [8.9431505], "encoded": [2.1688147, 0.11052597, 0.8411381], "ui": [0.07479546, 0.07436834, 0.11881897], "coverage": [0.6564608], "white": [5.425657]}, "outputs": {"hdr_highlights": [1.88097969169, 2.09200197443, 2.29732484345], "hdr_surface": [3.4618548508, 0.0653545027029, 0.750847760594]}},
+    {"name": "seeded picture 2", "inputs": {"mapped": [0.3162888, 0.35371765, 0.8840602], "peak": [1.9412565], "encoded": [0.039121997, 0.072243, 1.9574957], "ui": [0.22813372, 0.17920047, 0.064393446], "coverage": [0.81582266], "white": [1.7433463]}, "outputs": {"hdr_highlights": [0.454600207037, 0.508396502355, 1.27065502476], "hdr_surface": [0.0788045076424, 0.0537258738922, 0.263258605439]}},
+    {"name": "seeded picture 3", "inputs": {"mapped": [0.79089534, 0.99985963, 0.7994024], "peak": [3.0844173], "encoded": [0.72635865, 0.72160506, 2.289307], "ui": [0.22218917, 0.12427672, 0.08630394], "coverage": [0.35199404], "white": [4.7987432]}, "outputs": {"hdr_highlights": [2.43683080612, 3.08067151092, 2.46304198256], "hdr_surface": [2.10140503111, 1.48354374485, 13.5280174465]}},
+    {"name": "seeded picture 4", "inputs": {"mapped": [0.25465348, 0.6409024, 0.5494341], "peak": [7.318334], "encoded": [2.4231942, 0.13389073, 0.41482213], "ui": [0.18272996, 0.0022899455, 0.27106804], "coverage": [0.3699048], "white": [6.199845]}, "outputs": {"hdr_highlights": [0.274440777545, 0.690702324132, 0.592126706621], "hdr_surface": [21.3064014861, 0.0500637115395, 1.52088752365]}},
+    {"name": "seeded picture 5", "inputs": {"mapped": [0.7453737, 0.8241164, 0.16259034], "peak": [2.475095], "encoded": [2.492423, 0.9606253, 2.3465626], "ui": [0.017698722, 0.15840025, 0.18287352], "coverage": [0.8247248], "white": [2.5708442]}, "outputs": {"hdr_highlights": [1.0204861742, 1.12829225384, 0.222601344856], "hdr_surface": [0.448266183607, 0.224184317186, 0.801542499483]}}
+  ]
+}

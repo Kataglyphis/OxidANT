@@ -12,7 +12,7 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use crate::{
     CancelToken, ChatMessage, FinishReason, GenerationOptions, GenerationResult, TextBackend,
-    TextError, ToolCall, ToolSpec,
+    TextError, ToolCall, ToolChoice, ToolSpec,
 };
 
 /// What the loop reports, in order; every surface renders exactly these (the target-parity plan's event shape).
@@ -88,6 +88,8 @@ pub struct AgentOptions {
     /// One tool call; a later result is a failure the model reads.
     pub tool_timeout_millis: u64,
     pub generation: GenerationOptions,
+    /// The budget setting a last reply without words names as it fails the run (`no_answer`); `None` ends it as `done`.
+    pub budget_knob: Option<&'static str>,
 }
 
 impl Default for AgentOptions {
@@ -98,6 +100,7 @@ impl Default for AgentOptions {
             max_millis: 120_000,
             tool_timeout_millis: 10_000,
             generation: GenerationOptions::default(),
+            budget_knob: None,
         }
     }
 }
@@ -311,6 +314,22 @@ impl Agent {
         &self.trace
     }
 
+    /// Whether the run ended as `budget` because its time ran out, judged by its clock at that end, not now.
+    pub fn ran_out_of_time(&self) -> bool {
+        let Some(started) = self.started else {
+            return false;
+        };
+        self.trace.last().is_some_and(|end| {
+            matches!(
+                end.event,
+                AgentEvent::Done {
+                    finish: AgentFinish::Budget
+                }
+            ) && (self.control.is_timed_out()
+                || end.millis.saturating_sub(started) >= self.options.max_millis)
+        })
+    }
+
     /// Takes the run one move further: a generation, one tool call, or the end.
     pub fn advance(
         &mut self,
@@ -489,16 +508,16 @@ impl Agent {
         Progress::Finished
     }
 
-    fn fail(&mut self, out: &mut Out<'_>, error: &TextError) -> Progress {
+    fn fail(&mut self, out: &mut Out<'_>, kind: &str, message: String) -> Progress {
         self.finished = true;
         out.send(AgentEvent::Failed {
-            failure_kind: error.kind().to_string(),
-            message: error.to_string(),
+            failure_kind: kind.to_string(),
+            message,
         });
         Progress::Finished
     }
 
-    /// One model turn with the registry's tools; its calls queue, its words stream as pieces.
+    /// One model turn with the registry's tools, the run's last one without; its calls queue, its words stream as pieces.
     fn turn(&mut self, tools: &[ToolSpec], left: BudgetLeft) -> Next {
         let mut options = self.options.generation.clone();
         let capped = left.tokens < options.max_new_tokens;
@@ -508,13 +527,18 @@ impl Agent {
                 .max_millis
                 .map_or(left.millis, |m| m.min(left.millis)),
         );
-        options.tools = tools.to_vec();
+        // The last turn after a tool's answer offers none, so a model that keeps calling must put it into words.
+        let must_answer =
+            left.steps == 1 && self.steps > 1 && options.tool_choice == ToolChoice::Auto;
+        let specs = if must_answer {
+            Vec::new()
+        } else {
+            tools.to_vec()
+        };
+        options.tools.clone_from(&specs);
         // Thinking spent a turn's budget before the call or the answer came (owner 2026-12-02); a host may still ask.
         options.enable_thinking.get_or_insert(false);
-        self.running = Some(Running::Generation {
-            specs: tools.to_vec(),
-            capped,
-        });
+        self.running = Some(Running::Generation { specs, capped });
         Next::Generate {
             messages: self.messages.clone(),
             options,
@@ -530,7 +554,7 @@ impl Agent {
     ) -> Progress {
         let result = match result {
             Ok(result) => result,
-            Err(e) => return self.fail(out, &e),
+            Err(e) => return self.fail(out, e.kind(), e.to_string()),
         };
         self.tokens = self
             .tokens
@@ -547,6 +571,15 @@ impl Agent {
             };
             return self.end(out, finish);
         }
+        let knob = self.options.budget_knob;
+        // Without tools nothing runs a call, and after the last turn nothing can tell the model so.
+        if !result.tool_calls.is_empty() && specs.is_empty() && self.steps >= self.options.max_steps
+        {
+            if let Some(why) = knob.and_then(|knob| result.no_words(knob)) {
+                return self.fail(out, "no_answer", why);
+            }
+        }
+        let no_answer = knob.and_then(|knob| result.no_answer(knob));
         self.messages.push(ChatMessage::assistant_calls(
             result.text.clone(),
             result.tool_calls.clone(),
@@ -568,11 +601,16 @@ impl Agent {
                 asked: false,
             });
         }
-        match result.finish_reason {
-            _ if !self.pending.is_empty() => Progress::Continue,
-            FinishReason::Length if capped || out_of_time => self.end(out, AgentFinish::Budget),
-            FinishReason::Length => self.end(out, AgentFinish::Length),
-            _ => self.end(out, AgentFinish::Stop),
+        let finish = match result.finish_reason {
+            _ if !self.pending.is_empty() => return Progress::Continue,
+            FinishReason::Length if capped || out_of_time => AgentFinish::Budget,
+            FinishReason::Length => AgentFinish::Length,
+            _ => AgentFinish::Stop,
+        };
+        match no_answer {
+            // The run's own limit cut a `budget` end, so the setting `why` names would not help.
+            Some(why) if finish != AgentFinish::Budget => self.fail(out, "no_answer", why),
+            _ => self.end(out, finish),
         }
     }
 

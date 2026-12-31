@@ -2,7 +2,7 @@
 
 `crates/text` (`kataglyphis_text`) generates text through two backends that follow the family's
 text contract,
-[ANTfrastructure's `docs/language-ai.md` § The text contract](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/language-ai.md#the-text-contract):
+[ANTfrastructure's `third_party/ANTfrastructure/docs/language-ai.md` § The text contract](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/language-ai.md#the-text-contract):
 messages in, decoded text out as it is generated, a cancel from any thread, and speed figures.
 The CLI and the flutter_rust_bridge surface use it; OmniAccelerANT's AI Playground calls the latter, and
 [ObservANT's `/ask`](observant.md#questions-about-the-visits) calls it directly.
@@ -13,7 +13,8 @@ The CLI and the flutter_rust_bridge surface use it; OmniAccelerANT's AI Playgrou
   ONNX Runtime GenAI, on Linux and Windows. It loads `libonnxruntime-genai.so` or
   `onnxruntime-genai.dll` at run time, so nothing links it. The library is looked for beside the
   executable, then beside the library this code runs from, then under `ONNX_GENAI_ROOT` (`bin`,
-  then `lib`), then at the Linux image's `/usr/local/lib/onnxruntime-genai/lib`. The second place
+  then `lib`), then at the Linux image's `/usr/local/lib/onnxruntime-genai/lib`. The last place is the
+  chain's `onnxruntime_genai` wheel. It counts in the same Python environment only. The second place
   serves a host such as Python: the interpreter's directory has no GenAI, but the package that
   loads OxidANT's code ships one beside its library (`genai::module_dir`, through the hub's
   `loaded_module.rs`). There is no bare-name fallback, which would take whatever copy the loader
@@ -98,7 +99,7 @@ or a GenAI without those symbols starts a fresh one.
 
 `on_text` and `result.text` hold the answer only, and the white space a model writes directly
 after `</think>` is dropped, so the answer starts with its first word. `result.thinking_chars`
-counts the characters that were thinking, the two tags included; 0 means the reply had none. A
+counts the characters that were thinking, the tags the model wrote included; 0 means the reply had none. A
 block that never closes
 is thinking to its end, so a reply cut inside it has an empty `text` and a count above 0: the
 caller can say that the budget went into thinking instead of showing nothing. Text that may begin
@@ -109,13 +110,26 @@ count. Thinking still costs tokens and time. `GenerationOptions::enable_thinking
 template's variable of that name (Qwen3's switch) for a local model and in the browser; unset, the
 template's default holds. GenAI's C API takes no template arguments, so a model whose template reads
 `enable_thinking` gets that template with `{%- set enable_thinking = ... %}` before it. The agent
-loop sets it to `false` unless its host chose. An endpoint ignores it and
-switches thinking off through its backend's `request_extra`, for example `{"chat_template_kwargs":
-{"enable_thinking": false}}` on a Qwen server.
+loop sets it to `false` unless its host chose. An endpoint ignores it: whatever its server does, the
+thinking is split off here. Only a backend's `request_extra` can switch it off, for example
+`{"chat_template_kwargs": {"enable_thinking": false}}` on a Qwen server.
 
-**A `</think>` without its `<think>`** (owner, 2026-11-12): some chat templates, Qwen3's on some
-servers, open the block in the prompt, so the reply holds only its end. Everything before that tag
-is thinking, as OrchestrANT's `answers.py` reads it: `result.text` is the text after it. `on_text`
+Some chat templates, such as QwQ's, open the block in the prompt. The reply then holds only its end.
+GenAI and the browser's engine render the prompt themselves (`ReplyStream::to_prompt`). There such a reply starts inside
+the block, and `on_text` gets nothing before `</think>`:
+
+- Only the template's own tag counts. White space may follow it. Where a message holds a `<` or `>`, the prompt is
+  rendered once more without them. No message can then supply the tag.
+- Qwen3's template closes the block again with `enable_thinking` false. Such a reply is an answer.
+- A reply held to a schema or to a forced call is an answer too: guidance allows only the JSON.
+- A call written before `</think>` is thinking. It does not run.
+- `thinking_chars` leaves out the opening tag, because the model did not write it. A tag that the model repeats
+  at the start counts. `result.thinking` leaves it out.
+
+**A `</think>` without its `<think>`** (owner, 2026-11-12) still comes from an endpoint, which does not show its prompt.
+A local model writes one where its template adds no opening tag. DeepSeek-R1's adds none after a tool's answer.
+Everything before that tag
+is thinking, as OrchestrANT's `answers.py` reads it. `result.text` is the text after it. `on_text`
 has shown the earlier text by then, since nothing could tell it was thinking, and a stop string in
 it ends the reply; a caller that must not show thinking reads `result.text`.
 
@@ -153,8 +167,8 @@ To add an error kind:
 2. `src/api/text.rs`: the `TextFailureKind` variant and its arm in `failure()`. Then regenerate the
    bindings ([testing.md](testing.md#the-bridge-bindings)).
 3. `crates/observant/src/ask.rs`: an arm in `status_of`, or the kind answers 502.
-4. OmniAccelerANT: its sentence in `lib/Pages/AiPlaygroundPage/text_failure.dart` and in
-   `lib/l10n/app_en.arb` and `lib/l10n/app_de.arb`. The app's build fails until the switch has it.
+4. OmniAccelerANT: its sentence in [`text_failure.dart`](https://github.com/Kataglyphis/OmniAccelerANT/blob/develop/lib/Pages/AiPlaygroundPage/text_failure.dart) and in
+   [`app_en.arb`](https://github.com/Kataglyphis/OmniAccelerANT/blob/develop/lib/l10n/app_en.arb) and [`app_de.arb`](https://github.com/Kataglyphis/OmniAccelerANT/blob/develop/lib/l10n/app_de.arb). The app's build fails until the switch has it.
 5. If the hub's fixture `cases` use the kind: its arm in the replay in `crates/text/tests/genai.rs`, and in
    `crates/accel_bridge/tests/text.rs`.
 6. `crates/accel_bridge/src/text.rs`: its C ABI status in `status()`. The match lists every kind, so the
@@ -192,8 +206,8 @@ kataglyphis_cli embed --model-dir <genai-model-dir> "first" "second"
 ```
 
 `chat` streams the answer to stdout, without a thinking model's reasoning, and prints the token
-count, the time to the first token, the decode rate and the finish reason to stderr; that line
-does not name the thinking count yet. `--seed N`, `--json-schema '<schema JSON>'` and a
+count, the time to the first token, the decode rate and the finish reason to stderr. A second line
+there says why a reply has no words. `--seed N`, `--json-schema '<schema JSON>'` and a
 repeatable `--stop TEXT` set the three options above, and a repeatable `--then TEXT` asks each text
 as one more turn of the same conversation, which `perf-host.sh text-turns` times. `--provider cuda` or `dml` selects GenAI's execution
 provider, on `embed --model-dir` too. `embed` prints one L2-normalised vector per text, one JSON array per line.
@@ -208,7 +222,7 @@ provider, on `embed --model-dir` too. `embed` prints one L2-normalised vector pe
 | `text_cancel()` | Cancels the running generation, also one whose local model is still loading |
 | `text_embed(source, texts)` | The vectors of the model directory or endpoint the source names |
 | `text_local_available()` | Whether this build loads the chain's GenAI |
-| `text_providers()` | The `provider` names whose device passes `inference_devices()`' probe (`directml` as `dml`), for a picker |
+| `text_providers()` | The `provider` names whose device passes `inference_devices()`' probe (`directml` as `dml`), for a picker; the default card's only |
 | `text_default_options()` | The contract's defaults |
 
 `TextOptions` carries `seed`, `json_schema` and `stop` as above. `TextEvent.kind` and
@@ -231,7 +245,7 @@ the web build reaches language models from Dart, not through this bridge.
 `GenerationOptions.tools` offers functions (`ToolSpec`: name, description, JSON Schema parameters, and `acts`, the
 family's consent flag that never leaves the process); `tool_choice` is `auto`, `none`, `required` or one function.
 A reply that calls ends with `FinishReason::ToolCalls`, its calls in `GenerationResult.tool_calls`. The hub's
-`shared/contracts/openai-tool-calls.json` holds the cases, which `tests/tool_calls.rs` replays.
+`third_party/ANTfrastructure/shared/contracts/openai-tool-calls.json` holds the cases, which `crates/text/tests/tool_calls.rs` replays.
 
 - The endpoint sends `tools` and `tool_choice`, joins streamed call deltas by index and fails a call without a name.
 - GenAI passes the tools to the chat template. A forced choice is held to one call's JSON by llguidance, compact,
@@ -242,11 +256,18 @@ A reply that calls ends with `FinishReason::ToolCalls`, its calls in `Generation
 machine with a model, a `ToolRegistry` and a `Clock`; natively `run_blocking` does it, and an async host takes
 `Agent::next` and answers it ([The browser](#the-browser)). Read tools run at once, a tool
 that acts waits for `AgentControl::approve` or `deny`, and `cancel` works from any thread. Budgets: steps, completion
-tokens over the run, wall time; a tool past its timeout is a failure the model reads. Events: `piece`, `tool_call`,
+tokens over the run, wall time. The last turn after a tool's answer offers no tools, so a model that keeps calling
+has to answer; a forced `tool_choice` keeps them. A tool past its timeout is a failure the model reads. Events: `piece`, `tool_call`,
 `approval_needed`, `tool_result`, `step`, `done` (`stop`, `length`, `budget`, `cancelled`) and `failed`; the run keeps
 them as its trace. Each generation gets the time left as `GenerationOptions.max_millis`. GenAI, the endpoint and the
 hub's `ort-web-generate.mjs` end there with `length`. Natively a timer also cancels a generation past it. Either way
-the run ends with `budget`.
+the run ends with `budget`. `Agent::ran_out_of_time` says it was time.
+
+A last reply without words fails the run as `no_answer`, with the sentence of `GenerationResult::no_answer`, when the
+host names its budget setting in `AgentOptions::budget_knob`. The bridge and the browser name `max_new_tokens`. That
+sentence gives a server's own finish reason, such as `content_filter`.
+A call is no answer in the last turn of a run without tools, nor in a chat that offers none (`GenerationResult::no_words`).
+ObservANT's `/ask` names none and words such a reply itself. A `budget` end stays one.
 
 The bridge, `src/api/agent.rs`: `agent_run(source, messages, tools, options, sink)` streams `AgentEventItem`s;
 `agent_approve`, `agent_deny` and `agent_cancel` answer it. Every run offers the read tools of `agent_read_tools()`,
@@ -255,7 +276,7 @@ which Rust answers (`src/agent_tools.rs`): `detection_history`, `webcam_status`,
 The detection history lives in memory for one app run, up to 1 h.
 Dart adds only its acts. It answers each with `agent_tool_result(call_id, ok, content_json)` once the user approved
 it. `agent_clear_detection_history_tool()` is one: Dart runs `clear_detection_history()`. A host tool with a read
-tool's name fails the run as `invalid_options`. `tests/agent.rs` runs in wasm32 too (`wasm_test` in `text-web.sh`).
+tool's name fails the run as `invalid_options`. `crates/text/tests/agent.rs` runs in wasm32 too (`wasm_test` in `text-web.sh`).
 ObservANT's `/ask` runs the same loop over its own read tools ([observant.md](observant.md#questions-about-the-visits)).
 Both registries read arguments with `tools::call_arguments` and `tools::whole_number`, whose errors the model reads.
 
@@ -273,11 +294,11 @@ await init();
 const chat = await loadChat(wasm, modelBase);          // tokenizer.json, the chat template, genai_config.json
 const loop = { gen: { generate }, ort, session, spec, chat };
 const reply = await chatGenerate({ ...loop, messages, tools, options, onText, signal });
-// reply: the loop's result plus text, tool_calls [{ id, name, arguments }] and finish_reason, or a thrown
+// reply: the loop's result plus text, tool_calls [{ id, name, arguments }], thinking and finish_reason, or a thrown
 // TextGenerationError whose code is the contract's error name
 const run = agentRun({ ...loop, wasm, messages, tools, options, readTool, onEvent });
 run.approve(callId); run.deny(callId, reason); run.cancel(); run.toolResult(callId, ok, contentJson);
-await run.done;
+const last = await run.done;                           // the last reply, with its figures
 // The same loop on an OpenAI-compatible endpoint: the hub's endpoint-generate.mjs, no model in the browser.
 agentRun({ gen: endpointGen({ url, model, apiKey }), wasm, messages, tools, options, readTool, onEvent });
 ```
@@ -287,22 +308,30 @@ agentRun({ gen: endpointGen({ url, model, apiKey }), wasm, messages, tools, opti
   hub's `guide`, and a schema it cannot compile is `generation_failed`. The browser has no `json_schema_unsupported`.
 - A turn checks the request as every backend does (`check_request`). The template gets the tools, and a forced choice
   is held to one call's JSON (`forced_call_schema`). The reply streams through `ReplyStream`, as GenAI's does:
-  thinking split off, stop strings, then the calls. Stop strings stay in Rust, so the loop gets none.
+  thinking split off, also where the template opened the block, stop strings, then the calls. Stop strings stay in
+  Rust, so the loop gets none.
 - `agentRun` runs `kataglyphis_text::agent` through `Agent::next`, `generated` and `tool_done`. The loop and the
   tool round trips are async here. `onEvent` gets the native `AgentEventItem` fields, `kind` in snake case. The
   kinds: `piece`, `tool_call`, `approval_needed`, `tool_result`, `step`, `done` and `failed`. A `step` holds
   `step_index`, `steps_left`, `tokens_left` and `millis_left`.
 - A `gen` of kind `endpoint` is the hub's `endpointGen`. It gets the turn as messages, not prompt ids.
   `WebAgent.advanceMessages` gives `messages`, `tools`, `tool_choice` and `options`. A call is
-  `{id, name, arguments}`. `piece` streams the words, and `replied` takes the reply. A refusal keeps its name,
-  such as `endpoint_status`. The server switches thinking off, as natively.
+  `{id, name, arguments}`. `piece` takes the words as they come, and `replied` the reply. A refusal keeps its name,
+  such as `endpoint_status`.
+- An endpoint's words go through `ReplyStream` too, so a `<think>` block that its server leaves in them reaches neither
+  the page nor the next turn. `endpointGen`'s `requestExtra` can ask the server not to think.
+- `run.done` gives the last reply: `text`, `tool_calls`, `finish_reason`, `thinking`, `thinking_chars`,
+  `prompt_tokens`, `completion_tokens`, `time_to_first_token_ms` and `decode_tokens_per_s`. It is `null` when the last
+  generation failed.
+- A run without `tools` is a plain chat turn, and its request names no tools. The run's budgets hold there too, so a host
+  that allows a long answer raises `max_tokens` and `max_millis`.
 - `options` holds the budgets `max_steps`, `max_tokens`, `max_millis` and `tool_timeout_millis`. Its `generation`
   holds the contract's options. Tools are OpenAI's with the family's `acts` flag.
 - `readTool(call)` answers the read tools the worker knows, as a promise of JSON text. Every other call goes to the
   host. It answers with `toolResult`, an act only after `approve`, even before the loop asks. A call unanswered by its
   timeout is `<name> timed out after <ms> ms`.
 - llguidance builds for wasm32 only, at GenAI's version (1.2.0). Its `wasm` feature reads the browser's clock through
-  a web-time shim for `instant` (`third_party/instant-0.1.13`).
+  a web-time shim for `instant` (`third_party/instant`).
 
 ## Downloading a model
 
@@ -322,8 +351,9 @@ hub's `fetch-data-lock.py`, so either fetcher reuses a directory the other unpac
 `text_model_size(entry)` (a HEAD request), `text_model_download(entry, root, sink)`, which streams `progress`
 events per MiB and ends with `done` (the directory) or `failed` (`TextModelFailureKind`), and
 `text_model_cancel()`. One download runs at a time. Other targets list no model and fail as `unsupported`.
+`src/api/speech.rs` fetches the plain files of `speech.lock` with `ensure_files` and tells the same events.
 A `-dml` model needs DirectML, so only Windows lists it. `scripts/linux/fetch-models.sh --llm` skips it too.
-On Windows `Get-Models.ps1 -IncludeDirectML` fetches the 310 MB `-dml` archive. The Windows lane fetches it too, since
+On Windows `Get-Models.ps1 -IncludeDirectML` fetches the 526 MB `-dml` archive. The Windows lane fetches it too, since
 the text contract replays that export on the CPU.
 
 ## Tests
@@ -353,16 +383,16 @@ local server that plays back one recorded answer and ends within 30 s on its own
 
 | Suite | What it covers |
 | --- | --- |
-| `crates/text/src/*.rs` | Option checks, the request body, stream lines and their 1 MiB bound, thinking deltas under both names, `<think>` blocks (whole, split over pieces, unclosed, beside a stop string), the redacted key, embeddings, endpoint resolution, the loader's search and its chain check |
-| `crates/text/tests/genai.rs` | The tiny model: the oracle's tokens and text, the end token, a cancel from another thread, invalid requests, a repeated seed's identical ids, at least two different 24-token answers across seeds 1 to 4 at temperature 1, a schema answer that parses and validates on Linux and `JsonSchemaUnsupported` on Windows, a stop string ending with `Stop`, the oracle's embedding, several texts in order, generation after embedding, a model without the output, texts that cannot be embedded, `migraphx` with no module registered refused by GenAI |
+| `crates/text/src/*.rs` | Option checks, the request body, stream lines and their 1 MiB bound, thinking deltas under both names, `<think>` blocks (whole, split over pieces, unclosed, beside a stop string, opened by the template), the redacted key, embeddings, endpoint resolution, the loader's search and its chain check |
+| `crates/text/tests/genai.rs` | The tiny model: the oracle's tokens and text, the end token, a cancel from another thread, invalid requests, a repeated seed's identical ids, at least two different 24-token answers across seeds 1 to 4 at temperature 1, a schema answer that parses and validates on Linux and `JsonSchemaUnsupported` on Windows, a stop string ending with `Stop`, the oracle's embedding, several texts in order, generation after embedding, a model without the output, texts that cannot be embedded, templates that open a `<think>` block, `migraphx` with no module registered refused by GenAI |
 | `crates/text/tests/contract.rs` | ModelANT's text-generation-v1 on SmolLM2-135M: exact ids and `must_contain`; Qwen3-0.6B answers with `enable_thinking` false and thinks without it |
 | `crates/accel_bridge/tests/text.rs` | The tiny model through AccelerANTgine's bridge: pulls that give the oracle, a cancel between pulls after one token, every fixture case with the C ABI's status, a NUL byte in a stop string as OxidANT's own refusal, and a missing model directory with GenAI's words, their log record and the model loaded before kept |
 | `crates/text/tests/endpoint.rs` | Streaming, cancel, both finish reasons, the three thinking dialects giving one answer, a reply cut inside its thinking, HTTP errors, an over-long stream line, an unreachable port, a connection that never opens, a server silent before its head, after it and after a piece, a stream that ends only at the cap, embeddings, `seed`, `stop` and `response_format` in the request body |
 | `crates/cli/tests/text.rs` | `chat` and `embed` on both backends, a named backend, the missing-endpoint error, the `--seed`, `--json-schema` and `--stop` request body |
 | `src/api/text.rs` | The bridge's mapping; `migraphx` without its module refused by name before GenAI |
 
-Eight mutation recipes in `scripts/linux/tests/ort-license-mutations.json` run on the hosted
-mutation lane without GenAI: dropping the seed or the guidance in `genai::configure`, switching
+Eight mutation recipes in `scripts/linux/tests/ort-license-mutations.json` run in the image
+and need no GenAI model: dropping the seed or the guidance in `genai::configure`, switching
 greedy decoding to sampling, dropping the endpoint's `seed` or `response_format`, and in embedding a
 last-row vector, an unchecked hidden-states shape and a lost export hint. They do not
 cover the FFI calls that apply `configure`'s choices or read `hidden_states`, which only the GenAI suites reach.

@@ -7,6 +7,7 @@ use crate::render::bind_layout;
 use crate::render::buffer_desc;
 use crate::render::gpu_timing::PassScope;
 use crate::render::pipeline_desc;
+use crate::render::readback_ring::ReadbackRing;
 
 /// Per-frame inputs to the reduction pass.
 #[derive(Copy, Clone, Debug)]
@@ -39,6 +40,8 @@ pub struct HistogramPass {
     exposure_buffer: wgpu::Buffer,
     exposure_params_buffer: wgpu::Buffer,
     exposure_readback_buffer: wgpu::Buffer,
+    /// (adapted EV, target EV) a few frames late, for the editor.
+    exposure_readback: ReadbackRing<[f32; 2]>,
     /// MAP_READ staging target, kept alive so diagnostic readbacks do not churn allocations.
     readback_buffer: wgpu::Buffer,
 }
@@ -125,6 +128,7 @@ impl HistogramPass {
             exposure_buffer,
             exposure_params_buffer,
             exposure_readback_buffer,
+            exposure_readback: ReadbackRing::new(device, "exposure_state_readback"),
             bind_group_layout,
             bind_group: None,
             histogram_buffer,
@@ -240,6 +244,26 @@ impl HistogramPass {
     /// Resets the adaptation state, so a test or scene change does not inherit the last exposure.
     pub fn reset_exposure(&self, queue: &wgpu::Queue, ev: f32) {
         queue.write_buffer(&self.exposure_buffer, 0, bytemuck::bytes_of(&[ev, ev]));
+    }
+
+    /// Copies the exposure state out with a frame that metered; one that did not has none to show.
+    pub fn record_exposure(&mut self, encoder: &mut wgpu::CommandEncoder, metered: bool) {
+        if metered {
+            self.exposure_readback
+                .record(encoder, &self.exposure_buffer);
+        } else {
+            self.exposure_readback.forget();
+        }
+    }
+
+    /// Starts this frame's exposure readback and takes any that landed; never blocks, call after submit.
+    pub fn end_frame(&mut self, device: &wgpu::Device) {
+        self.exposure_readback.end_frame(device);
+    }
+
+    /// The EV auto exposure settled on a few frames ago, `None` while it is off.
+    pub fn adapted_ev(&self) -> Option<f32> {
+        self.exposure_readback.latest().map(|[adapted, _]| adapted)
     }
 
     /// Copies the exposure state out for tests and diagnostics; stalls, so never on the frame path.

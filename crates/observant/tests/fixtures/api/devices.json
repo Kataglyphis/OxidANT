@@ -1,0 +1,25 @@
+{
+  "devices": [
+    {
+      "adapter": null,
+      "kind": "cpu",
+      "loads": true,
+      "name": "cpu",
+      "reason": null
+    },
+    {
+      "adapter": "Fake GPU 1",
+      "kind": "gpu",
+      "loads": true,
+      "name": "directml",
+      "reason": null
+    },
+    {
+      "adapter": "Fake GPU 2",
+      "kind": "gpu",
+      "loads": false,
+      "name": "directml:1",
+      "reason": "no driver"
+    }
+  ]
+}

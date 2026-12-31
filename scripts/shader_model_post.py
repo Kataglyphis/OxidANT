@@ -8,6 +8,7 @@ from shader_model import (
     Real,
     Vec,
     aces_tonemap,
+    bayer_rank,
     below,
     clamp,
     dot,
@@ -201,10 +202,7 @@ def apply_tonemapper(tonemapper: int, radiance: Vec) -> Vec:
 
 
 def dither_offset(x: int, y: int) -> Real:
-    y &= 7
-    v = (x & 7) ^ y
-    rank = ((v & 1) << 5) | ((y & 1) << 4) | ((v & 2) << 2) | ((y & 2) << 1) | ((v & 4) >> 1) | ((y & 4) >> 2)
-    return (Real(float(rank)) + 0.5) / 64.0 - 0.5
+    return (Real(float(bayer_rank(x, y))) + 0.5) / 64.0 - 0.5
 
 
 def dither_tile_sum(x: int, y: int) -> Real:

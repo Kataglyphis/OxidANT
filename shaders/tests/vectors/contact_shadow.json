@@ -1,0 +1,34 @@
+{
+  "about": "Inputs, f64 references and tolerances for tests/contact_shadow_test.slang, which runs every public function of common/contact_shadow.slang once per case. OxidANT's crates/webgpu_renderer/tests/shader_vectors.rs and BeschleunigerBallett's C++ runner check it. The kernel reads two u32 header words (input words per case, output words per case), then each case's inputs in `inputs` order, one 32-bit word per component (an f32 as its IEEE bits, a u32 or i32 as the integer), and writes each case's outputs the same way in `outputs` order. An f32 output passes when |gpu - ref| <= abs + rel * |ref| in every component; a u32 or i32 output must be equal. Written by scripts/generate-shader-vectors.py from an f64 model of the module: edit that.",
+  "module": "common/contact_shadow.slang",
+  "kernel": "tests/contact_shadow_test.slang",
+  "entry": "contact_shadow_test_main",
+  "inputs": [
+    {"name": "buried", "type": "f32", "width": 1},
+    {"name": "reach", "type": "f32", "width": 1},
+    {"name": "along", "type": "f32", "width": 1},
+    {"name": "front", "type": "f32", "width": 1},
+    {"name": "back", "type": "f32", "width": 1},
+    {"name": "slope", "type": "f32", "width": 1},
+    {"name": "shift", "type": "f32", "width": 1}
+  ],
+  "outputs": [
+    {"name": "contact_hidden", "type": "f32", "width": 1, "abs": 1e-06, "rel": 1e-05},
+    {"name": "contact_visibility", "type": "f32", "width": 1, "abs": 1e-06, "rel": 1e-05}
+  ],
+  "cases": [
+    {"name": "a caster near the surface takes the sun", "inputs": {"buried": [0.02], "reach": [0.3], "along": [0.4], "front": [0.35], "back": [2.0], "slope": [0.25], "shift": [0.3]}, "outputs": {"contact_hidden": [1.0], "contact_visibility": [0.0]}},
+    {"name": "before the caster", "inputs": {"buried": [-0.02], "reach": [0.3], "along": [0.4], "front": [1.5], "back": [2.0], "slope": [0.25], "shift": [0.3]}, "outputs": {"contact_hidden": [0.0], "contact_visibility": [1.0]}},
+    {"name": "a thin caster the light passes behind", "inputs": {"buried": [0.2], "reach": [0.3], "along": [0.4], "front": [0.37], "back": [2.0], "slope": [9.0], "shift": [0.3]}, "outputs": {"contact_hidden": [0.0], "contact_visibility": [1.0]}},
+    {"name": "near the walk's end it fades", "inputs": {"buried": [0.02], "reach": [0.3], "along": [0.9], "front": [0.88], "back": [2.0], "slope": [0.25], "shift": [0.3]}, "outputs": {"contact_hidden": [0.333333399561], "contact_visibility": [0.638888899927]}},
+    {"name": "a caster at the end hides nothing", "inputs": {"buried": [0.02], "reach": [0.3], "along": [1.0], "front": [0.99], "back": [2.0], "slope": [0.25], "shift": [0.3]}, "outputs": {"contact_hidden": [0.0], "contact_visibility": [1.0]}},
+    {"name": "a caster between two samples is missed", "inputs": {"buried": [0.02], "reach": [0.3], "along": [0.4], "front": [0.4], "back": [0.45], "slope": [0.25], "shift": [0.3]}, "outputs": {"contact_hidden": [1.0], "contact_visibility": [1.0]}},
+    {"name": "another shift meets it", "inputs": {"buried": [0.02], "reach": [0.3], "along": [0.4], "front": [0.4], "back": [0.45], "slope": [0.25], "shift": [0.9]}, "outputs": {"contact_hidden": [1.0], "contact_visibility": [0.0]}},
+    {"name": "no shift", "inputs": {"buried": [0.02], "reach": [0.3], "along": [0.4], "front": [0.35], "back": [2.0], "slope": [0.25], "shift": [0.0]}, "outputs": {"contact_hidden": [1.0], "contact_visibility": [0.0]}},
+    {"name": "seeded walk 0", "inputs": {"buried": [-0.07494384], "reach": [0.2137556], "along": [0.68381155], "front": [0.16135967], "back": [2.0], "slope": [1.9009576], "shift": [0.84432805]}, "outputs": {"contact_hidden": [0.0], "contact_visibility": [0.0]}},
+    {"name": "seeded walk 1", "inputs": {"buried": [0.12270996], "reach": [0.49217337], "along": [0.82700634], "front": [0.2436729], "back": [2.0], "slope": [1.2264262], "shift": [0.37057066]}, "outputs": {"contact_hidden": [0.57664551033], "contact_visibility": [0.0]}},
+    {"name": "seeded walk 2", "inputs": {"buried": [0.04713001], "reach": [0.9657496], "along": [0.21663901], "front": [0.75475436], "back": [2.0], "slope": [1.5444391], "shift": [0.08742804]}, "outputs": {"contact_hidden": [1.0], "contact_visibility": [0.420158900596]}},
+    {"name": "seeded walk 3", "inputs": {"buried": [0.19781044], "reach": [0.47613606], "along": [0.5434651], "front": [0.3020112], "back": [2.0], "slope": [1.1366329], "shift": [0.96008116]}, "outputs": {"contact_hidden": [0.0], "contact_visibility": [0.0]}},
+    {"name": "seeded walk 4", "inputs": {"buried": [0.0047158706], "reach": [0.7463645], "along": [0.78425205], "front": [0.86850816], "back": [2.0], "slope": [1.3972952], "shift": [0.4319562]}, "outputs": {"contact_hidden": [0.719159812961], "contact_visibility": [0.602234404197]}}
+  ]
+}

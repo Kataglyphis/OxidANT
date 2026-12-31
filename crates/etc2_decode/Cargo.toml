@@ -1,0 +1,9 @@
+[package]
+name = "kataglyphis_etc2_decode"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "CPU decoding of ETC2 RGB8, RGB8A1 and RGBA8 blocks for an adapter without TEXTURE_COMPRESSION_ETC2; no dependencies."
+
+[lints]
+workspace = true

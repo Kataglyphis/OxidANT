@@ -1,6 +1,7 @@
 //! The three tonemappers on an unlit card: a monotone ramp from black to white, PBR Neutral's identity, the highlights
 //! Neutral and AgX desaturate, and the dither that mixes a shallow gradient's bands without moving its mean.
 
+use kataglyphis_assets::color_lut::ColorLut;
 use kataglyphis_assets::levels::linear_to_srgb;
 use kataglyphis_webgpu_renderer::render::fxaa::FxaaMode;
 use kataglyphis_webgpu_renderer::render::ibl::half_to_f32;
@@ -202,6 +203,65 @@ fn neutral_and_agx_desaturate_a_bright_saturated_card() {
             "{tonemapper:?} kept the highlight saturated: {rgb:?} against ACES's {:?}",
             shown[0]
         );
+    }
+}
+
+/// What a table shows for a corner's colour: each channel bent its own way, then red and blue swapped.
+fn bent([r, g, b]: [f32; 3]) -> [f32; 3] {
+    [0.1 + 0.8 * b, g * g, 1.0 - r]
+}
+
+fn bent_table(size: u32) -> ColorLut {
+    let at = |index: u32| index as f32 / (size - 1) as f32;
+    let mut texels = Vec::new();
+    for (b, g, r) in
+        (0..size).flat_map(|b| (0..size).flat_map(move |g| (0..size).map(move |r| (b, g, r))))
+    {
+        let [r, g, b] = bent([at(r), at(g), at(b)]);
+        texels.push([r, g, b, 1.0]);
+    }
+    ColorLut { size, texels }
+}
+
+/// On both target kinds, at half and at full strength; a table taken away leaves the picture of before.
+#[test]
+fn a_colour_table_grades_the_encoded_picture() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let base = [0.5, 0.3, 0.1];
+    let mut renderer = plain_renderer(&gpu, &unlit_card(base, base));
+    for format in [
+        wgpu::TextureFormat::Rgba8Unorm,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+    ] {
+        let shown = |renderer: &mut ForwardRenderer| {
+            let frame = renderer.render_to_pixels_with_format(&gpu, W, H, &head_on(), format);
+            centre(&frame.expect("headless render must succeed"))
+        };
+        assert!(!renderer.color_table_loaded());
+        let plain = shown(&mut renderer);
+        renderer.set_color_table(&gpu, Some(&bent_table(33)));
+        assert!(renderer.color_table_loaded());
+        let encoded = base.map(|c| f32::from(linear_to_srgb(aces_tonemap(c))) / 255.0);
+        for strength in [1.0, 0.5, 0.0] {
+            renderer.color_table_strength = strength;
+            let graded = shown(&mut renderer);
+            let expected: [f32; 3] = std::array::from_fn(|c| {
+                255.0 * (encoded[c] + (bent(encoded)[c] - encoded[c]) * strength)
+            });
+            eprintln!("{format:?} at {strength}: {plain:?} becomes {graded:?}, for {expected:?}");
+            for (got, want) in graded.iter().zip(expected) {
+                let off = (f32::from(*got) - want).abs();
+                assert!(
+                    off <= 1.5,
+                    "{format:?} at {strength}: {graded:?}, not {expected:?}"
+                );
+            }
+        }
+        renderer.color_table_strength = 1.0;
+        renderer.set_color_table(&gpu, None);
+        assert_eq!(shown(&mut renderer), plain, "{format:?}");
     }
 }
 

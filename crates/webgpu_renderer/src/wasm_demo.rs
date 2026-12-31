@@ -11,6 +11,7 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::platform::web::{EventLoopExtWebSys, WindowExtWebSys};
 use winit::window::{Window, WindowId};
 
+use crate::app::browser_store::{BrowserStore, SETTINGS, VIEWS};
 use crate::app::library::{ModelLibrary, EMBEDDED_SCENES};
 use crate::app::{web, AppSignal, HostCaps, StudioApp};
 use crate::asset::gltf_loader::load_gltf_slice;
@@ -62,7 +63,6 @@ fn install_drop_zone(document: &web_sys::Document, slot: DroppedScene) {
                 return;
             };
             let name = file.name();
-            web::notify_page(web::PAGE_DROPPED, &name);
             let slot = Rc::clone(&slot);
             wasm_bindgen_futures::spawn_local(async move {
                 match wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await {
@@ -172,7 +172,7 @@ async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
     Ok(js_sys::Uint8Array::new(&buffer).to_vec())
 }
 
-/// The C++ engine's sky, which the docs build stages in a folder beside the page; without it the procedural sky stays.
+/// The C++ engine's sky, from its folder beside the page; without it the procedural sky stays.
 fn spawn_skybox_fetch(slot: SkyboxSlot) {
     wasm_bindgen_futures::spawn_local(async move {
         let mut files = Vec::with_capacity(SKYBOX_FACES.len());
@@ -217,6 +217,9 @@ fn spawn_app_init(slot: AppSlot, window: Arc<Window>, size: (u32, u32)) {
             name: name.to_owned(),
             path: format!("{name}.gltf (embedded)"),
         });
+        app.set_view_store(Box::new(BrowserStore(VIEWS)));
+        // Last, over the preset, the canvas's scale and the browser's docks.
+        app.set_preference_store(Box::new(BrowserStore(SETTINGS)), true);
         slot.borrow_mut().replace(app);
         web::notify_page(web::PAGE_READY, "");
         window.request_redraw();
@@ -254,6 +257,8 @@ struct DemoApp {
     egui_wants_keys: Rc<Cell<bool>>,
     /// Filled once the skybox fetch decodes all six faces.
     skybox: SkyboxSlot,
+    /// A load ran at the end of the last frame.
+    loading: bool,
 }
 
 impl ApplicationHandler for DemoApp {
@@ -299,6 +304,10 @@ impl ApplicationHandler for DemoApp {
             {
                 web::notify_page(web::PAGE_LOST, "");
             }
+            if web::load_ended(&mut self.loading, app.is_loading()) {
+                let model = app.model.as_ref().map_or("", |model| model.name.as_str());
+                web::notify_page(web::PAGE_SCENE, model);
+            }
             self.egui_wants_keys.set(app.wants_keyboard());
         }
     }
@@ -342,11 +351,23 @@ fn with_app<T>(f: impl FnOnce(&mut StudioApp) -> T) -> Result<T, JsValue> {
     })
 }
 
+/// The editor's own typeface, so the page's bar is set in it without a second download.
+#[wasm_bindgen]
+pub fn editor_font() -> js_sys::Uint8Array {
+    js_sys::Uint8Array::from(crate::ui::fonts::ROBOTO_MEDIUM)
+}
+
 /// The browser test's switch: `mode` raster, ray or path, `path` forward or deferred, clouds on or off; the spin stops.
 #[wasm_bindgen]
 pub fn set_demo_view(mode: &str, path: &str, clouds: bool) -> Result<(), JsValue> {
     let view = web::DemoView::parse(mode, path, clouds).map_err(|e| JsValue::from_str(&e))?;
     with_app(|app| app.apply_demo_view(view))
+}
+
+/// The browser test's effects, which no default draws: the computed sky, height fog and temporal anti-aliasing.
+#[wasm_bindgen]
+pub fn set_demo_effects(on: bool) -> Result<(), JsValue> {
+    with_app(|app| app.apply_demo_effects(on))
 }
 
 /// The browser test's camera: the orbit's yaw and pitch in degrees; the spin stops.
@@ -361,8 +382,8 @@ pub fn set_demo_render_scale(scale: f32) -> Result<(), JsValue> {
     with_app(|app| app.apply_demo_render_scale(scale))?.map_err(|e| JsValue::from_str(&e))
 }
 
-/// What the demo draws now: `{drawn, picked, path, clouds, skybox, fxaa, trace, detail, samples, viewport,`
-/// `model, loading, notice, layout, touch, menu_height, auto_scale, scale, camera: {yaw, pitch, radius, target}}`.
+/// What the demo draws now: `{drawn, picked, path, clouds, skybox, fxaa, effects, trace, detail, samples, viewport,`
+/// `model, loading, progress, notice, layout, touch, menu_height, auto_scale, scale, camera: {yaw, pitch, radius, target}}`.
 #[wasm_bindgen]
 pub fn demo_view() -> Result<JsValue, JsValue> {
     with_app(|app| web::report_to_js(&app.demo_report()))

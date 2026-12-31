@@ -4,11 +4,9 @@
 use crate::context::GpuContext;
 use crate::render::bind_layout;
 use crate::render::buffer_desc;
-use crate::render::occlusion::newer_readback;
 use crate::render::pipeline_desc;
+use crate::render::readback_ring::NewestReadback;
 use bytemuck::{Pod, Zeroable};
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
 #[repr(C)]
@@ -30,28 +28,8 @@ struct AabbGpu {
     max: [f32; 4],
 }
 
-/// Ring depth: two slots for frame latency 2, plus a spare so an empty poll drops no frame.
-const SLOT_COUNT: usize = 3;
-
 /// Must match `cs_main`'s `@workgroup_size(64, 1, 1)` in `gpu_cull.wgsl`.
 pub const CULL_WORKGROUP: u32 = 64;
-
-/// Map state of one readback slot, shared with the `map_async` callback.
-const MAP_PENDING: u8 = 0;
-const MAP_READY: u8 = 1;
-const MAP_FAILED: u8 = 2;
-
-struct Slot {
-    readback: wgpu::Buffer,
-    /// `Some` while a map is outstanding; the callback sets READY/FAILED, `end_frame` drains it.
-    map_state: Option<Arc<AtomicU8>>,
-    /// Primitives actually recorded into this slot (this frame's count).
-    count: u32,
-    /// Scene generation this slot was recorded under; see `GpuCulling::generation`.
-    generation: u64,
-    /// When the slot was recorded; see `occlusion::newer_readback`.
-    sequence: u64,
-}
 
 pub struct GpuCulling {
     pipeline: wgpu::ComputePipeline,
@@ -60,18 +38,9 @@ pub struct GpuCulling {
     aabb_buffer: wgpu::Buffer,
     visibility_buffer: wgpu::Buffer,
     max_primitives: usize,
-    slots: Vec<Slot>,
-    /// Slot the current frame records into.
-    current: usize,
-    /// True when this frame claimed a free slot and recorded a dispatch.
-    recording: bool,
-    /// Bumped by [`Self::reset`]; a readback from an older generation is discarded when it lands.
-    generation: u64,
+    readback: NewestReadback<()>,
     /// Latest completed readback, `true` where the primitive's centre passed the depth test.
     visibility: Vec<bool>,
-    /// Sequence of the last recorded slot, and of the newest readback applied to `visibility`.
-    sequence: u64,
-    applied_sequence: u64,
 }
 
 impl GpuCulling {
@@ -138,13 +107,8 @@ impl GpuCulling {
             aabb_buffer: aabb_buf,
             visibility_buffer: vis_buf,
             max_primitives,
-            slots: create_slots(device, max_primitives),
-            current: 0,
-            recording: false,
-            generation: 0,
+            readback: NewestReadback::new(device, "gpu_cull_readback", vis_size),
             visibility: Vec::new(),
-            sequence: 0,
-            applied_sequence: 0,
         }
     }
 
@@ -162,7 +126,6 @@ impl GpuCulling {
         inv_view_proj: &[[f32; 4]; 4],
         aabbs: &[(glam::Vec3, glam::Vec3)],
     ) -> u32 {
-        self.recording = false;
         let count = aabbs.len().min(self.max_primitives);
         if count == 0 {
             return 0;
@@ -206,7 +169,8 @@ impl GpuCulling {
             cpass.dispatch_workgroups(wg_count, 1, 1);
         }
 
-        self.copy_to_free_slot(encoder, count);
+        self.readback
+            .record(encoder, &self.visibility_buffer, count as u64 * 4, ());
         count as u32
     }
 
@@ -236,24 +200,6 @@ impl GpuCulling {
         })
     }
 
-    /// Copies `count` visibility words into a free readback slot and marks this frame as recording.
-    fn copy_to_free_slot(&mut self, encoder: &mut wgpu::CommandEncoder, count: usize) {
-        // Every slot still mapping: skip this frame's copy rather than stall.
-        if let Some(slot_index) = self.free_slot() {
-            self.current = slot_index;
-            let slot = &mut self.slots[slot_index];
-            slot.count = count as u32;
-            encoder.copy_buffer_to_buffer(
-                &self.visibility_buffer,
-                0,
-                &slot.readback,
-                0,
-                (count as u64) * 4,
-            );
-            self.recording = true;
-        }
-    }
-
     /// One u32 per tested primitive, non-zero where its box passed the depth test.
     pub fn visibility_buffer(&self) -> &wgpu::Buffer {
         &self.visibility_buffer
@@ -261,64 +207,10 @@ impl GpuCulling {
 
     /// Starts this frame's readback and drains completed slots without blocking; call after submit.
     pub fn end_frame(&mut self, device: &wgpu::Device) {
-        if self.recording {
-            let state = Arc::new(AtomicU8::new(MAP_PENDING));
-            let callback_state = Arc::clone(&state);
-            let bytes = u64::from(self.slots[self.current].count) * 4;
-            self.slots[self.current].readback.slice(..bytes).map_async(
-                wgpu::MapMode::Read,
-                move |result| {
-                    let code = if result.is_ok() {
-                        MAP_READY
-                    } else {
-                        MAP_FAILED
-                    };
-                    callback_state.store(code, Ordering::Release);
-                },
-            );
-            self.sequence += 1;
-            let slot = &mut self.slots[self.current];
-            slot.map_state = Some(state);
-            slot.generation = self.generation;
-            slot.sequence = self.sequence;
-            self.current = (self.current + 1) % SLOT_COUNT;
-            self.recording = false;
-        }
-
-        // Never a waiting poll: that would reintroduce the stall the ring exists to avoid.
-        let _ = device.poll(wgpu::PollType::Poll);
-
-        for index in 0..self.slots.len() {
-            let Some(state) = self.slots[index].map_state.as_ref() else {
-                continue;
-            };
-            match state.load(Ordering::Acquire) {
-                MAP_READY => {
-                    let count = self.slots[index].count as usize;
-                    let bytes = (count as u64) * 4;
-                    let view = self.slots[index]
-                        .readback
-                        .slice(..bytes)
-                        .get_mapped_range()
-                        .expect("readback buffer reported MAP_READY, so viewing it cannot fail");
-                    let raw: &[u32] = bytemuck::cast_slice(&view);
-                    let visibility: Vec<bool> = raw.iter().map(|&v| v != 0).collect();
-                    drop(view);
-                    self.slots[index].readback.unmap();
-                    self.slots[index].map_state = None;
-                    // A stale generation is the old scene's; never cull the new one with it.
-                    if self.slots[index].generation == self.generation
-                        && newer_readback(self.slots[index].sequence, &mut self.applied_sequence)
-                    {
-                        self.visibility = visibility;
-                    }
-                }
-                MAP_FAILED => {
-                    self.slots[index].map_state = None;
-                }
-                _ => {}
-            }
-        }
+        self.readback.end_frame(device, |(), bytes| {
+            let words = bytemuck::cast_slice::<u8, u32>(bytes);
+            self.visibility = words.iter().map(|&word| word != 0).collect();
+        });
     }
 
     /// Latest completed readback, as [`crate::render::occlusion::OcclusionQueries::visibility`].
@@ -329,29 +221,9 @@ impl GpuCulling {
     /// Forgets all readback state; call when the scene changes.
     /// Visibility is per index of the old primitive list; in-flight readbacks are discarded too.
     pub fn reset(&mut self) {
-        self.generation = self.generation.wrapping_add(1);
+        self.readback.forget();
         self.visibility.clear();
     }
-
-    /// A slot with no outstanding map, trying `current` first so the ring advances in order.
-    fn free_slot(&self) -> Option<usize> {
-        (0..SLOT_COUNT)
-            .map(|offset| (self.current + offset) % SLOT_COUNT)
-            .find(|&candidate| self.slots[candidate].map_state.is_none())
-    }
-}
-
-fn create_slots(device: &wgpu::Device, max_primitives: usize) -> Vec<Slot> {
-    let bytes = (max_primitives as u64) * 4;
-    (0..SLOT_COUNT)
-        .map(|i| Slot {
-            readback: buffer_desc::readback(device, &format!("gpu_cull_readback_{i}"), bytes),
-            map_state: None,
-            count: 0,
-            generation: 0,
-            sequence: 0,
-        })
-        .collect()
 }
 
 #[cfg(test)]

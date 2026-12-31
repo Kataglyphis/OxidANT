@@ -2,7 +2,8 @@
 
 use kataglyphis_vision_core::preprocess::LETTERBOX_FILL_VALUE;
 use kataglyphis_vision_core::{
-    parse_yolo_like_detections, preprocess_frame_into, Frame, ImageMapping, PixelFormat, ResizeMode,
+    decode, parse_yolo_like_detections, preprocess_frame_into, DecodeOptions, Detection, Frame,
+    ImageMapping, OutputLayout, PixelFormat, ResizeMode,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -115,7 +116,11 @@ fn sha256(output: &[f32]) -> String {
     for value in output {
         digest.update(value.to_le_bytes());
     }
-    format!("{:x}", digest.finalize())
+    digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn assert_digest(item: &Value, output: &[f32], label: &str) {
@@ -204,47 +209,87 @@ fn the_decode_cases_replay_with_the_contracts_class_count() {
     assert_eq!(decode["order"], "row");
     let range = &contract["output"]["class_range"];
     let class_count = (range[1].as_u64().unwrap() - range[0].as_u64().unwrap() + 1) as usize;
-    let score_tolerance = decode["score_tolerance"].as_f64().unwrap() as f32;
-    let coordinate_tolerance = decode["coordinate_tolerance"].as_f64().unwrap() as f32;
     let cases = decode["cases"].as_array().unwrap();
     assert!(!cases.is_empty());
     for case in cases {
-        let name = &case["name"];
-        let rows = case["rows"].as_array().unwrap();
-        let data: Vec<f32> = rows
-            .iter()
-            .flat_map(|row| row.as_array().unwrap().iter().map(number))
-            .collect();
+        let (shape, data) = matrix(&case["rows"], 6);
         let threshold = case["score_threshold"].as_f64().unwrap() as f32;
-        let shape = [1, rows.len(), 6];
-        let found = parse_yolo_like_detections(
-            &shape,
-            &data,
-            threshold,
-            case_mapping(case),
-            false,
+        let mapping = case_mapping(case);
+        let rows =
+            parse_yolo_like_detections(&shape, &data, threshold, mapping, false, class_count);
+        let options = DecodeOptions {
+            layout: OutputLayout::XyxyScoreClass,
+            score_threshold: threshold,
+            // End-to-end rows are never suppressed, so the strictest threshold changes nothing.
+            iou_threshold: 0.0,
             class_count,
-        )
-        .unwrap();
-        let expected = case["expected"].as_array().unwrap();
-        assert_eq!(found.len(), expected.len(), "{name}");
-        // In row order: the contract compares the list entry by entry.
-        for (found, expected) in found.iter().zip(expected) {
-            assert_eq!(
-                found.class_id,
-                expected["class"].as_i64().unwrap(),
-                "{name}"
+        };
+        assert_eq!(rows, self::decode(&shape, &data, &options, mapping));
+        assert_found(decode, case, &rows.unwrap());
+    }
+}
+
+/// `rows` as a `[1, rows, values]` output; `values` for a case without rows.
+fn matrix(rows: &Value, values: usize) -> ([usize; 3], Vec<f32>) {
+    let rows = rows.as_array().unwrap();
+    let values = rows
+        .first()
+        .map_or(values, |row| row.as_array().unwrap().len());
+    let data = rows
+        .iter()
+        .flat_map(|row| row.as_array().unwrap().iter().map(number))
+        .collect();
+    ([1, rows.len(), values], data)
+}
+
+/// `found` against a case's `expected`, entry by entry in the contract's order, within `section`'s tolerances.
+fn assert_found(section: &Value, case: &Value, found: &[Detection]) {
+    let name = &case["name"];
+    let tolerance = |key: &str| section[key].as_f64().unwrap() as f32;
+    let expected = case["expected"].as_array().unwrap();
+    assert_eq!(found.len(), expected.len(), "{name}: {found:?}");
+    for (found, expected) in found.iter().zip(expected) {
+        let class = expected["class"].as_i64().unwrap();
+        assert_eq!(found.class_id, class, "{name}");
+        let score = expected["score"].as_f64().unwrap() as f32;
+        let off = (found.score - score).abs();
+        assert!(off <= tolerance("score_tolerance"), "{name}: {found:?}");
+        let corners = [found.x1, found.y1, found.x2, found.y2];
+        for (corner, expected) in corners.iter().zip(expected["box"].as_array().unwrap()) {
+            let off = (corner - expected.as_f64().unwrap() as f32).abs();
+            assert!(
+                off <= tolerance("coordinate_tolerance"),
+                "{name}: {corners:?}"
             );
-            let score = expected["score"].as_f64().unwrap() as f32;
-            assert!((found.score - score).abs() <= score_tolerance, "{name}");
-            let corners = [found.x1, found.y1, found.x2, found.y2];
-            for (corner, expected) in corners.iter().zip(expected["box"].as_array().unwrap()) {
-                let expected = expected.as_f64().unwrap() as f32;
-                assert!(
-                    (corner - expected).abs() <= coordinate_tolerance,
-                    "{name}: {corners:?}"
-                );
-            }
         }
     }
+}
+
+#[test]
+fn the_raw_head_cases_replay_with_their_suppression() {
+    let contract = contract();
+    let raw = &contract["raw_decode"];
+    assert_eq!(raw["order"], "score");
+    let cases = raw["cases"].as_array().unwrap();
+    assert!(cases.len() >= 7, "the raw cases shrank: {}", cases.len());
+    let mut layouts = std::collections::HashSet::new();
+    for case in cases {
+        let named = case["layout"].as_str().unwrap();
+        let layout = OutputLayout::from_metadata(named).unwrap();
+        layouts.insert(named);
+        let (shape, data) = matrix(&case["output"], 0);
+        let class_count = match layout {
+            OutputLayout::CxcywhScoresByAnchor => shape[1] - 4,
+            _ => shape[2] - 5,
+        };
+        let options = DecodeOptions {
+            layout,
+            score_threshold: case["score_threshold"].as_f64().unwrap() as f32,
+            iou_threshold: raw["iou_threshold"].as_f64().unwrap() as f32,
+            class_count,
+        };
+        let found = decode(&shape, &data, &options, case_mapping(case)).unwrap();
+        assert_found(raw, case, &found);
+    }
+    assert_eq!(layouts.len(), 2, "both raw layouts have cases");
 }

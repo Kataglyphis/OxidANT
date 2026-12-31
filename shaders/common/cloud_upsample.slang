@@ -1,3 +1,4 @@
+import scene_depth;
 import volumetric_clouds;
 
 // The half-resolution cloud march brought to full resolution, for both renderers' upsample passes.
@@ -17,11 +18,11 @@ interface ICloudUpsampleTexels
 float half_texel_depth<T : ICloudUpsampleTexels>(T texels, int2 texel, int2 depthSize)
 {
     int2 last = depthSize - 1;
-    float nearest = 1.0;
+    float nearest = FAR_DEPTH;
     for (int i = 0; i < 4; i++)
     {
         int2 pixel = min(texel * 2 + int2(i & 1, i >> 1), last);
-        nearest = min(nearest, texels.scene_depth(pixel));
+        nearest = max(nearest, texels.scene_depth(pixel));
     }
     return nearest;
 }

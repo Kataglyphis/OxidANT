@@ -15,4 +15,4 @@ proptest = { workspace = true }
 # Reads ModelANT's inference-v1.json, the cases every detector of the family replays.
 serde_json = "1"
 # sha2: ModelANT's full-size frames compare by the SHA-256 of the tensor (hub CON288 (e)).
-sha2 = "0.10"
+sha2 = "0.11"

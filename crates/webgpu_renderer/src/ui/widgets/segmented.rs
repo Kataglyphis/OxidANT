@@ -64,8 +64,7 @@ impl<'a> Segmented<'a> {
         let width = self.width.unwrap_or_else(|| ui.available_width());
         let (rect, mut response) =
             ui.allocate_exact_size(vec2(width, frame_height(ui)), Sense::hover());
-        ui.painter()
-            .rect_filled(rect, theme::FRAME_RADIUS, super::frame_fill(ui));
+        ui.painter().rect_filled(rect, 0.0, super::frame_fill(ui));
         for index in 0..self.labels.len() {
             let segment = self.segment_rect(ui, rect, index);
             let clicked = self.segment(ui, response.id.with(index), segment, index, *selected);
@@ -101,14 +100,13 @@ impl<'a> Segmented<'a> {
         response
             .widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, is_selected, label));
         let painter = ui.painter();
-        let radius = (f32::from(theme::FRAME_RADIUS) - inset(ui)).max(0.0);
         if is_selected || (enabled && response.hovered()) {
             let fill = if is_selected {
                 pal::RAISED
             } else {
                 pal::FRAME_HOVER
             };
-            painter.rect_filled(rect, radius, fill);
+            painter.rect_filled(rect, 0.0, fill);
         }
         if is_selected {
             underline(ui, rect);
@@ -137,7 +135,7 @@ pub(super) fn underline(ui: &Ui, rect: Rect) {
         pos2(rect.left() + margin, rect.bottom() - thickness),
         pos2(rect.right() - margin, rect.bottom()),
     );
-    ui.painter().rect_filled(bar, thickness * 0.5, pal::ACCENT);
+    ui.painter().rect_filled(bar, 0.0, pal::ACCENT);
 }
 
 /// [`Segmented`] over the available width with every segment enabled.

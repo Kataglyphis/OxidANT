@@ -1,6 +1,7 @@
 //! glTF import with `KHR_texture_basisu` and `EXT_texture_webp`, which `gltf::import` refuses: KTX2 through
 //! `load_ktx2`, WebP through `image_decode`.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -8,7 +9,9 @@ use anyhow::Context as _;
 
 use crate::files::{self, decode_base64};
 use crate::image_decode::decode_rgba8;
+use crate::instancing;
 use crate::ktx2_loader::load_ktx2;
+use crate::material_layers;
 use crate::meshopt;
 use crate::scene::CpuTexture;
 
@@ -71,11 +74,10 @@ pub(crate) struct Parsed {
 }
 
 /// `gltf::Gltf::from_slice`, except that it accepts `KHR_texture_basisu` and `EXT_texture_webp` as required and as a
-/// texture's only source, and `KHR_mesh_quantization`, `EXT_meshopt_compression` and `KHR_meshopt_compression` as
-/// required.
+/// texture's only source, and `KHR_mesh_quantization`, `EXT_mesh_gpu_instancing`, `EXT_meshopt_compression`,
+/// `KHR_meshopt_compression` and [`material_layers`]' extensions as required.
 pub(crate) fn parse(bytes: &[u8]) -> anyhow::Result<Parsed> {
-    let gltf::Gltf { document, blob } = gltf::Gltf::from_slice_without_validation(bytes)?;
-    let mut root = document.into_json();
+    let (mut root, blob) = read_json(bytes)?;
     let image_count = root.images.len();
     let mut sources = Vec::with_capacity(root.textures.len());
     for (index, texture) in root.textures.iter_mut().enumerate() {
@@ -99,7 +101,14 @@ pub(crate) fn parse(bytes: &[u8]) -> anyhow::Result<Parsed> {
     let accepted = ImageExtension::PREFERRED.map(ImageExtension::name);
     root.extensions_required.retain(|name| {
         !accepted.contains(&name.as_str())
-            && ![QUANTIZATION, meshopt::EXTENSION, meshopt::KHR_EXTENSION].contains(&name.as_str())
+            && ![
+                QUANTIZATION,
+                instancing::EXTENSION,
+                meshopt::EXTENSION,
+                meshopt::KHR_EXTENSION,
+            ]
+            .contains(&name.as_str())
+            && !material_layers::EXTENSIONS.contains(&name.as_str())
     });
     if !root.extensions_used.iter().any(|name| name == QUANTIZATION) {
         normalize_core_tex_coords(&mut root);
@@ -114,6 +123,48 @@ pub(crate) fn parse(bytes: &[u8]) -> anyhow::Result<Parsed> {
         blob,
         sources,
     })
+}
+
+/// `gltf::Gltf::from_slice_without_validation`'s parts, a GLB's binary chunk among them. An animation channel without a
+/// node, as `KHR_animation_pointer` writes them, fails the whole file in gltf 1.4.1; here only that channel is lost.
+fn read_json(bytes: &[u8]) -> anyhow::Result<(gltf::json::Root, Option<Vec<u8>>)> {
+    use gltf::json::deserialize::{from_slice, from_value};
+    let (json, blob) = if bytes.starts_with(b"glTF") {
+        let glb = gltf::binary::Glb::from_slice(bytes)?;
+        (glb.json, glb.bin.map(Cow::into_owned))
+    } else {
+        (Cow::Borrowed(bytes), None)
+    };
+    let root = match from_slice(&json) {
+        Ok(root) => root,
+        Err(refused) => {
+            let mut value: gltf::json::Value = from_slice(&json)?;
+            let dropped = drop_channels_without_a_node(&mut value);
+            if dropped == 0 {
+                return Err(refused.into());
+            }
+            log::warn!("{dropped} glTF animation channels skipped: they target no node");
+            from_value(value)?
+        }
+    };
+    Ok((root, blob))
+}
+
+/// How many animation channels of `root` had a target without a node, now gone.
+fn drop_channels_without_a_node(root: &mut gltf::json::Value) -> usize {
+    let animations = root.get_mut("animations").and_then(|a| a.as_array_mut());
+    let mut dropped = 0;
+    for animation in animations.into_iter().flatten() {
+        if let Some(channels) = animation.get_mut("channels").and_then(|c| c.as_array_mut()) {
+            let before = channels.len();
+            channels.retain(|channel| {
+                let target = channel.get("target");
+                target.is_none_or(|target| target.get("node").is_some())
+            });
+            dropped += before - channels.len();
+        }
+    }
+    dropped
 }
 
 /// gltf-json 1.4.1's primitive hook indexes `accessors` by POSITION before validation reports it out of range: a panic.

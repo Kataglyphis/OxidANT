@@ -1,7 +1,7 @@
 # Linux x64 lane: only when and which runner; every step lives in reusable-linux.yml, the docs site in docs.yml.
 name: Linux x64 · build + test
 
-# The one lane every push to develop runs; release.yml calls it on main (third_party/ANTfrastructure/docs/branch-and-release-strategy.md).
+# Tier 1 on a PR and a develop push; nightly.yml and release.yml (on main) call the full lane (docs/ci.md#tiers).
 on:
   push:
     branches: [ "develop" ]
@@ -20,9 +20,19 @@ concurrency:
   cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 jobs:
+  # A merge that holds exactly what its green pull request tested builds nothing again (hub save-runner-time.md).
+  green-tree:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    permissions:
+      contents: read
+      actions: read
+    uses: Kataglyphis/ANTfrastructure/.github/workflows/green-tree-gate.yml@develop
+
   # No timeout-minutes: a job that calls a reusable workflow may not carry one.
   build:
     name: Linux x64
+    needs: green-tree
+    if: ${{ !cancelled() && needs.green-tree.outputs.run != 'false' }}
     uses: ./.github/workflows/reusable-linux.yml
     permissions:
       contents: read
@@ -33,26 +43,19 @@ jobs:
       platform: linux/amd64
       arch: x64
       artifact-suffix: ubuntu-26.04-x64
+      # Tier 1 keeps debug build, clippy, wasm parity and tests, the gates a change breaks; packaging, coverage and benches wait for nightly.
+      full: ${{ github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/develop') }}
     secrets:
       GHCR_PAT: ${{ secrets.GHCR_PAT }}
 
-  # In the image: its pwsh carries the pinned Pester; the Windows-only cases skip off Windows.
+  # On the bare runner: the suites need pwsh, Pester and Python, not the family image; the Windows-only cases skip off Windows.
   pester-linux:
     name: Pester suites on Linux (scripts/windows/tests)
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - name: Prepare CI host (checkout + pull the family Linux image)
-        uses: Kataglyphis/ANTfrastructure/.github/actions/prepare-linux-ci-host@develop
-        with:
-          fetch-depth: '1'
-          submodules: 'true'
-          free-disk-space: 'true'
-          pull-first: 'false'
-
-      - name: Run scripts/windows/tests under the image's Pester 6.2.0
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
-        with:
-          script: pwsh -NoProfile -File third_party/ANTfrastructure/.github/actions/run-pester-suite/Invoke-PesterSuite.ps1 -Path scripts/windows/tests -Version 6.2.0
+    # Two minutes, and a suite that reads a Windows file fails only here; a push to develop holds what its PR tested.
+    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/develop') }}
+    uses: Kataglyphis/ANTfrastructure/.github/workflows/cmake-product-pester.yml@develop
+    with:
+      runs-on: ubuntu-26.04
+      timeout-minutes: 10
+      # ThirdPartyLicenses.Tests.ps1 runs `python`.
+      pinned-python: true

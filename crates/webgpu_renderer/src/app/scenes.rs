@@ -2,17 +2,18 @@
 
 use std::sync::Arc;
 
-use glam::{Vec3, Vec4};
 use kataglyphis_render_core::load_notice;
 
 use super::framing::{self, Framing};
 use super::library::{ModelLibrary, SceneSource};
 use super::loader::{LoadOutcome, LoadProgress, SceneLoader, SceneRequest};
 use super::scene_meta::SceneMeta;
+use super::tools::SceneTools;
+use super::views::SceneViews;
 use super::StudioApp;
 use crate::scene::camera::OrbitCamera;
 use crate::scene::controller::OrbitController;
-use crate::scene::{CpuLight, CpuScene};
+use crate::scene::CpuScene;
 use crate::ui::editor::{ModelSource, SceneStatus};
 
 /// A line the status bar shows until the next load.
@@ -55,13 +56,16 @@ impl SceneState {
     }
 
     /// The editor's view of it for one pass.
-    pub(super) fn status(&self) -> SceneStatus<'_> {
+    pub(super) fn status<'a>(&'a self, views: &'a SceneViews) -> SceneStatus<'a> {
         SceneStatus {
             library: &self.library,
             loaded: self.loaded,
             loading: self.loader.progress(),
             notice: self.notice.as_ref(),
             credit: self.credit.as_deref(),
+            views: views.book.views(),
+            flying: views.book.is_flying(),
+            ..SceneStatus::empty()
         }
     }
 }
@@ -170,16 +174,26 @@ impl StudioApp {
         }
     }
 
+    /// Grades the picture with the `.cube` file at `path`; one that does not load grades nothing, and the log says why.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn load_color_table(&mut self, path: &std::path::Path) -> bool {
+        match kataglyphis_assets::color_lut::ColorLut::load(path) {
+            Ok(table) => {
+                self.renderer.set_color_table(&self.gpu, Some(&table));
+                true
+            }
+            Err(error) => {
+                log::warn!("Showing the picture ungraded: {error:#}");
+                false
+            }
+        }
+    }
+
     /// Shows `faces` as the skybox from the next frame on; the browser's fetch lands here, the native folder too.
     /// Also lights the scene with the cube: reflections, diffuse ambient and the path tracer's misses, as C++ does.
     pub fn set_skybox_faces(&mut self, faces: &crate::asset::skybox::CubemapFaces) {
         self.renderer.set_skybox(&self.gpu, faces);
-        let panorama = crate::render::ibl::EquirectImage::from_cubemap_turned(
-            faces,
-            256,
-            128,
-            self.renderer.photo_yaw(),
-        );
+        let panorama = crate::render::ibl::EquirectImage::from_cubemap(faces, 256, 128);
         self.renderer.set_environment(&self.gpu, &panorama);
     }
 
@@ -187,6 +201,8 @@ impl StudioApp {
     pub fn load_scene(&mut self, scene: CpuScene) {
         self.upload_loaded(scene, SceneMeta::default(), None);
         self.scene.loaded = None;
+        let forgotten = self.views.book.open("");
+        self.report(forgotten);
     }
 
     /// Back to the loaded scene's start view, which the user asked for, so the idle spin stays off.
@@ -211,6 +227,7 @@ impl StudioApp {
                     &outcome.name,
                     &error,
                 )));
+                self.show_pending_view(false);
                 return;
             }
         };
@@ -220,7 +237,7 @@ impl StudioApp {
         let entry = outcome.entry.and_then(|row| self.scene.library.entry(row));
         self.model = Some(match entry {
             Some(entry) => ModelSource {
-                name: entry.display.clone(),
+                name: entry.scene_name(),
                 path: entry.location.clone(),
             },
             None => ModelSource {
@@ -230,30 +247,29 @@ impl StudioApp {
         });
         self.upload_loaded(loaded.scene, loaded.meta, loaded.credit);
         self.scene.loaded = outcome.entry;
+        self.open_views();
+        self.show_pending_view(true);
     }
 
     /// A loaded scene's first directional light becomes the Sun, then the scene uploads without it.
     fn upload_loaded(&mut self, mut scene: CpuScene, meta: SceneMeta, credit: Option<String>) {
         if let Some(sun) = scene.take_sun() {
-            self.adopt_sun(&sun);
+            self.renderer.adopt_sun(&sun);
         }
         self.upload(&scene, meta);
         self.scene.credit = credit;
-        self.renderer.set_trace_source(Arc::new(scene));
+        self.trace_from(Arc::new(scene));
     }
 
-    /// The Sun takes the light's direction and colour and keeps its intensity: glTF gives lux, the renderer no exposure for it.
-    fn adopt_sun(&mut self, sun: &CpuLight) {
-        // `take_sun` hands over a unit direction only.
-        let toward = -Vec3::from_array(sun.direction);
-        let renderer = &mut self.renderer;
-        renderer.light_dir_ambient = toward.extend(renderer.light_dir_ambient.w);
-        let [red, green, blue] = sun.color;
-        renderer.light_color_intensity =
-            Vec4::new(red, green, blue, renderer.light_color_intensity.w);
+    /// The scene the renderer keeps for what it builds from it later: the tracer's hierarchies, the sky visibility.
+    /// The tools take what a click needs of it.
+    pub(super) fn trace_from(&mut self, scene: Arc<CpuScene>) {
+        self.tools = SceneTools::of_scene(&scene);
+        self.renderer.set_sky_visibility_source(Arc::clone(&scene));
+        self.renderer.set_trace_source(scene);
     }
 
-    /// The renderer takes `scene`; the camera starts at its framing and the animation clock over.
+    /// The renderer takes `scene`; the camera starts at its framing, the idle spin and the wind over.
     pub(super) fn upload(&mut self, scene: &CpuScene, meta: SceneMeta) {
         self.renderer.upload_scene(&self.gpu, scene);
         let framing = framing::frame(scene, &meta, self.renderer.scene_bounds(), &self.scene.base);
@@ -291,6 +307,8 @@ impl StudioApp {
 mod tests {
     use std::path::{Path, PathBuf};
     use std::time::Duration;
+
+    use glam::Vec3;
 
     use super::*;
     use crate::app::library::LibraryEntry;

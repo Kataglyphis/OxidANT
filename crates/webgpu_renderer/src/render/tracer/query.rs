@@ -12,8 +12,8 @@ use super::scene::TraceScene;
 pub const NO_HIT: u32 = u32::MAX;
 /// A box the ray misses enters at this distance.
 pub const FAR: f32 = 3.0e38;
-/// PBRT's `1 + 2 gamma(3)`: rounding must not miss a box a triangle lies flat in.
-const EXIT_SCALE: f32 = 1.000_000_4;
+/// 1 + 16 half ulps: a triangle can catch a ray that two of its box's slabs put 9 outside, so 6 were too few.
+const EXIT_SCALE: f32 = 1.000_001;
 /// The traversal stack: a top-level path and a bottom-level path below it.
 pub const STACK_SIZE: usize = (TLAS_MAX_DEPTH + BLAS_MAX_DEPTH) as usize;
 
@@ -62,26 +62,39 @@ pub fn box_entry(node: &BvhNode, origin: Vec3, inv: Vec3, tmin: f32, tmax: f32) 
     }
 }
 
-/// Möller-Trumbore, two-sided: the distance and the barycentrics of vertices 1 and 2, or `None`.
-pub fn intersect_triangle(o: Vec3, d: Vec3, p0: Vec3, p1: Vec3, p2: Vec3) -> Option<(f32, Vec2)> {
-    let (e1, e2) = (p1 - p0, p2 - p0);
-    let p = d.cross(e2);
-    let det = e1.dot(p);
-    if det == 0.0 {
+/// The axes turned in a ring until `axis` is z.
+fn axis_last(v: Vec3, axis: usize) -> Vec3 {
+    match axis {
+        0 => Vec3::new(v.y, v.z, v.x),
+        1 => Vec3::new(v.z, v.x, v.y),
+        _ => v,
+    }
+}
+
+/// The edge's weight, its sign the ray's side: never 0, and computed from one end for both triangles that share it.
+fn edge_side(a: Vec3, b: Vec3) -> f32 {
+    let turned = b.x < a.x || (b.x == a.x && b.y < a.y);
+    let (first, last) = if turned { (b, a) } else { (a, b) };
+    let area = first.x * last.y - first.y * last.x;
+    let area = if area == 0.0 { 1e-30 } else { area };
+    if turned {
+        -area
+    } else {
+        area
+    }
+}
+
+/// Woop, Benthin and Wald's watertight test, two-sided: the distance and the weights of vertices 1 and 2, or `None`.
+fn intersect_triangle(ray: &Frame, corners: [Vec3; 3]) -> Option<(f32, Vec2)> {
+    let [a, b, c] = corners.map(|p| ray.seen_corner(p));
+    let w = Vec3::new(edge_side(b, c), edge_side(c, a), edge_side(a, b));
+    let inside = w.min_element() > 0.0 || w.max_element() < 0.0;
+    if !inside {
         return None;
     }
-    let inv = 1.0 / det;
-    let s = o - p0;
-    let u = s.dot(p) * inv;
-    if !(0.0..=1.0).contains(&u) {
-        return None;
-    }
-    let q = s.cross(e1);
-    let v = d.dot(q) * inv;
-    if v < 0.0 || u + v > 1.0 {
-        return None;
-    }
-    Some((e2.dot(q) * inv, Vec2::new(u, v)))
+    let inv = 1.0 / (w.x + w.y + w.z);
+    let t = w.dot(Vec3::new(a.z, b.z, c.z)) * inv;
+    Some((t, Vec2::new(w.y, w.z) * inv))
 }
 
 /// Strictly closer by distance, ties broken by instance and then triangle, so any visiting order picks the same hit.
@@ -96,17 +109,35 @@ fn closer(t: f32, instance: u32, triangle: u32, best: &TraceHit) -> bool {
 #[derive(Clone, Copy)]
 struct Frame {
     origin: Vec3,
-    direction: Vec3,
     inv: Vec3,
+    /// How far a step along the longest axis moves the ray along the other two, and how much of its length that is.
+    slant: Vec3,
+    axis: usize,
 }
 
 impl Frame {
     fn new(origin: Vec3, direction: Vec3) -> Self {
+        let size = direction.abs();
+        let axis = if size.z >= size.x && size.z >= size.y {
+            2
+        } else {
+            usize::from(size.x < size.y)
+        };
+        let inv = safe_inverse(direction);
+        let (along, steep) = (axis_last(direction, axis), axis_last(inv, axis).z);
         Self {
             origin,
-            direction,
-            inv: safe_inverse(direction),
+            inv,
+            slant: Vec3::new(along.x * steep, along.y * steep, steep),
+            axis,
         }
+    }
+
+    /// A corner as the ray sees it, which stands at xy = 0; z is the distance. Every triangle that has it gets the same bits.
+    fn seen_corner(&self, p: Vec3) -> Vec3 {
+        let c = axis_last(p - self.origin, self.axis);
+        let slant = self.slant;
+        Vec3::new(c.x - slant.x * c.z, c.y - slant.y * c.z, c.z * slant.z)
     }
 }
 
@@ -268,13 +299,8 @@ impl TraceScene {
     ) -> bool {
         let tri = self.triangles[triangle as usize];
         let p = |v: u32| Vec4::from_array(self.positions[v as usize]).truncate();
-        let Some((t, barycentrics)) = intersect_triangle(
-            frame.origin,
-            frame.direction,
-            p(tri[0]),
-            p(tri[1]),
-            p(tri[2]),
-        ) else {
+        let corners = [p(tri[0]), p(tri[1]), p(tri[2])];
+        let Some((t, barycentrics)) = intersect_triangle(frame, corners) else {
             return false;
         };
         if t < tmin || !closer(t, instance, triangle, best) {
@@ -312,13 +338,10 @@ impl TraceScene {
             .truncate()
             .truncate();
         let alpha = mix(&|k| corners[k].color).w * material.base_color[3];
-        let texel = sample_nearest(
-            &self.srgb,
-            material,
-            0,
-            material.slot_uv(0, uv0.to_array(), uv1.to_array()),
-        );
-        alpha * texel.w < material.emissive_cutoff[3]
+        let uv = material.slot_uv(0, uv0.to_array(), uv1.to_array());
+        let texel_alpha = nearest_texel(&self.srgb, material, (0, 0), uv)
+            .map_or(1.0, |texel| f32::from(texel[3]) / 255.0);
+        alpha * texel_alpha < material.emissive_cutoff[3]
     }
 
     /// Every triangle of every instance, tested in the same frames as the traversal: the reference it must match.
@@ -344,18 +367,19 @@ impl TraceScene {
     }
 }
 
-/// A slot's texel at level 0, nearest, with its wrap modes; white without a layer.
-pub fn sample_nearest(
+/// A slot's texel at a mip level, nearest, with its wrap modes; none without a layer.
+pub fn nearest_texel(
     array: &LayerArray,
     material: &GpuMaterial,
-    slot: usize,
+    (slot, level): (usize, u32),
     uv: [f32; 2],
-) -> Vec4 {
+) -> Option<[u8; 4]> {
     let layer = material.layer(slot);
     if layer == NO_LAYER {
-        return Vec4::ONE;
+        return None;
     }
-    let size = array.size as f32;
+    let side = array.size >> level;
+    let size = side as f32;
     let wrap = material.wrap(slot);
     let coord = |c: f32, mode: u32| {
         let c = match mode {
@@ -363,10 +387,11 @@ pub fn sample_nearest(
             flags::WRAP_MIRROR => 1.0 - ((c * 0.5).fract().abs() * 2.0 - 1.0).abs(),
             _ => c - c.floor(),
         };
-        ((c * size) as u32).min(array.size - 1)
+        ((c * size) as u32).min(side - 1)
     };
     let (x, y) = (coord(uv[0], wrap[0]), coord(uv[1], wrap[1]));
-    let at = ((y * array.size + x) * 4) as usize;
-    let level = &array.layers[layer as usize][0];
-    Vec4::from_array([0, 1, 2, 3].map(|c| f32::from(level[at + c]) / 255.0))
+    let texels = array.layers[layer as usize][level as usize]
+        .as_chunks::<4>()
+        .0;
+    Some(texels[(y * side + x) as usize])
 }

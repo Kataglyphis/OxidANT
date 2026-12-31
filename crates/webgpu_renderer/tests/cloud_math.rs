@@ -298,17 +298,17 @@ fn the_shader_unpacks_the_box_and_steps_the_host_packs() {
             [p.mesh_scale, p.mesh_offset, p.parameters, p.light_march]
         })
         .collect();
-    let body = "var params = CloudParams_std140_0(inputs[i], inputs[i + 1u], inputs[i + 2u], inputs[i + 3u]);\n\
-                let cloud = cloud_unpack_0(&params);\n\
+    let body = "let params = CloudParams_0(inputs[i], inputs[i + 1u], inputs[i + 2u], inputs[i + 3u]);\n\
+                let cloud = clouds_from_0(params);\n\
                 outputs[o] = vec4<f32>(cloud.radius_0, f32(cloud.num_march_steps_0));\n\
                 outputs[o + 1u] = vec4<f32>(cloud.offset_0, f32(cloud.num_march_steps_to_light_0));\n\
                 outputs[o + 2u] = vec4<f32>(cloud.threshold_0, cloud.scale_0,\n\
                                             cloud.pillowness_0, cloud.cirrus_effect_0);\n\
                 outputs[o + 3u] = vec4<f32>(select(0.0, 1.0, cloud.powder_effect_0), cloud.wind_offset_0);";
     let items = [
-        extract("struct CloudParams_std140_0"),
+        extract("struct CloudParams_0"),
         extract("struct Clouds_0"),
-        extract("fn cloud_unpack_0("),
+        extract("fn clouds_from_0("),
     ];
     let results = probe(&gpu, &items, body, &inputs, (4, 4));
     assert_eq!(

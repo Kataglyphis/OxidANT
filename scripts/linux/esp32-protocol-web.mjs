@@ -34,9 +34,9 @@ for (const [i, item] of native.decode.entries()) {
   } finally {
     decoder.free();
   }
-  if (JSON.stringify(got) !== JSON.stringify(item.frames)) {
-    fail(`decode stream ${i}: ${got.length} frame(s), native ${item.frames.length}`);
-  }
+  if (got.length !== item.frames.length) fail(`decode stream ${i}: ${got.length} frame(s), native ${item.frames.length}`);
+  const at = item.frames.findIndex((frame, n) => frame !== got[n]);
+  if (at >= 0) fail(`decode stream ${i}, frame ${at}: ${got[at]}, native ${item.frames[at]}`);
 }
 
 for (const item of native.crc) {
@@ -53,6 +53,9 @@ for (const item of native.refusals) {
   }
 }
 
+if (wasm.linkRules() !== native.link_rules) fail(`link rules ${wasm.linkRules()}, native ${native.link_rules}`);
+const ended = wasm.disconnected('the port closed');
+if (ended !== native.disconnected) fail(`disconnected ${ended}, native ${native.disconnected}`);
 if (wasm.protocolVersion() !== 1) fail(`protocol version ${wasm.protocolVersion()}`);
 const frames = native.decode.reduce((n, item) => n + item.frames.length, 0);
 if (failures.length) {
@@ -60,4 +63,4 @@ if (failures.length) {
   process.exit(1);
 }
 console.log(`esp32 protocol in wasm: ${native.encode.length} frames, ${native.decode.length} split streams `
-  + `(${frames} frames), ${native.crc.length} CRCs and ${native.refusals.length} refusals as native`);
+  + `(${frames} frames with their events), ${native.crc.length} CRCs, ${native.refusals.length} refusals and the link rules as native`);

@@ -3,13 +3,11 @@
 // The owner's hard gate on function size; clippy.toml holds the limit.
 #![warn(clippy::too_many_lines)]
 
-#[cfg(any(target_os = "linux", target_os = "android", windows))]
-pub mod ort_ext;
-#[cfg(target_os = "linux")]
-pub mod ort_plugin;
-pub mod ort_plugin_eps;
-#[cfg(any(target_os = "linux", target_os = "android", windows))]
-pub mod ort_runtime;
-
 pub mod person_detection;
-pub mod provider;
+
+// Moved to the crate a C++ engine links without the detector; these paths stay for every caller of the old ones.
+#[cfg(any(target_os = "linux", windows))]
+pub use kataglyphis_ort::ort_plugin;
+#[cfg(any(target_os = "linux", target_os = "android", windows))]
+pub use kataglyphis_ort::{ort_ext, ort_runtime};
+pub use kataglyphis_ort::{ort_plugin_eps, provider};

@@ -7,7 +7,7 @@ use crate::fly_speed;
 use crate::orbit_camera::OrbitCamera;
 use crate::shadow_settings::{DEFAULT_SHADOW_DISTANCE, SHADOW_DISTANCE_RANGE};
 
-/// Far over near: more and a 32-bit depth buffer z-fights at an 8 km scene's arena.
+/// Far over near: the near plane follows the scene's size, and a scene the fixed pose needs more for is framed.
 pub const NEAR_FAR_RATIO: f32 = 50_000.0;
 /// The far plane's room beyond the scene's farthest point, so zooming out does not clip it at once.
 const FAR_MARGIN: f32 = 2.0;
@@ -358,7 +358,7 @@ pub fn orbit_reach(
     }
 }
 
-/// The fixed pose would need a far plane whose depth precision z-fights at its own near plane.
+/// The fixed pose would need a far plane past [`NEAR_FAR_RATIO`] times its own near plane.
 fn fixed_pose_far_too_large(fixed: &CppPose, centre: Vec3, half: f32) -> bool {
     let usable = fixed.near.is_finite() && fixed.near > 0.0 && fixed.eye.is_finite();
     !usable || needed_far(fixed.eye, centre, half) > fixed.near * NEAR_FAR_RATIO

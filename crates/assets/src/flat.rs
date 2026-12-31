@@ -1,25 +1,32 @@
 //! A glTF (or, through `obj::load_obj_flat`, an OBJ) flattened into the arrays BeschleunigerBallett's C++ engine draws: world-space vertices in one list,
 //! a material id per triangle, a range per primitive, and each texture's mip chain, decoded on every core: RGBA8, or a
-//! KTX2's blocks in a format the engine samples.
+//! KTX2's blocks in a format the engine samples. `LoadOptions::share_meshes` keeps a repeated mesh once.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::Path;
 
 use anyhow::Context as _;
-use glam::{Mat3, Mat4, Vec3};
+use glam::{Mat4, Vec3};
 
+use crate::animator::{Animator, Motion};
+use crate::coverage::AlphaCut;
 use crate::gltf_images::{self, ImageExtension, LocatedImage, StoredImage, TextureSource};
 use crate::gltf_loader::{self, Geometry, Imported, LoadOptions};
 use crate::image_decode;
+use crate::instancing::{can_share, check_copies, read_instances, Frame};
 use crate::levels::{self, BlockSupport, ChainFormat, TextureChain};
+use crate::mesh_levels::{self, FlatLevels};
 use crate::parallel::{self, Budget};
+use crate::rig::{FlatRig, RigBuilder, Unposed};
 use crate::scene::{
-    self, AlphaMode, CpuCameraProjection, CpuLight, CpuLightKind, CpuMaterial, CpuSampler, CpuScene,
+    self, AlphaMode, CpuAnimation, CpuCameraProjection, CpuLight, CpuLightKind, CpuMaterial,
+    CpuNode, CpuSampler, CpuScene, CpuSkin,
 };
 use crate::scene_meta::SceneMeta;
 use crate::skin;
 
-/// One vertex in the C++ `Vertex`'s field order, in world space.
+/// One vertex in the C++ `Vertex`'s field order, in world space, or in its mesh's own when its range has instances.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct FlatVertex {
@@ -45,6 +52,18 @@ pub struct FlatMaterial {
     pub emission: [f32; 3],
     pub metallic: f32,
     pub roughness: f32,
+    /// `CpuMaterial::dielectric`.
+    pub dielectric: [f32; 4],
+    /// `MaterialLayers::lobes`.
+    pub lobes: [f32; 4],
+    /// `MaterialLayers::sheen`.
+    pub sheen: [f32; 4],
+    /// `MaterialLayers::glass`.
+    pub glass: [f32; 4],
+    /// `MaterialLayers::absorption`.
+    pub absorption: [f32; 4],
+    /// `MaterialLayers::film`.
+    pub film: [f32; 4],
     /// MASK's cutoff, -1 for OPAQUE and BLEND.
     pub alpha_cutoff: f32,
     pub normal_scale: f32,
@@ -81,12 +100,20 @@ pub struct FlatTexture {
     pub srgb: bool,
 }
 
+/// How a slot reads its image: the sampler, the colour space and, for a cut-out's mask, the cut its mips keep.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct SlotRead {
+    pub(crate) sampler: CpuSampler,
+    pub(crate) srgb: bool,
+    pub(crate) cut: Option<AlphaCut>,
+}
+
 impl FlatTexture {
     /// The chain of `stored`, or for PSD and PIC its bytes for the engine's stb; `None`, with a warning, when it does
     /// not load or is over the pixel cap, which stb would not have refused.
     pub(crate) fn from_stored(
         stored: &StoredImage,
-        (sampler, srgb): (CpuSampler, bool),
+        read: SlotRead,
         what: &dyn std::fmt::Display,
         budget: &Budget,
         blocks: &BlockSupport,
@@ -94,10 +121,10 @@ impl FlatTexture {
         let texture = |chain: TextureChain, encoded: Vec<u8>| FlatTexture {
             chain,
             encoded,
-            sampler,
-            srgb: levels::reads_srgb(&stored.bytes, srgb),
+            sampler: read.sampler,
+            srgb: levels::reads_srgb(&stored.bytes, read.srgb),
         };
-        match decode_chain(stored, srgb, budget, blocks) {
+        match decode_chain(stored, read, budget, blocks) {
             Ok(Some(chain)) => Some(texture(chain, Vec::new())),
             Ok(None) => Some(texture(TextureChain::default(), stored.bytes.clone())),
             Err(err) => {
@@ -110,6 +137,19 @@ impl FlatTexture {
 
 /// `stored`'s chain, `None` for a PSD or PIC within the cap; the decode holds its bytes from `budget` meanwhile.
 fn decode_chain(
+    stored: &StoredImage,
+    read: SlotRead,
+    budget: &Budget,
+    blocks: &BlockSupport,
+) -> anyhow::Result<Option<TextureChain>> {
+    let mut chain = decode_levels(stored, read.srgb, budget, blocks)?;
+    if let (Some(chain), Some(cut)) = (&mut chain, read.cut) {
+        chain.keep_coverage(cut);
+    }
+    Ok(chain)
+}
+
+fn decode_levels(
     stored: &StoredImage,
     srgb: bool,
     budget: &Budget,
@@ -182,6 +222,14 @@ pub struct FlatRange {
     pub tri_count: usize,
     pub double_sided: bool,
     pub alpha_blended: bool,
+    /// Its first of [`FlatModel::instances`]; a mesh's ranges follow one another and name the same ones.
+    pub first_instance: usize,
+    /// How often it is drawn, by transforms that each have an inverse; 0 for once, its vertices in world space.
+    pub instance_count: usize,
+    /// Its finest of [`FlatModel::levels`]; the coarser ones follow.
+    pub first_level: usize,
+    /// How many levels it has; 0 without [`LoadOptions::level_chains`] and for what a clip moves.
+    pub level_count: usize,
 }
 
 /// A KHR_lights_punctual light in world space; `kind` is 1 point, 2 spot, 3 directional, as the shaders count.
@@ -208,7 +256,12 @@ pub struct FlatModel {
     pub material_index: Vec<u32>,
     pub materials: Vec<FlatMaterial>,
     pub textures: Vec<FlatTexture>,
+    /// What is drawn once, then what has instances, then what a clip moves.
     pub ranges: Vec<FlatRange>,
+    /// Where each shared mesh stands in the world, in node order; empty without [`LoadOptions::share_meshes`].
+    pub instances: Vec<Mat4>,
+    /// The ranges' levels of detail; empty without [`LoadOptions::level_chains`].
+    pub levels: FlatLevels,
     /// Every punctual light but the Sun.
     pub lights: Vec<FlatLight>,
     /// The first directional light, which the engine adopts as its Sun: [`crate::CpuScene::take_sun`]'s rule.
@@ -219,6 +272,8 @@ pub struct FlatModel {
     pub active_camera: Option<usize>,
     /// `asset.copyright`, else the scene folder's attribution: [`crate::scene_meta::credit`].
     pub credit: Option<String>,
+    /// The file's clips and the ranges they move; the vertices above hold the file's own pose.
+    pub rig: FlatRig,
 }
 
 /// A camera at its node's world pose.
@@ -239,43 +294,24 @@ pub fn load_flat(path: impl AsRef<Path>, options: &LoadOptions) -> anyhow::Resul
     let imported = gltf_loader::import_document(path)
         .with_context(|| format!("Failed to import glTF file: {}", path.display()))?;
     let (materials, pending) = read_materials(&imported);
-    let mut model = FlatModel {
-        materials,
-        ..FlatModel::default()
-    };
-    let source = Source {
-        imported: &imported,
-        options,
-        joints: rest_joint_matrices(&imported),
-    };
-    let mut lights = Vec::new();
-    gltf_loader::walk_nodes(&imported.document, |node, world| {
-        visit_node(&mut model, &mut lights, &source, node, world)
-    })?;
-    anyhow::ensure!(
-        !model.vertices.is_empty(),
-        "glTF file contains no triangle primitives"
-    );
-    model.sun = scene::take_sun(&mut lights).map(|sun| flat_light(&sun));
-    model.lights = lights.iter().map(flat_light).collect();
+    let mut model = flat_geometry(&imported, options, materials)?;
     let meta = read_meta(path);
     (model.cameras, model.active_camera) = flat_cameras(&imported.document, &meta);
     model.credit = scene_meta_credit(path, meta.copyright);
-    // One decode per image and colour space; a second sampler of it shares the decoded chain.
-    let mut decode_of: HashMap<(TextureSource, bool), usize> = HashMap::new();
+    // One decode per image, colour space and cut; a second sampler of it shares the decoded chain.
+    let mut decode_of: HashMap<(TextureSource, bool, Option<AlphaCut>), usize> = HashMap::new();
     let mut located: Vec<LocatedSlot> = Vec::new();
     let jobs: Vec<usize> = pending
         .iter()
         .map(|slot| {
             *decode_of
-                .entry((slot.source, slot.srgb))
+                .entry((slot.source, slot.read.srgb, slot.read.cut))
                 .or_insert_with(|| {
                     located.push(slot.locate(&imported));
                     located.len() - 1
                 })
         })
         .collect();
-    drop(source);
     // Before the chains arrive: Colosseum-gltf's 197 MiB .bin would otherwise peak beside them.
     drop(imported);
     let budget = Budget::new(DECODE_BUDGET);
@@ -344,20 +380,109 @@ fn flat_cameras(document: &gltf::Document, meta: &SceneMeta) -> (Vec<FlatCamera>
     (cameras, active)
 }
 
-/// What every node reads: the file, the load options and each skin's joint matrices at rest.
+/// What every node reads: the file with its node graph and skins, the load options, and what the clips move.
 struct Source<'a> {
     imported: &'a Imported,
     options: &'a LoadOptions,
+    nodes: Vec<CpuNode>,
+    skins: Vec<CpuSkin>,
+    /// Each skin's joint matrices at the file's pose, which the flat vertices are baked in.
     joints: Vec<Vec<Mat4>>,
+    motion: Motion<'a>,
 }
 
-/// Each skin's joint matrices at the file's pose: the engine draws no animation, so its skins keep that pose.
-fn rest_joint_matrices(imported: &Imported) -> Vec<Vec<Mat4>> {
-    let world = CpuScene::compute_world_transforms(&gltf_loader::read_nodes(&imported.document));
-    gltf_loader::read_skins(&imported.document, &imported.buffers)
-        .iter()
-        .map(|skin| skin::joint_matrices(skin, &world))
-        .collect()
+impl<'a> Source<'a> {
+    fn new(imported: &'a Imported, options: &'a LoadOptions, clips: &'a [CpuAnimation]) -> Self {
+        let nodes = gltf_loader::read_nodes(&imported.document);
+        let skins = gltf_loader::read_skins(&imported.document, &imported.buffers);
+        let world = CpuScene::compute_world_transforms(&nodes);
+        Self {
+            imported,
+            options,
+            joints: skins
+                .iter()
+                .map(|skin| skin::joint_matrices(skin, &world))
+                .collect(),
+            motion: Motion::new(&nodes, clips),
+            nodes,
+            skins,
+        }
+    }
+
+    /// `node`'s mesh and where it stands; `None` for a node without one.
+    fn mesh_use(&self, node: &gltf::Node<'a>, world: Mat4) -> anyhow::Result<Option<MeshUse<'a>>> {
+        let Some(mesh) = node.mesh() else {
+            return Ok(None);
+        };
+        let instances = read_instances(node, &self.imported.document, &self.imported.buffers)?;
+        Ok(Some(MeshUse {
+            node: node.clone(),
+            mesh,
+            world,
+            instances,
+            moves: self.moves(node),
+        }))
+    }
+
+    /// Whether a clip moves the primitives of `node`'s mesh: its joints, or without a skin itself, or its morph weights.
+    fn moves(&self, node: &gltf::Node) -> bool {
+        let placed = match node.skin().and_then(|skin| self.skins.get(skin.index())) {
+            Some(skin) => self.motion.moves_skin(skin),
+            None => self.motion.moves_node(Some(node.index())),
+        };
+        placed || self.motion.drives_weights(Some(node.index()))
+    }
+}
+
+/// The file's geometry in its own pose, its lights, and the rig that poses what its clips move.
+fn flat_geometry(
+    imported: &Imported,
+    options: &LoadOptions,
+    materials: Vec<FlatMaterial>,
+) -> anyhow::Result<FlatModel> {
+    let clips = gltf_loader::read_animations(&imported.document, &imported.buffers);
+    let source = Source::new(imported, options, &clips);
+    let (mut lights, mut uses) = (Vec::new(), Vec::new());
+    gltf_loader::walk_nodes(&imported.document, |node, world| {
+        lights.extend(gltf_loader::read_light(node, world));
+        uses.extend(source.mesh_use(node, world)?);
+        Ok(())
+    })?;
+    let mut walk = Walk::new(&source, materials, &uses);
+    for each in &uses {
+        walk.visit(each)?;
+    }
+    let Walk {
+        mut model,
+        shared,
+        moving,
+        ..
+    } = walk;
+    for (baked, run) in shared {
+        baked.append(&mut model);
+        if let Some(range) = model.ranges.last_mut() {
+            (range.first_instance, range.instance_count) = (run.start, run.len());
+        }
+    }
+    let mut rig = RigBuilder::default();
+    for (baked, unposed) in moving {
+        rig.push(model.ranges.len(), unposed);
+        baked.append(&mut model);
+    }
+    anyhow::ensure!(
+        !model.vertices.is_empty(),
+        "glTF file contains no triangle primitives"
+    );
+    model.sun = scene::take_sun(&mut lights).map(|sun| flat_light(&sun));
+    model.lights = lights.iter().map(flat_light).collect();
+    if !clips.is_empty() {
+        let graph = (&source.nodes[..], &clips[..], &source.skins[..]);
+        model.rig = rig.finish(|morphs| Animator::new(graph, morphs.into_iter(), lights));
+    }
+    if options.level_chains {
+        mesh_levels::build(&mut model);
+    }
+    Ok(model)
 }
 
 /// Every material in document order, then the neutral fallback, and the texture slots they name, still to decode.
@@ -399,7 +524,7 @@ fn share_decodes(
                 decoded[job].clone()
             };
             texture.map(|texture| FlatTexture {
-                sampler: slot.sampler,
+                sampler: slot.read.sampler,
                 ..texture
             })
         })
@@ -439,53 +564,61 @@ pub(crate) fn renumber_slots(
     textures
 }
 
-/// Dedups slots on (sources, sampler settings, colour space): an image sampled two ways gets one slot per way.
+/// Dedups slots on their sources and how they read them: an image sampled two ways gets one slot per way.
 struct Slots<'a> {
     imported: &'a Imported,
     /// The settings, not the sampler's index: two equal sampler objects, or none and a default one, share a slot.
-    keys: HashMap<(TextureSource, CpuSampler, bool), i32>,
+    keys: HashMap<(TextureSource, SlotRead), i32>,
     pending: Vec<PendingSlot>,
 }
 
 /// A slot to decode: its extensions' images, preferred, and its core one.
 struct PendingSlot {
     source: TextureSource,
-    sampler: CpuSampler,
-    srgb: bool,
+    read: SlotRead,
 }
 
 impl Slots<'_> {
     /// Base colour, metallic-roughness, normal, emissive and occlusion, in the C++ material's order.
     fn material_slots(&mut self, material: &gltf::Material) -> [i32; 5] {
         let pbr = material.pbr_metallic_roughness();
+        let cut = AlphaCut::of(
+            gltf_loader::alpha_mode(material),
+            pbr.base_color_factor()[3],
+        );
+        let mr = pbr.metallic_roughness_texture();
         [
-            self.slot(pbr.base_color_texture().map(|i| i.texture()), true),
-            self.slot(pbr.metallic_roughness_texture().map(|i| i.texture()), false),
-            self.slot(material.normal_texture().map(|i| i.texture()), false),
-            self.slot(material.emissive_texture().map(|i| i.texture()), true),
-            self.slot(material.occlusion_texture().map(|i| i.texture()), false),
+            self.slot(pbr.base_color_texture().map(|i| i.texture()), true, cut),
+            self.slot(mr.map(|i| i.texture()), false, None),
+            self.slot(material.normal_texture().map(|i| i.texture()), false, None),
+            self.slot(material.emissive_texture().map(|i| i.texture()), true, None),
+            self.slot(
+                material.occlusion_texture().map(|i| i.texture()),
+                false,
+                None,
+            ),
         ]
     }
 
-    fn slot(&mut self, texture: Option<gltf::Texture>, srgb: bool) -> i32 {
+    fn slot(&mut self, texture: Option<gltf::Texture>, srgb: bool, cut: Option<AlphaCut>) -> i32 {
         let Some(texture) = texture else {
             return -1;
         };
         let Some(&source) = self.imported.sources.get(texture.index()) else {
             return -1;
         };
-        let sampler = gltf_loader::to_cpu_sampler(&texture.sampler());
-        let key = (source, sampler, srgb);
+        let read = SlotRead {
+            sampler: gltf_loader::to_cpu_sampler(&texture.sampler()),
+            srgb,
+            cut,
+        };
+        let key = (source, read);
         if let Some(&slot) = self.keys.get(&key) {
             return slot;
         }
         let slot = self.pending.len() as i32;
         self.keys.insert(key, slot);
-        self.pending.push(PendingSlot {
-            source,
-            sampler,
-            srgb,
-        });
+        self.pending.push(PendingSlot { source, read });
         slot
     }
 }
@@ -515,8 +648,7 @@ impl PendingSlot {
         LocatedSlot {
             preferred,
             fallback,
-            sampler: self.sampler,
-            srgb: self.srgb,
+            read: self.read,
         }
     }
 }
@@ -525,8 +657,7 @@ impl PendingSlot {
 struct LocatedSlot {
     preferred: Vec<(ImageExtension, (usize, anyhow::Result<LocatedImage>))>,
     fallback: Option<(usize, anyhow::Result<LocatedImage>)>,
-    sampler: CpuSampler,
-    srgb: bool,
+    read: SlotRead,
 }
 
 impl LocatedSlot {
@@ -539,7 +670,7 @@ impl LocatedSlot {
                 .and_then(LocatedImage::load)
                 .and_then(|stored| {
                     let chain =
-                        decode_chain(&stored, self.srgb, budget, blocks)?.with_context(|| {
+                        decode_chain(&stored, self.read, budget, blocks)?.with_context(|| {
                             format!(
                                 "a {} image that is no {}",
                                 extension.name(),
@@ -549,8 +680,8 @@ impl LocatedSlot {
                     Ok(FlatTexture {
                         chain,
                         encoded: Vec::new(),
-                        sampler: self.sampler,
-                        srgb: levels::reads_srgb(&stored.bytes, self.srgb),
+                        sampler: self.read.sampler,
+                        srgb: levels::reads_srgb(&stored.bytes, self.read.srgb),
                     })
                 });
             match texture {
@@ -565,9 +696,7 @@ impl LocatedSlot {
             .map_err(|err| anyhow::anyhow!("{err:#}"))
             .and_then(LocatedImage::load)
         {
-            Ok(stored) => {
-                FlatTexture::from_stored(&stored, (self.sampler, self.srgb), &what, budget, blocks)
-            }
+            Ok(stored) => FlatTexture::from_stored(&stored, self.read, &what, budget, blocks),
             Err(err) => {
                 log::warn!("{what}: {err:#}");
                 None
@@ -585,6 +714,12 @@ pub(crate) fn flat_material(material: &CpuMaterial, ids: [i32; 5]) -> FlatMateri
         emission: material.emissive_factor,
         metallic: material.metallic_factor.clamp(0.0, 1.0),
         roughness: material.roughness_factor.clamp(0.0, 1.0),
+        dielectric: material.dielectric,
+        lobes: material.layers.lobes(),
+        sheen: material.layers.sheen(),
+        glass: material.layers.glass(material.specular.ior),
+        absorption: material.layers.absorption(),
+        film: material.layers.film(),
         alpha_cutoff: match material.alpha_mode {
             AlphaMode::Mask(cutoff) => cutoff,
             AlphaMode::Opaque | AlphaMode::Blend => -1.0,
@@ -609,63 +744,213 @@ pub(crate) fn flat_material(material: &CpuMaterial, ids: [i32; 5]) -> FlatMateri
     }
 }
 
-/// One node: its light into `lights`, then each drawable primitive in its default morph pose, baked by its world
-/// transform, or by its skin at rest.
-fn visit_node(
-    model: &mut FlatModel,
-    lights: &mut Vec<CpuLight>,
-    source: &Source,
-    node: &gltf::Node,
+/// One node's mesh, and what places it.
+struct MeshUse<'a> {
+    node: gltf::Node<'a>,
+    mesh: gltf::Mesh<'a>,
+    /// The node's world transform.
     world: Mat4,
-) -> anyhow::Result<()> {
-    lights.extend(gltf_loader::read_light(node, world));
-    let Some(mesh) = node.mesh() else {
-        return Ok(());
-    };
-    // glTF ignores a skinned mesh's node transform: its joints place it.
-    let joints = node.skin().map(|skin| {
-        source
-            .joints
-            .get(skin.index())
-            .map_or(&[][..], Vec::as_slice)
-    });
-    let world = if joints.is_some() {
-        Mat4::IDENTITY
-    } else {
-        world
-    };
-    let fallback = (model.materials.len() - 1) as u32;
-    for primitive in mesh.primitives().filter(gltf_loader::draws_triangles) {
-        let Some(mut geometry) =
-            gltf_loader::primitive_geometry(&primitive, &source.imported.buffers, source.options)?
-        else {
-            continue;
-        };
-        // The C++ engine draws no morphs, so it gets the default pose the Rust renderer starts from.
-        if let Some(weights) =
-            gltf_loader::default_morph_weights(node, geometry.morph_targets.len())
-        {
-            geometry.vertices =
-                scene::blend_morph_targets(&geometry.vertices, &geometry.morph_targets, weights);
+    /// `EXT_mesh_gpu_instancing`'s copies, in the node's space.
+    instances: Option<Vec<Mat4>>,
+    /// Whether a clip moves it.
+    moves: bool,
+}
+
+/// A mesh in one default morph pose: its index and its weights' bits, for `HashMap`.
+type MeshKey = (usize, Vec<u32>);
+
+impl MeshUse<'_> {
+    fn key(&self) -> MeshKey {
+        let weights = self.node.weights().or_else(|| self.mesh.weights());
+        let bits = weights.unwrap_or_default().iter().map(|w| w.to_bits());
+        (self.mesh.index(), bits.collect())
+    }
+
+    /// Every world transform its still mesh is drawn with. glTF ignores a skinned mesh's node: its joints place it.
+    fn places(&self) -> Vec<Mat4> {
+        match &self.instances {
+            _ if self.node.skin().is_some() => vec![Mat4::IDENTITY],
+            Some(instances) => instances.iter().map(|at| self.world * *at).collect(),
+            None => vec![self.world],
         }
-        // Nor skins: it gets the pose the Rust renderer uploads, the joints at the file's transforms.
-        if let Some(joints) = joints {
-            let vertices = &mut geometry.vertices;
-            gltf_loader::bind_influences(vertices, Some(joints.len()), primitive.index());
-            skin::rewind_mirrored_triangles(
-                vertices,
-                &mut geometry.indices,
-                joints,
-                Mat4::IDENTITY,
-            );
-            for vertex in vertices.iter_mut() {
-                *vertex = skin::skin_vertex(vertex, joints, Mat4::IDENTITY);
+    }
+
+    /// The places one stored copy can stand at: none for a mesh whose vertices a skin or a clip moves.
+    fn shareable_places(&self) -> Vec<Mat4> {
+        if self.moves || self.node.skin().is_some() {
+            return Vec::new();
+        }
+        self.places().into_iter().filter(can_share).collect()
+    }
+}
+
+/// One primitive in the file's pose, and where [`append_primitive`] places it.
+struct Baked {
+    geometry: Geometry,
+    world: Mat4,
+    material: u32,
+}
+
+impl Baked {
+    fn append(&self, model: &mut FlatModel) {
+        append_primitive(model, &self.geometry, self.world, self.material);
+    }
+}
+
+/// The node walk's output: what is drawn once goes straight into the model, shared and moving primitives go after it.
+struct Walk<'a> {
+    source: &'a Source<'a>,
+    model: FlatModel,
+    /// Each shared mesh's run of [`FlatModel::instances`], and whether it is in `shared` already.
+    runs: HashMap<MeshKey, (Range<usize>, bool)>,
+    shared: Vec<(Baked, Range<usize>)>,
+    moving: Vec<(Baked, Unposed)>,
+}
+
+impl<'a> Walk<'a> {
+    /// With `LoadOptions::share_meshes`, a mesh that `uses` places more than once gets a run of instances.
+    fn new(source: &'a Source<'a>, materials: Vec<FlatMaterial>, uses: &[MeshUse]) -> Self {
+        let mut places: Vec<(MeshKey, Vec<Mat4>)> = Vec::new();
+        let mut index_of: HashMap<MeshKey, usize> = HashMap::new();
+        for each in uses.iter().filter(|_| source.options.share_meshes) {
+            let index = *index_of.entry(each.key()).or_insert_with(|| {
+                places.push((each.key(), Vec::new()));
+                places.len() - 1
+            });
+            places[index].1.extend(each.shareable_places());
+        }
+        let mut instances = Vec::new();
+        let mut runs = HashMap::new();
+        for (key, places) in places.into_iter().filter(|(_, places)| places.len() > 1) {
+            let first = instances.len();
+            instances.extend(places);
+            runs.insert(key, (first..instances.len(), false));
+        }
+        Self {
+            source,
+            model: FlatModel {
+                materials,
+                instances,
+                ..FlatModel::default()
+            },
+            runs,
+            shared: Vec::new(),
+            moving: Vec::new(),
+        }
+    }
+
+    /// One node's drawable primitives in their default morph pose, baked by the node's transform, or its skin at rest.
+    fn visit(&mut self, each: &MeshUse) -> anyhow::Result<()> {
+        let source = self.source;
+        let joints = each.node.skin().map(|skin| {
+            let rest = source.joints.get(skin.index());
+            (skin.index(), rest.map_or(&[][..], Vec::as_slice))
+        });
+        let mut own = each.places();
+        let mut run = None;
+        if !each.moves && joints.is_none() {
+            if let Some((instances, stored)) = self.runs.get_mut(&each.key()) {
+                own.retain(|world| !can_share(world));
+                run = (!std::mem::replace(stored, true)).then(|| instances.clone());
             }
         }
-        let material = primitive.material().index().map_or(fallback, |i| i as u32);
-        append_primitive(model, &geometry, world, material);
+        if own.is_empty() && run.is_none() {
+            return Ok(());
+        }
+        let fallback = (self.model.materials.len() - 1) as u32;
+        for primitive in each.mesh.primitives().filter(gltf_loader::draws_triangles) {
+            let Some(mut geometry) = gltf_loader::primitive_geometry(
+                &primitive,
+                &source.imported.buffers,
+                source.options,
+            )?
+            else {
+                continue;
+            };
+            let joint_count = joints.map(|(_, joints)| joints.len());
+            gltf_loader::bind_influences(&mut geometry.vertices, joint_count, primitive.index());
+            if each.instances.is_some() {
+                check_copies(&own, geometry.vertices.len())?;
+            }
+            let material = primitive.material().index().map_or(fallback, |i| i as u32);
+            if each.moves {
+                self.push_moving(each, geometry, joints, material);
+                continue;
+            }
+            let weights =
+                gltf_loader::default_morph_weights(&each.node, geometry.morph_targets.len());
+            bake(&mut geometry, weights, joints.map(|(_, joints)| joints));
+            for world in &own {
+                append_primitive(&mut self.model, &geometry, *world, material);
+            }
+            if let Some(run) = &run {
+                let baked = Baked {
+                    geometry,
+                    world: Mat4::IDENTITY,
+                    material,
+                };
+                self.shared.push((baked, run.clone()));
+            }
+        }
+        Ok(())
     }
-    Ok(())
+
+    /// A primitive a clip moves, once per instance: the clip owns the node's transform, so a copy's place goes into its
+    /// vertices.
+    fn push_moving(
+        &mut self,
+        each: &MeshUse,
+        geometry: Geometry,
+        joints: Option<(usize, &[Mat4])>,
+        material: u32,
+    ) {
+        let targets = geometry.morph_targets.len();
+        let copies = match &each.instances {
+            Some(instances) => instances
+                .iter()
+                .map(|at| geometry.clone().placed(*at))
+                .collect(),
+            None => vec![geometry],
+        };
+        let world = if joints.is_some() {
+            Mat4::IDENTITY
+        } else {
+            each.world
+        };
+        let weights = gltf_loader::default_morph_weights(&each.node, targets);
+        for mut geometry in copies {
+            let unposed = Unposed {
+                node: each.node.index(),
+                vertices: geometry.vertices.clone(),
+                targets: geometry.morph_targets.clone(),
+                weights: weights.map_or_else(|| vec![0.0; targets], <[f32]>::to_vec),
+                skin: joints.map(|(skin, joints)| (skin, joints.to_vec())),
+                world,
+            };
+            bake(&mut geometry, weights, joints.map(|(_, joints)| joints));
+            let baked = Baked {
+                geometry,
+                world,
+                material,
+            };
+            self.moving.push((baked, unposed));
+        }
+    }
+}
+
+/// `geometry` at the pose the Rust renderer uploads: the file's morph weights, then its joints at the file's transforms.
+fn bake(geometry: &mut Geometry, weights: Option<&[f32]>, joints: Option<&[Mat4]>) {
+    if let Some(weights) = weights {
+        geometry.vertices =
+            scene::blend_morph_targets(&geometry.vertices, &geometry.morph_targets, weights);
+    }
+    if let Some(joints) = joints {
+        let node = Mat4::IDENTITY;
+        skin::rewind_mirrored_triangles(&geometry.vertices, &mut geometry.indices, joints, node);
+        for vertex in &mut geometry.vertices {
+            *vertex = skin::skin_vertex(vertex, joints, node);
+        }
+    }
 }
 
 /// Appends one primitive in world space; a mirroring transform reverses the winding so the front face stays front.
@@ -675,31 +960,25 @@ pub(crate) fn append_primitive(
     world: Mat4,
     material: u32,
 ) {
-    let linear = Mat3::from_mat4(world);
-    let normal_matrix = linear.inverse().transpose();
-    let mirrored = linear.determinant() < 0.0;
-    let handedness = if mirrored { -1.0 } else { 1.0 };
+    let frame = Frame::new(world);
     let vertex_base = model.vertices.len();
     model.vertices.extend(geometry.vertices.iter().map(|v| {
-        let tangent = (linear * Vec3::from_slice(&v.tangent[..3])).normalize_or_zero();
+        let v = frame.vertex(v);
         FlatVertex {
-            position: world
-                .transform_point3(Vec3::from_array(v.position))
-                .to_array(),
-            normal: (normal_matrix * Vec3::from_array(v.normal))
-                .normalize_or_zero()
-                .to_array(),
+            position: v.position,
+            normal: v.normal,
             color: v.color,
             uv0: v.uv,
-            tangent: [tangent.x, tangent.y, tangent.z, v.tangent[3] * handedness],
+            tangent: v.tangent,
             uv1: v.uv1,
         }
     }));
     let base = vertex_base as u32;
     let index_start = model.indices.len();
-    for &[a, b, c] in geometry.indices.as_chunks::<3>().0 {
-        let triangle = if mirrored { [a, c, b] } else { [a, b, c] };
-        model.indices.extend(triangle.map(|i| base + i));
+    for &corners in geometry.indices.as_chunks::<3>().0 {
+        model
+            .indices
+            .extend(frame.triangle(corners).map(|i| base + i));
     }
     let tri_start = model.material_index.len();
     let tri_count = (model.indices.len() - index_start) / 3;
@@ -716,10 +995,12 @@ pub(crate) fn append_primitive(
         tri_count,
         double_sided: flat.double_sided,
         alpha_blended: flat.alpha_mode == AlphaMode::Blend,
+        ..FlatRange::default()
     });
 }
 
-fn flat_light(light: &CpuLight) -> FlatLight {
+/// `light` as the engine reads it.
+pub(crate) fn flat_light(light: &CpuLight) -> FlatLight {
     let (kind, cos_inner, cos_outer) = match light.kind {
         CpuLightKind::Point => (1, 1.0, 1.0),
         CpuLightKind::Spot {

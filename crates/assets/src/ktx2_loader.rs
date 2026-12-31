@@ -1,9 +1,9 @@
-//! KTX2 loading: BCn, ETC2 RGBA8 and ASTC 4x4 passthrough, and Basis (ETC1S, UASTC) transcoded to BC7.
+//! KTX2 loading: BCn, ETC2 and ASTC blocks as stored, and Basis (ETC1S, UASTC) transcoded to BC7.
 //! Any other format or supercompression is an error, so callers fall back instead of rendering garbage.
 
 use anyhow::Context as _;
 
-use crate::scene::{CompressedFormat, CompressedTexture, CpuTexture};
+use crate::scene::{AstcBlock, CompressedFormat, CompressedTexture, CpuTexture};
 
 /// VkFormat values used by KTX2 for the block formats we accept.
 const VK_FORMAT_BC1_RGBA_UNORM_BLOCK: u32 = 133;
@@ -13,12 +13,26 @@ const VK_FORMAT_BC3_SRGB_BLOCK: u32 = 138;
 const VK_FORMAT_BC5_UNORM_BLOCK: u32 = 141;
 const VK_FORMAT_BC7_UNORM_BLOCK: u32 = 145;
 const VK_FORMAT_BC7_SRGB_BLOCK: u32 = 146;
+const VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK: u32 = 147;
+const VK_FORMAT_ETC2_R8G8B8_SRGB_BLOCK: u32 = 148;
+const VK_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK: u32 = 149;
+const VK_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK: u32 = 150;
 const VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK: u32 = 151;
 const VK_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK: u32 = 152;
+/// The ASTC footprints' VkFormats: each footprint's UNORM and SRGB pair follows the previous one's.
 const VK_FORMAT_ASTC_4X4_UNORM_BLOCK: u32 = 157;
-const VK_FORMAT_ASTC_4X4_SRGB_BLOCK: u32 = 158;
+
+/// The ASTC footprint of a VkFormat, and whether that VkFormat is sRGB; `None` for any other value.
+fn astc_format(vk_format: u32) -> Option<(AstcBlock, bool)> {
+    let offset = vk_format.checked_sub(VK_FORMAT_ASTC_4X4_UNORM_BLOCK)?;
+    let block = *AstcBlock::ALL.get((offset / 2) as usize)?;
+    Some((block, offset % 2 == 1))
+}
 
 fn map_format(vk_format: u32) -> Option<CompressedFormat> {
+    if let Some((block, _)) = astc_format(vk_format) {
+        return Some(CompressedFormat::Astc(block));
+    }
     match vk_format {
         VK_FORMAT_BC1_RGBA_UNORM_BLOCK | VK_FORMAT_BC1_RGBA_SRGB_BLOCK => {
             Some(CompressedFormat::Bc1RgbaUnorm)
@@ -30,11 +44,14 @@ fn map_format(vk_format: u32) -> Option<CompressedFormat> {
         VK_FORMAT_BC7_UNORM_BLOCK | VK_FORMAT_BC7_SRGB_BLOCK => {
             Some(CompressedFormat::Bc7RgbaUnorm)
         }
+        VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK | VK_FORMAT_ETC2_R8G8B8_SRGB_BLOCK => {
+            Some(CompressedFormat::Etc2Rgb8Unorm)
+        }
+        VK_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK | VK_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK => {
+            Some(CompressedFormat::Etc2Rgb8A1Unorm)
+        }
         VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK | VK_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK => {
             Some(CompressedFormat::Etc2Rgba8Unorm)
-        }
-        VK_FORMAT_ASTC_4X4_UNORM_BLOCK | VK_FORMAT_ASTC_4X4_SRGB_BLOCK => {
-            Some(CompressedFormat::Astc4x4RgbaUnorm)
         }
         _ => None,
     }
@@ -47,17 +64,22 @@ pub(crate) fn stored_format(reader: &ktx2::Reader<&[u8]>) -> Option<CompressedFo
 
 /// Whether a vkFormat declares sRGB; `None` for data formats with no colour space (BC5).
 fn declared_srgb_for(vk_format: u32) -> Option<bool> {
+    if let Some((_, srgb)) = astc_format(vk_format) {
+        return Some(srgb);
+    }
     match vk_format {
         VK_FORMAT_BC1_RGBA_SRGB_BLOCK
         | VK_FORMAT_BC3_SRGB_BLOCK
         | VK_FORMAT_BC7_SRGB_BLOCK
-        | VK_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK
-        | VK_FORMAT_ASTC_4X4_SRGB_BLOCK => Some(true),
+        | VK_FORMAT_ETC2_R8G8B8_SRGB_BLOCK
+        | VK_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK
+        | VK_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK => Some(true),
         VK_FORMAT_BC1_RGBA_UNORM_BLOCK
         | VK_FORMAT_BC3_UNORM_BLOCK
         | VK_FORMAT_BC7_UNORM_BLOCK
-        | VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK
-        | VK_FORMAT_ASTC_4X4_UNORM_BLOCK => Some(false),
+        | VK_FORMAT_ETC2_R8G8B8_UNORM_BLOCK
+        | VK_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK
+        | VK_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK => Some(false),
         _ => None,
     }
 }
@@ -78,11 +100,12 @@ pub fn validate_mip_chain(
         mips.len()
     );
 
+    let (block_w, block_h) = format.block_extent();
     let block_bytes = format.block_bytes();
     for (level, data) in mips.iter().enumerate() {
         let w = (width >> level).max(1);
         let h = (height >> level).max(1);
-        let expected = w.div_ceil(4) * h.div_ceil(4) * block_bytes;
+        let expected = w.div_ceil(block_w) * h.div_ceil(block_h) * block_bytes;
         anyhow::ensure!(
             data.len() as u32 >= expected,
             "KTX2 mip level {level} has {} bytes but a {w}x{h} block-compressed \
@@ -149,9 +172,7 @@ fn load_block_compressed(reader: &ktx2::Reader<&[u8]>) -> anyhow::Result<CpuText
         .context("KTX2 has no vkFormat and no Basis data format descriptor")?
         .value();
     let format = map_format(vk_format).with_context(|| {
-        format!(
-            "unsupported KTX2 vkFormat {vk_format} (expected BC1/3/5/7, ETC2 RGBA8 or ASTC 4x4)"
-        )
+        format!("unsupported KTX2 vkFormat {vk_format} (expected BC1/3/5/7, ETC2 or ASTC)")
     })?;
     let declared_srgb = declared_srgb_for(vk_format);
 
@@ -160,10 +181,11 @@ fn load_block_compressed(reader: &ktx2::Reader<&[u8]>) -> anyhow::Result<CpuText
 
     let width = header.pixel_width.max(1);
     let height = header.pixel_height.max(1);
-    // WebGPU creates block-compressed textures only from whole 4x4 blocks; an error lets callers fall back.
+    // WebGPU creates block-compressed textures only from whole blocks; an error lets callers fall back.
+    let (block_w, block_h) = format.block_extent();
     anyhow::ensure!(
-        width.is_multiple_of(4) && height.is_multiple_of(4),
-        "KTX2 base {width}x{height} is not whole 4x4 blocks, which WebGPU requires for block formats"
+        width.is_multiple_of(block_w) && height.is_multiple_of(block_h),
+        "KTX2 base {width}x{height} is not whole {block_w}x{block_h} blocks, which WebGPU requires for block formats"
     );
     validate_mip_chain(width, height, format, &mips)
         .context("KTX2 mip chain does not match the declared dimensions")?;
@@ -209,10 +231,20 @@ mod tests {
         );
         assert_eq!(
             map_format(VK_FORMAT_ASTC_4X4_UNORM_BLOCK),
-            Some(CompressedFormat::Astc4x4RgbaUnorm)
+            Some(CompressedFormat::Astc(AstcBlock::B4x4))
         );
-        // ETC2 RGB8 and its punch-through alpha are 8-byte blocks no CompressedFormat holds.
-        assert_eq!(map_format(147), None);
+        assert_eq!(map_format(147), Some(CompressedFormat::Etc2Rgb8Unorm));
+        assert_eq!(map_format(150), Some(CompressedFormat::Etc2Rgb8A1Unorm));
+        assert_eq!(
+            map_format(184),
+            Some(CompressedFormat::Astc(AstcBlock::B12x12))
+        );
+        assert_eq!(
+            map_format(161),
+            Some(CompressedFormat::Astc(AstcBlock::B5x5))
+        );
+        assert_eq!(map_format(185), None, "past the 14 footprints");
+        assert_eq!(map_format(156), None, "below ASTC 4x4");
         // 37 is VK_FORMAT_R8G8B8A8_UNORM: uncompressed, so no passthrough.
         assert_eq!(map_format(37), None);
         assert_eq!(map_format(0), None);

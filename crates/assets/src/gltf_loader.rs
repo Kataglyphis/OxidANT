@@ -6,11 +6,15 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use glam::{Mat4, Vec2, Vec3};
 
+use crate::accessor_check::check_channel;
+use crate::animator::Motion;
 use crate::attributes::read_f32;
+use crate::instancing::{instance_primitive, read_instances};
+use crate::material_layers::material_layers;
 use crate::scene::{
     AlphaMode, ChannelValues, CpuAnimation, CpuAnimationChannel, CpuCamera, CpuCameraProjection,
     CpuLight, CpuLightKind, CpuMaterial, CpuNode, CpuPrimitive, CpuSampler, CpuScene, CpuSkin,
-    CpuTexture, CpuTextureRef, CpuWrap, Interpolation, MorphTarget, Vertex,
+    CpuTexture, CpuTextureRef, CpuWrap, Interpolation, MorphTarget, SpecularFactors, Vertex,
 };
 use crate::{files, gltf_images, skin};
 
@@ -21,6 +25,11 @@ pub struct LoadOptions {
     pub mikktspace_tangents: bool,
     /// The block formats `load_flat` may hand a KTX2 over in; the WebGPU renderer reads none and retargets at upload.
     pub blocks: crate::levels::BlockSupport,
+    /// Whether `load_flat` stores a still mesh that is drawn more than once a single time, with its transforms in
+    /// `FlatModel::instances`; off, every copy is baked in world space.
+    pub share_meshes: bool,
+    /// Whether `load_flat` builds the levels of detail in `FlatModel::levels`; it takes seconds for a million triangles.
+    pub level_chains: bool,
 }
 
 /// [`load_gltf_with`] the default options.
@@ -119,17 +128,24 @@ fn build_scene(
     textures: Vec<Arc<CpuTexture>>,
     options: &LoadOptions,
 ) -> anyhow::Result<CpuScene> {
+    let nodes = read_nodes(&document);
+    let animations = read_animations(&document, &buffers);
+    let source = SceneSource {
+        document: &document,
+        buffers: &buffers,
+        textures: &textures,
+        options,
+        motion: Motion::new(&nodes, &animations),
+    };
     let mut scene = CpuScene {
-        nodes: read_nodes(&document),
-        animations: read_animations(&document, &buffers),
         skins: read_skins(&document, &buffers),
         cameras: read_cameras(&document),
         ..CpuScene::default()
     };
-
     walk_nodes(&document, |node, world| {
-        visit_node(node, world, &buffers, &textures, options, &mut scene)
+        source.visit(node, world, &mut scene)
     })?;
+    (scene.nodes, scene.animations) = (nodes, animations);
     rewind_mirrored_skins(&mut scene);
 
     anyhow::ensure!(
@@ -186,12 +202,15 @@ pub(crate) fn read_nodes(document: &gltf::Document) -> Vec<CpuNode> {
 }
 
 /// Every animation with at least one valid channel.
-fn read_animations(document: &gltf::Document, buffers: &[gltf::buffer::Data]) -> Vec<CpuAnimation> {
+pub(crate) fn read_animations(
+    document: &gltf::Document,
+    buffers: &[gltf::buffer::Data],
+) -> Vec<CpuAnimation> {
     let mut animations = Vec::new();
     for animation in document.animations() {
         let channels: Vec<CpuAnimationChannel> = animation
             .channels()
-            .filter_map(|channel| read_channel(&channel, buffers))
+            .filter_map(|channel| read_channel(document, &channel, buffers))
             .collect();
         let duration = channels
             .iter()
@@ -208,23 +227,36 @@ fn read_animations(document: &gltf::Document, buffers: &[gltf::buffer::Data]) ->
     animations
 }
 
-/// One channel, or `None` when unreadable or invalid; gltf checks no accessor values.
+/// One channel, or `None` when unreadable or invalid, with a warning; the rest of the file still plays.
 fn read_channel(
+    document: &gltf::Document,
     channel: &gltf::animation::Channel,
     buffers: &[gltf::buffer::Data],
 ) -> Option<CpuAnimationChannel> {
-    let reader = channel.reader(|buffer| buffers.get(buffer.index()).map(|b| &b.0[..]));
-    let times: Vec<f32> = reader.read_inputs()?.collect();
-    let values = channel_values(reader.read_outputs()?);
-    let interpolation = interpolation_of(channel.sampler().interpolation());
-    if let Err(reason) = check_keyframes(&times, &values, interpolation) {
-        log::warn!(
-            "glTF animation channel {} skipped: {reason}",
-            channel.index()
-        );
-        return None;
+    // Checked before the reader, which panics on an accessor of another format or past its view.
+    let read = check_channel(document, channel).and_then(|()| keyframes(channel, buffers));
+    match read {
+        Ok(read) => Some(read),
+        Err(reason) => {
+            log::warn!(
+                "glTF animation channel {} skipped: {reason:#}",
+                channel.index()
+            );
+            None
+        }
     }
-    Some(CpuAnimationChannel {
+}
+
+fn keyframes(
+    channel: &gltf::animation::Channel,
+    buffers: &[gltf::buffer::Data],
+) -> anyhow::Result<CpuAnimationChannel> {
+    let reader = channel.reader(|buffer| buffers.get(buffer.index()).map(|b| &b.0[..]));
+    let times: Vec<f32> = reader.read_inputs().context("it has no times")?.collect();
+    let values = channel_values(reader.read_outputs().context("it has no values")?);
+    let interpolation = interpolation_of(channel.sampler().interpolation());
+    check_keyframes(&times, &values, interpolation).map_err(anyhow::Error::msg)?;
+    Ok(CpuAnimationChannel {
         node: channel.target().node().index(),
         times,
         values,
@@ -483,9 +515,9 @@ fn texture_ref(
 }
 
 /// Every node a load draws, with its world transform: the default scene's, else the first scene's, else all.
-pub(crate) fn walk_nodes(
-    document: &gltf::Document,
-    mut visit: impl FnMut(&gltf::Node, Mat4) -> anyhow::Result<()>,
+pub(crate) fn walk_nodes<'a>(
+    document: &'a gltf::Document,
+    mut visit: impl FnMut(&gltf::Node<'a>, Mat4) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     if let Some(gltf_scene) = document
         .default_scene()
@@ -504,10 +536,10 @@ pub(crate) fn walk_nodes(
 
 /// Depth-first over the scene's node trees with an explicit stack, each node visited once with its world transform.
 /// A cycle or a second parent is invalid glTF; recursion overflowed the stack on it, and on deep chains.
-fn walk_scene(
-    gltf_scene: &gltf::Scene,
+fn walk_scene<'a>(
+    gltf_scene: &gltf::Scene<'a>,
     node_count: usize,
-    mut visit: impl FnMut(&gltf::Node, Mat4) -> anyhow::Result<()>,
+    mut visit: impl FnMut(&gltf::Node<'a>, Mat4) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     let mut visited = vec![false; node_count];
     let mut stack: Vec<(gltf::Node, Mat4)> = gltf_scene
@@ -561,42 +593,68 @@ pub(crate) fn read_light(node: &gltf::Node, world: Mat4) -> Option<CpuLight> {
     Some(cpu)
 }
 
-/// One node's light and mesh primitives, posed by its `world` transform.
-fn visit_node(
-    node: &gltf::Node,
-    world: Mat4,
-    buffers: &[gltf::buffer::Data],
-    textures: &[Arc<CpuTexture>],
-    options: &LoadOptions,
-    scene: &mut CpuScene,
-) -> anyhow::Result<()> {
-    if let Some(light) = read_light(node, world) {
-        scene.lights.push(light);
-    }
+/// The light's own name, else its node's.
+fn light_name(node: &gltf::Node) -> Arc<str> {
+    let own = node.light().and_then(|light| light.name().map(Arc::from));
+    own.unwrap_or_else(|| node.name().unwrap_or_default().into())
+}
 
-    if let Some(mesh) = node.mesh() {
+/// What the node walk of [`build_scene`] reads.
+struct SceneSource<'a> {
+    document: &'a gltf::Document,
+    buffers: &'a [gltf::buffer::Data],
+    /// Index-aligned with the document's textures.
+    textures: &'a [Arc<CpuTexture>],
+    options: &'a LoadOptions,
+    motion: Motion<'a>,
+}
+
+impl SceneSource<'_> {
+    /// One node's light and mesh primitives, posed by its `world` transform, a primitive per instance.
+    fn visit(&self, node: &gltf::Node, world: Mat4, scene: &mut CpuScene) -> anyhow::Result<()> {
+        if let Some(light) = read_light(node, world) {
+            scene.lights.push(light);
+            scene.light_names.push(light_name(node));
+        }
+        let Some(mesh) = node.mesh() else {
+            return Ok(());
+        };
         // glTF ignores a skinned mesh's node transform: its joints place it.
         let transform = if node.skin().is_some() {
             Mat4::IDENTITY
         } else {
             world
         };
+        let instances = read_instances(node, self.document, self.buffers)?;
+        let index = Some(node.index());
+        let moves = self.motion.moves_node(index) || self.motion.drives_weights(index);
         for primitive in mesh.primitives().filter(draws_triangles) {
-            if let Some(mut cpu) =
-                load_primitive(&primitive, transform, buffers, textures, options)?
-            {
-                cpu.node_index = Some(node.index());
-                cpu.skin_index = node.skin().map(|s| s.index());
-                let joint_count = node.skin().map(|skin| skin.joints().count());
-                bind_influences(&mut cpu.vertices, joint_count, primitive.index());
-                if let Some(weights) = default_morph_weights(node, cpu.morph_targets.len()) {
-                    cpu.morph_weights = weights.to_vec();
-                }
-                scene.primitives.push(cpu);
+            let Some(mut cpu) = load_primitive(
+                &primitive,
+                transform,
+                self.buffers,
+                self.textures,
+                self.options,
+            )?
+            else {
+                continue;
+            };
+            cpu.node_index = index;
+            cpu.skin_index = node.skin().map(|s| s.index());
+            let joint_count = node.skin().map(|skin| skin.joints().count());
+            bind_influences(&mut cpu.vertices, joint_count, primitive.index());
+            if let Some(weights) = default_morph_weights(node, cpu.morph_targets.len()) {
+                cpu.morph_weights = weights.to_vec();
+            }
+            match &instances {
+                Some(instances) => scene
+                    .primitives
+                    .extend(instance_primitive(&cpu, instances, moves)?),
+                None => scene.primitives.push(cpu),
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// The node's default morph weights, else its mesh's (glTF spec); `None` unless there is one per target.
@@ -743,6 +801,7 @@ fn compacted(geometry: Geometry) -> Geometry {
 }
 
 /// A primitive's vertices, triangle list and morph targets, kept together while vertices are rebuilt.
+#[derive(Clone)]
 pub(crate) struct Geometry {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
@@ -963,27 +1022,33 @@ fn read_morph_targets(
         .collect()
 }
 
+/// The file's `alphaMode`, with glTF's default cutoff.
+pub(crate) fn alpha_mode(material: &gltf::Material) -> AlphaMode {
+    match material.alpha_mode() {
+        gltf::material::AlphaMode::Opaque => AlphaMode::Opaque,
+        gltf::material::AlphaMode::Mask => AlphaMode::Mask(material.alpha_cutoff().unwrap_or(0.5)),
+        gltf::material::AlphaMode::Blend => AlphaMode::Blend,
+    }
+}
+
 /// The metallic-roughness material with each slot's texture, sampler, UV set and transform.
 pub(crate) fn load_material(
     material: &gltf::Material,
     textures: &[Arc<CpuTexture>],
 ) -> CpuMaterial {
     let pbr = material.pbr_metallic_roughness();
-    let alpha_mode = match material.alpha_mode() {
-        gltf::material::AlphaMode::Opaque => AlphaMode::Opaque,
-        gltf::material::AlphaMode::Mask => AlphaMode::Mask(material.alpha_cutoff().unwrap_or(0.5)),
-        gltf::material::AlphaMode::Blend => AlphaMode::Blend,
-    };
     let [base_uv_transform, mr_uv_transform, normal_uv_transform, emissive_uv_transform, occlusion_uv_transform] =
         slot_uv_transforms(material);
+    let specular = specular_factors(material);
     CpuMaterial {
+        name: material.name().unwrap_or_default().into(),
         base_color: pbr.base_color_factor(),
         base_uv_transform,
         mr_uv_transform,
         normal_uv_transform,
         emissive_uv_transform,
         occlusion_uv_transform,
-        alpha_mode,
+        alpha_mode: alpha_mode(material),
         metallic_factor: pbr.metallic_factor(),
         roughness_factor: pbr.roughness_factor(),
         // KHR_materials_emissive_strength folds into the factor so the shader path stays unchanged.
@@ -996,6 +1061,9 @@ pub(crate) fn load_material(
             .occlusion_texture()
             .map_or(1.0, |occ| occ.strength()),
         normal_scale: material.normal_texture().map_or(1.0, |nrm| nrm.scale()),
+        dielectric: specular.reflectance(),
+        specular,
+        layers: material_layers(material),
         double_sided: material.double_sided(),
         unlit: material.unlit(),
         base_color_texture: pbr
@@ -1015,6 +1083,26 @@ pub(crate) fn load_material(
             .occlusion_texture()
             .and_then(|info| texture_ref(&info.texture(), textures, false)),
         uv_set_mask: uv_set_mask(material),
+    }
+}
+
+/// KHR_materials_ior and KHR_materials_specular by their factors; the latter's two textures are not read.
+fn specular_factors(material: &gltf::Material) -> SpecularFactors {
+    let plain = SpecularFactors::default();
+    let ior = material.ior().unwrap_or(plain.ior);
+    let Some(specular) = material.specular() else {
+        return SpecularFactors { ior, ..plain };
+    };
+    if specular.specular_texture().is_some() || specular.specular_color_texture().is_some() {
+        log::warn!(
+            "material {:?}: the KHR_materials_specular textures are not read, only the factors",
+            material.name().unwrap_or("unnamed")
+        );
+    }
+    SpecularFactors {
+        ior,
+        factor: specular.specular_factor(),
+        color: specular.specular_color_factor(),
     }
 }
 
@@ -1204,8 +1292,8 @@ pub(crate) fn compute_tangents(vertices: &mut [Vertex], indices: &[u32], uv_set:
         let t = (tangent - n * n.dot(tangent))
             .try_normalize()
             .unwrap_or_else(|| any_perpendicular(n));
-        // Degenerate accumulation gets +1, since 0 would zero the shader's bitangent.
-        let w = if n.cross(t).dot(bitangent) < 0.0 {
+        // glTF's bitangent is a normal map's green, up the picture, where v runs down it. Degenerate ones get +1.
+        let w = if n.cross(t).dot(bitangent) > 0.0 {
             -1.0
         } else {
             1.0
@@ -1253,7 +1341,9 @@ impl bevy_mikktspace::Geometry for MikkMesh<'_> {
     ) {
         // A `None` space (degenerate corner) keeps the initialized default.
         if let Some(ts) = tangent_space {
-            self.tangents[face * 3 + vert] = ts.tangent_encoded();
+            let [x, y, z, along_v] = ts.tangent_encoded();
+            // MikkTSpace's bitangent runs along v, down the picture; glTF's is up it.
+            self.tangents[face * 3 + vert] = [x, y, z, -along_v];
         }
     }
 }
@@ -1414,8 +1504,8 @@ mod tests {
                 "tangent should be +X, got {:?}",
                 vertex.tangent
             );
-            // Right-handed UVs: handedness must be +1.
-            assert_eq!(vertex.tangent[3], 1.0, "expected +1 handedness");
+            // v runs up the quad here, so a picture's up is -Y.
+            assert_eq!(vertex.tangent[3], -1.0, "the bitangent is -Y");
         }
     }
 
@@ -1444,23 +1534,18 @@ mod tests {
     }
 
     #[test]
-    fn mirrored_uvs_flip_handedness() {
-        // Mirroring V keeps the +X tangent but makes the chart left-handed, so w must flip to -1.
-        let (mut normal, idx) = quad_with_uvs([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]);
-        compute_tangents(&mut normal, &idx, 0);
-
-        let (mut mirrored, idx) = quad_with_uvs([[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]);
-        compute_tangents(&mut mirrored, &idx, 0);
-
-        for v in &normal {
-            assert_eq!(v.tangent[3], 1.0, "unmirrored chart is right-handed");
-        }
-        for v in &mirrored {
-            assert_eq!(
-                v.tangent[3], -1.0,
-                "mirrored chart must be left-handed, got {:?}",
-                v.tangent
-            );
+    fn a_generated_bitangent_points_up_the_picture() {
+        // A picture seen upright and unmirrored, whose v runs down the quad, has +1, as in Khronos' sample files.
+        let upright = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+        let upside_down = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        for (uvs, w) in [(upright, 1.0), (upside_down, -1.0)] {
+            let (mut vertices, indices) = quad_with_uvs(uvs);
+            let (mikktspace, _, _) = generate_tangents_mikktspace(&vertices, &indices, 0)
+                .expect("mikktspace should succeed");
+            compute_tangents(&mut vertices, &indices, 0);
+            for v in vertices.iter().chain(&mikktspace) {
+                assert_eq!(v.tangent[3], w, "{uvs:?}: {:?}", v.tangent);
+            }
         }
     }
 
@@ -1487,22 +1572,6 @@ mod tests {
                 (t[0].abs() - 1.0).abs() < 1e-3 && t[1].abs() < 1e-3 && t[2].abs() < 1e-3,
                 "tangent should lie along X, got {:?}",
                 t
-            );
-            assert_eq!(t[3], 1.0, "right-handed chart -> +1 handedness");
-        }
-    }
-
-    #[test]
-    fn mikktspace_mirrored_uvs_flip_handedness() {
-        // V mirrored: handedness must flip to -1, as on the Lengyel path.
-        let (vertices, indices) = quad_with_uvs([[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]);
-        let (out_v, _, _) = generate_tangents_mikktspace(&vertices, &indices, 0)
-            .expect("mikktspace should succeed");
-        for v in &out_v {
-            assert_eq!(
-                v.tangent[3], -1.0,
-                "mirrored chart must be left-handed, got {:?}",
-                v.tangent
             );
         }
     }

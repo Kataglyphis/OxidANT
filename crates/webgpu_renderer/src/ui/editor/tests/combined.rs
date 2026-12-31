@@ -1,6 +1,8 @@
 //! The rows the three renderer features share once merged: one Render menu, one Renderer and Sky tab, both eyes.
 
 use egui::{vec2, MouseWheelSource, MouseWheelUnit, TouchPhase};
+use kataglyphis_render_core::debug_lines::{LineSet, LineSets};
+use kataglyphis_render_core::debug_view::DebugView;
 
 use super::settings::switch_of;
 use super::*;
@@ -23,7 +25,7 @@ fn text_and_clip(studio: &mut Harness, text: &str) -> Option<(Rect, Rect)> {
 }
 
 #[test]
-fn the_render_menu_holds_the_raster_path_radios_and_the_frustum_culling_switch() {
+fn the_render_menu_holds_the_raster_paths_and_the_frustum_culling_switch() {
     let mut studio = Harness::new((1600.0, 900.0), 1.0);
     studio.frame(Vec::new());
     click_text(&mut studio, "Render");
@@ -45,14 +47,14 @@ fn the_render_menu_holds_the_raster_path_radios_and_the_frustum_culling_switch()
     assert_eq!(studio.settings.raster_path, RasterPath::Deferred);
     assert!(
         !studio.settings.frustum_culling,
-        "the radio left culling alone"
+        "the path left culling alone"
     );
 }
 
 #[test]
 fn the_renderer_tab_switches_the_raster_path_and_frustum_culling_together() {
     // Tall enough for the culling sections below POST.
-    let mut studio = Harness::new((1600.0, 1100.0), 1.0);
+    let mut studio = Harness::new((1600.0, 2800.0), 1.0);
     studio.editor.select(SceneObject::Renderer);
     studio.frame(Vec::new());
     click_text(&mut studio, "Deferred");
@@ -81,12 +83,40 @@ fn the_renderer_tab_picks_fxaa_in_every_mode() {
     assert_eq!(studio.settings.fxaa, FxaaMode::Always);
 }
 
+/// The temporal mean runs in place of FXAA, whose row then rests, and rests itself while the path tracer averages.
+#[test]
+fn the_renderer_tab_switches_temporal_anti_aliasing_in_place_of_fxaa() {
+    use crate::render::fxaa::FxaaMode;
+    let mut studio = Harness::new((1600.0, 900.0), 1.0);
+    studio.editor.select(SceneObject::Renderer);
+    studio.stats.drawn_mode = RenderMode::Raster;
+    studio.frame(Vec::new());
+    let knob = switch_of(&mut studio, "Temporal AA");
+    for on in [true, false] {
+        studio.frame(click(knob.x, knob.y));
+        assert_eq!(studio.settings.temporal, on);
+        click_text(&mut studio, "Deferred only");
+        let picked = if on {
+            FxaaMode::Always
+        } else {
+            FxaaMode::Deferred
+        };
+        assert_eq!(studio.settings.fxaa, picked, "temporal {on}");
+    }
+    studio.stats.drawn_mode = RenderMode::PathTraced;
+    studio.frame(click(knob.x, knob.y));
+    assert!(
+        !studio.settings.temporal,
+        "the path tracer averages by itself"
+    );
+}
+
 /// The POST rows pick the tonemapper by the C++ editor's names and switch the dither.
 #[test]
 fn the_renderer_tab_picks_the_tonemapper_and_switches_the_dither() {
     use crate::render::tonemap::Tonemapper;
     // Tall, so the POST rows below path tracing are on screen.
-    let mut studio = Harness::new((1600.0, 2400.0), 1.0);
+    let mut studio = Harness::new((1600.0, 2800.0), 1.0);
     studio.editor.select(SceneObject::Renderer);
     studio.frame(Vec::new());
     assert_eq!(studio.settings.tonemapper, Tonemapper::Aces);
@@ -105,9 +135,48 @@ fn the_renderer_tab_picks_the_tonemapper_and_switches_the_dither() {
     assert!(!studio.settings.dither, "the switch turns it off");
 }
 
+/// The HDR rows wait for a surface that offers it.
+#[test]
+fn the_renderer_tab_switches_hdr_where_the_surface_has_it() {
+    let mut studio = Harness::new((1600.0, 2600.0), 1.0);
+    studio.editor.select(SceneObject::Renderer);
+    for offered in [false, true] {
+        studio.device.hdr = offered;
+        studio.frame(Vec::new());
+        let knob = super::settings::switch_of(&mut studio, "HDR");
+        studio.frame(click(knob.x, knob.y));
+        assert_eq!(studio.settings.hdr.enabled, offered);
+    }
+    // Digits no other row shows.
+    studio.settings.hdr.paper_white = 137.0;
+    studio.frame(Vec::new());
+    let middle = studio.text_rect("137").expect("the row stands").center();
+    studio.frame(click(middle.x, middle.y));
+    let white = studio.settings.hdr.paper_white;
+    assert!((white - 290.0).abs() < 15.0, "{white}");
+}
+
+/// The Grade slider waits for a table; a click on its middle then takes half of the grade.
+#[test]
+fn the_renderer_tab_sets_how_much_a_loaded_table_grades() {
+    let mut studio = Harness::new((1600.0, 2800.0), 1.0);
+    studio.editor.select(SceneObject::Renderer);
+    // Digits no other row shows.
+    studio.settings.color_table_strength = 0.37;
+    for (loaded, expected) in [(false, 0.37), (true, 0.5)] {
+        studio.stats.color_table = loaded;
+        studio.frame(Vec::new());
+        let middle = studio.text_rect("0.37").expect("the row stands").center();
+        studio.frame(click(middle.x, middle.y));
+        let strength = studio.settings.color_table_strength;
+        assert!((strength - expected).abs() < 0.03, "{loaded}: {strength}");
+    }
+}
+
 #[test]
 fn the_sky_tab_switches_the_skybox_and_the_clouds_apart() {
-    let mut studio = Harness::new((1600.0, 900.0), 1.0);
+    // Tall enough for the clouds' rows: a scroll bar that comes in moves the switches.
+    let mut studio = Harness::new((1600.0, 1400.0), 1.0);
     studio.editor.select(SceneObject::Skybox);
     studio.frame(Vec::new());
     for section in ["SKYBOX", "ENVIRONMENT", "CLOUDS"] {
@@ -213,7 +282,7 @@ fn a_traced_frame_disables_the_raster_path_rows() {
     for drawn in [RenderMode::Raster, RenderMode::PathTraced] {
         let mut tab = drawing(drawn, SceneObject::Renderer);
         click_text(&mut tab, "Deferred");
-        // The Model tab has no "Deferred" of its own, so the click lands on the menu's radio.
+        // The Model tab has no "Deferred" of its own, so the click lands on the menu's entry.
         let mut menu = drawing(drawn, SceneObject::Model);
         click_text(&mut menu, "Render");
         click_text(&mut menu, "Deferred");
@@ -225,4 +294,99 @@ fn a_traced_frame_disables_the_raster_path_rows() {
         let picked = (tab.settings.raster_path, menu.settings.raster_path);
         assert_eq!(picked, (expected, expected), "drawing {drawn:?}");
     }
+}
+
+/// Too many views for a switch: the DEBUG row drops them down, and says what the chosen one leaves out.
+#[test]
+fn the_renderer_tab_picks_a_debug_view_and_the_chip_names_it() {
+    // Tall enough for the section below culling, with the list under it.
+    let mut studio = Harness::new((1600.0, 2800.0), 1.0);
+    studio.editor.select(SceneObject::Renderer);
+    studio.frame(Vec::new());
+    assert_eq!(studio.settings.debug_view, DebugView::Off);
+    let without =
+        "Without light, sky, clouds, fog, bloom, exposure, tonemapper and temporal AA or FXAA.";
+    assert!(studio.text_rect(without).is_none());
+    // FXAA has an "Off" too, so the row's control is found by its line.
+    let row = studio.text_rect("Debug view").expect("the row");
+    let list = row.center() + vec2(150.0, 0.0);
+    studio.frame(click(list.x, list.y));
+    // A new popup lays out in an invisible sizing pass first.
+    studio.frame(Vec::new());
+    for view in DebugView::ALL.into_iter().filter(|view| view.is_on()) {
+        assert!(studio.text_rect(view.label()).is_some(), "{view:?}");
+    }
+    click_text(&mut studio, "Shadow cascades");
+    assert_eq!(studio.settings.debug_view, DebugView::ShadowCascades);
+    studio.frame(Vec::new());
+    assert!(studio.text_rect(without).is_some());
+    assert!(studio
+        .text_rect("Raster  ·  Forward  ·  Shadow cascades")
+        .is_some());
+}
+
+/// Each kind of line has its own switch below the debug view, and a traced frame says that no culling changes it.
+#[test]
+fn the_renderer_tab_switches_each_kind_of_debug_line_by_itself() {
+    let mut studio = Harness::new((1600.0, 2800.0), 1.0);
+    studio.editor.select(SceneObject::Renderer);
+    studio.frame(Vec::new());
+    assert_eq!(studio.settings.debug_lines, LineSets::NONE);
+    let mut expected = LineSets::NONE;
+    let press = |studio: &mut Harness, set: LineSet| {
+        let knob = switch_of(studio, set.label());
+        studio.frame(click(knob.x, knob.y));
+    };
+    for set in LineSet::ALL {
+        press(&mut studio, set);
+        expected = expected.with(set, true);
+        assert_eq!(studio.settings.debug_lines, expected, "{set:?}");
+    }
+    let none = "The traced modes cull nothing, so nothing is left out.";
+    studio.frame(Vec::new());
+    assert!(studio.text_rect(none).is_none(), "raster culls");
+    studio.stats.drawn_mode = RenderMode::RayTraced;
+    studio.frame(Vec::new());
+    assert!(studio.text_rect(none).is_some());
+    for set in LineSet::ALL {
+        press(&mut studio, set);
+        expected = expected.with(set, false);
+        assert_eq!(studio.settings.debug_lines, expected, "{set:?}");
+    }
+    studio.frame(Vec::new());
+    assert!(studio.text_rect(none).is_none(), "no view is held");
+}
+
+/// The Memory tab shows the report's bytes, or says that there is none, and the host reads it only while it is open.
+#[test]
+fn the_memory_tab_shows_the_report_or_that_there_is_none() {
+    use crate::render::gpu_memory::GpuMemory;
+    let mut studio = Harness::new((1600.0, 900.0), 1.0);
+    assert!(!studio.editor.shows_memory(), "Performance is open");
+    studio.stats.pass_targets = 3 << 20;
+    studio.frame(Vec::new());
+    click_text(&mut studio, "Memory");
+    assert!(studio.editor.shows_memory());
+    for text in [
+        "wgpu reports no memory on Vulkan",
+        "Pass targets",
+        "3.0 MiB",
+    ] {
+        assert!(studio.text_rect(text).is_some(), "{text}");
+    }
+    studio.stats.memory = Some(GpuMemory {
+        allocated: 40 << 20,
+        reserved: 64 << 20,
+        allocations: 12,
+        blocks: 2,
+        largest: vec![("vertices".to_owned(), 25 << 20)],
+    });
+    for text in ["40.0 MiB", "64.0 MiB", "vertices", "25.0 MiB"] {
+        assert!(studio.text_rect(text).is_some(), "{text}");
+    }
+    studio.editor.prefs.show_profiler = false;
+    assert!(!studio.editor.shows_memory(), "the dock is closed");
+    studio.editor.prefs.show_profiler = true;
+    studio.editor.set_visible(false);
+    assert!(!studio.editor.shows_memory(), "the editor is hidden");
 }

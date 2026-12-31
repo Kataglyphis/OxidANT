@@ -42,18 +42,19 @@ float geometry_smith_k(float n_dot_v, float n_dot_l, float k)
     return g1 * g2;
 }
 
-// Schlick Fresnel. cos_theta: dot(H, V), f0: reflectance at normal incidence.
-float3 fresnel_schlick(float cos_theta, float3 f0)
+// Schlick Fresnel. cos_theta: dot(H, V); every reflectance here: rgb at normal incidence, a at grazing angles.
+float3 fresnel_schlick(float cos_theta, float4 reflectance)
 {
-    return f0 + (float3(1.0) - f0) * pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
+    return reflectance.rgb + (float3(reflectance.a) - reflectance.rgb) * pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
 }
 
 // The single-scatter GGX lobe D G F / (4 n.v n.l) with Smith remap k, what the multiple-scattering gain completes.
-float3 ggx_single_scatter(float n_dot_v, float n_dot_l, float n_dot_h, float h_dot_v, float roughness, float3 f0, float k)
+float3 ggx_single_scatter(float n_dot_v, float n_dot_l, float n_dot_h, float h_dot_v, float roughness, float4 reflectance,
+    float k)
 {
     float d = distribution_ggx(n_dot_h, roughness);
     float g = geometry_smith_k(n_dot_v, n_dot_l, k);
-    float3 f = fresnel_schlick(h_dot_v, f0);
+    float3 f = fresnel_schlick(h_dot_v, reflectance);
     return (d * g * f) / max(4.0 * n_dot_v * n_dot_l, 1e-6);
 }
 
@@ -77,26 +78,26 @@ float2 ggx_energy_coordinates(float n_dot_v, float roughness)
     return (c - low) / (float2(1.0) - low);
 }
 
-// brdf_sampled's single-scatter directional albedo split by Schlick's Fresnel: f0 * x + y, x + y at F = 1.
+// brdf_sampled's single-scatter directional albedo split by Schlick's Fresnel: rgb * x + a * y, x + y at F = 1.
 float2 ggx_energy(float n_dot_v, float roughness)
 {
     return ggx_energy_fit(ggx_energy_coordinates(n_dot_v, roughness));
 }
 
-// Turquin 2019: the lobe scaled so a white metal's albedo is 1; f0 stands in for the average Fresnel of what scatters again.
-float3 multiscatter_gain(float2 energy, float3 f0)
+// Turquin 2019: the lobe scaled so a white metal's albedo is 1; rgb stands in for the average Fresnel of what scatters again.
+float3 multiscatter_gain(float2 energy, float4 reflectance)
 {
-    return float3(1.0) + f0 * (1.0 / max(energy.x + energy.y, 1e-3) - 1.0);
+    return float3(1.0) + reflectance.rgb * (1.0 / max(energy.x + energy.y, 1e-3) - 1.0);
 }
 
 // The compensated specular lobe's directional albedo E_spec(mu); the diffuse lobe takes 1 - E_spec of the light.
-float3 specular_albedo(float2 energy, float3 f0)
+float3 specular_albedo(float2 energy, float4 reflectance)
 {
-    return multiscatter_gain(energy, f0) * (f0 * energy.x + energy.y);
+    return multiscatter_gain(energy, reflectance) * (reflectance.rgb * energy.x + reflectance.a * energy.y);
 }
 
 // Compensated Cook-Torrance with remap k + Lambert scaled by (1 - E_spec)(1 - metallic), times radiance and n.l.
-float3 brdf_smith_k(float3 n, float3 v, float3 l, float3 albedo, float metallic, float roughness, float3 f0,
+float3 brdf_smith_k(float3 n, float3 v, float3 l, float3 albedo, float metallic, float roughness, float4 reflectance,
     float3 radiance, float k, float2 energy)
 {
     // energy is ggx_energy(dot(n, v), roughness): one evaluation per shading point serves all of its lights.
@@ -108,10 +109,11 @@ float3 brdf_smith_k(float3 n, float3 v, float3 l, float3 albedo, float metallic,
 
     // The NDF's floor, shared with smith_k_* and the energy fit: a lobe below it outgrew its gain (a white metal 1.21).
     float r = max(roughness, MIN_ROUGHNESS);
-    float3 single = ggx_single_scatter(n_dot_v, n_dot_l, n_dot_h, h_dot_v, r, f0, k);
+    float3 single = ggx_single_scatter(n_dot_v, n_dot_l, n_dot_h, h_dot_v, r, reflectance, k);
     // brdf_sampled's energy for every remap: the analytic remap's extra masking shapes a highlight, it loses no bounce.
-    float3 specular = multiscatter_gain(energy, f0) * single;
-    float3 diffuse = saturate(float3(1.0) - specular_albedo(energy, f0)) * (1.0 - metallic) * lambert_diffuse(albedo);
+    float3 specular = multiscatter_gain(energy, reflectance) * single;
+    float3 diffuse = saturate(float3(1.0) - specular_albedo(energy, reflectance)) * (1.0 - metallic)
+                     * lambert_diffuse(albedo);
     return (diffuse + specular) * radiance * n_dot_l;
 }
 
@@ -123,15 +125,16 @@ float3 brdf_direct(
     float3 albedo,
     float metallic,
     float roughness,
-    float3 f0,
+    float4 reflectance,
     float3 radiance,
     float2 energy)
 {
-    return brdf_smith_k(n, v, l, albedo, metallic, roughness, f0, radiance, smith_k_analytic(roughness), energy);
+    return brdf_smith_k(n, v, l, albedo, metallic, roughness, reflectance, radiance, smith_k_analytic(roughness), energy);
 }
 
 // brdf_direct's f n.l under a unit light for a direction a path sampled, with the sampled remap; NEE keeps brdf_direct.
-float3 brdf_sampled(float3 n, float3 v, float3 l, float3 albedo, float metallic, float roughness, float3 f0, float2 energy)
+float3 brdf_sampled(float3 n, float3 v, float3 l, float3 albedo, float metallic, float roughness, float4 reflectance,
+    float2 energy)
 {
-    return brdf_smith_k(n, v, l, albedo, metallic, roughness, f0, float3(1.0), smith_k_sampled(roughness), energy);
+    return brdf_smith_k(n, v, l, albedo, metallic, roughness, reflectance, float3(1.0), smith_k_sampled(roughness), energy);
 }

@@ -2,10 +2,15 @@
 
 mod camera;
 mod clouds;
+mod fog;
+mod lights;
+mod material;
 mod model;
+mod particles;
 mod renderer;
 mod sky;
 mod sun;
+mod traced_occlusion;
 
 use egui::{vec2, Align, Layout, RichText, ScrollArea, Sense, TextStyle, Ui};
 
@@ -33,7 +38,10 @@ pub(super) fn show(ui: &mut Ui, editor: &mut Editor, cx: &mut EditorContext<'_>)
         .auto_shrink(false)
         .id_salt("inspector_body")
         .show(ui, |ui| match object.tab() {
-            InspectorTab::Model => model::show(ui, cx),
+            InspectorTab::Model => {
+                let rows = (&mut editor.light, &mut editor.emitter);
+                model::show(ui, cx, rows, &mut editor.actions);
+            }
             InspectorTab::Sun => sun::show(ui, cx),
             InspectorTab::Camera => camera::show(ui, cx, &mut editor.actions),
             InspectorTab::Sky => sky::show(ui, cx),
@@ -49,6 +57,7 @@ pub(super) fn subtitle(object: SceneObject, cx: &EditorContext<'_>) -> String {
             .map_or_else(|| "No model".to_owned(), |m| m.name.clone()),
         SceneObject::Sun => "Directional light".to_owned(),
         SceneObject::Camera => "Perspective".to_owned(),
+        SceneObject::Skybox if cx.settings.atmosphere.enabled => "Atmosphere".to_owned(),
         SceneObject::Skybox if cx.stats.cubemap => "Cube map".to_owned(),
         SceneObject::Skybox => "Procedural".to_owned(),
         SceneObject::Clouds => "Volumetric".to_owned(),

@@ -779,6 +779,7 @@ fn a_bc1_texture_colours_the_cube_in_both_traced_modes() {
         samples_per_pixel: 4,
         max_bounces: 1,
         furnace: None,
+        ..TraceSettings::default()
     };
     let built = renderer
         .tracer_mut()

@@ -21,6 +21,12 @@ fn pending(cx: &EditorContext<'_>) -> Option<RenderMode> {
 /// Why a traced pick still draws raster, for the switch's tooltip and the Renderer tab.
 pub(super) fn pending_note(cx: &EditorContext<'_>) -> Option<String> {
     let label = RENDER_MODES[pending(cx)?.index()];
+    // Also while its BVH is built, which would not bring it back either.
+    if cx.settings.debug_view.is_on() {
+        return Some(format!(
+            "{label} rasters: a debug view is drawn by the rasteriser."
+        ));
+    }
     if let Some(why) = &cx.stats.trace_fallback {
         return Some(format!("{label} rasters: {why}."));
     }
@@ -54,7 +60,10 @@ pub(super) fn mode_switch(
 /// The C++ chip's label for what is drawn; raster names its path, and standing in for a traced pick says how far its BVH is.
 pub(super) fn chip_label(cx: &EditorContext<'_>) -> String {
     let trace = cx.settings.trace;
-    let raster = format!("Raster  ·  {}", cx.settings.raster_path.label());
+    let mut raster = format!("Raster  ·  {}", cx.settings.raster_path.label());
+    if cx.settings.debug_view.is_on() {
+        raster = format!("{raster}  ·  {}", cx.settings.debug_view.label());
+    }
     match cx.stats.drawn_mode {
         RenderMode::RayTraced => "Ray traced".to_owned(),
         RenderMode::PathTraced => {
@@ -70,6 +79,7 @@ pub(super) fn chip_label(cx: &EditorContext<'_>) -> String {
         }
         RenderMode::Raster => match (pending(cx), &cx.stats.trace) {
             (None, _) => raster,
+            (Some(_), _) if cx.settings.debug_view.is_on() => raster,
             (Some(_), _) if cx.stats.trace_fallback.is_some() => {
                 format!("{raster}  ·  accumulation too large, rastering")
             }
@@ -225,6 +235,23 @@ mod tests {
             host.with(|cx| pending_note(cx)).as_deref(),
             Some("Path traced rasters: a 9000 x 9000 accumulation needs 1296000000 bytes.")
         );
+    }
+
+    #[test]
+    fn a_debug_view_names_itself_and_says_why_a_traced_pick_rasters() {
+        use kataglyphis_render_core::debug_view::DebugView;
+        for trace in [building(0.5), TraceStatus::Ready(Default::default())] {
+            let mut host = Host::new(RenderMode::PathTraced, RenderMode::Raster, trace);
+            host.settings.debug_view = DebugView::Roughness;
+            assert_eq!(
+                host.with(|cx| chip_label(cx)),
+                "Raster  ·  Forward  ·  Roughness"
+            );
+            assert_eq!(
+                host.with(|cx| pending_note(cx)).as_deref(),
+                Some("Path traced rasters: a debug view is drawn by the rasteriser.")
+            );
+        }
     }
 
     /// The switch over 300 points; returns the pick after a frame that clicks `segment`, if any.

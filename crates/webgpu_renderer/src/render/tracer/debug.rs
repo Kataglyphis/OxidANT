@@ -56,10 +56,11 @@ impl DebugHit {
     }
 }
 
-/// The two debug kernels and their own bind group layout (group 0); the scene is group 1.
+/// The debug kernels and their own bind group layout (group 0); the scene is group 1.
 pub struct TraceDebugPass {
     closest: wgpu::ComputePipeline,
     any: wgpu::ComputePipeline,
+    surfaces: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
 }
 
@@ -100,6 +101,7 @@ impl TraceDebugPass {
         Self {
             closest: pipeline("cs_trace_closest"),
             any: pipeline("cs_trace_any"),
+            surfaces: pipeline("cs_count_surfaces"),
             layout,
         }
     }
@@ -133,6 +135,22 @@ impl TraceDebugPass {
             .0
             .iter()
             .map(|r| r[0][0] > 0.5)
+            .collect())
+    }
+
+    /// How many triangles each ray meets, whatever their alpha.
+    pub fn count_surfaces(
+        &self,
+        gpu: &GpuContext,
+        scene: &TraceGpuScene,
+        rays: &[TraceRay],
+    ) -> anyhow::Result<Vec<u32>> {
+        let records = self.run(gpu, scene, &self.surfaces, rays)?;
+        Ok(records
+            .as_chunks::<HIT_RECORDS>()
+            .0
+            .iter()
+            .map(|r| r[0][0] as u32)
             .collect())
     }
 

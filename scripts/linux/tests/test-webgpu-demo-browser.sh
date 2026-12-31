@@ -33,6 +33,14 @@ judge 'clouds' '{"changed": 0.001}'
 t_case 'clouds that change nothing against deferred fail'
 t_assert_grep "${work}/out" '^VERDICT 0.10 % of pixels differ from deferred'
 
+judge 'effects' '{"changed": 0.05}'
+t_case 'effects that leave the forward frame nearly as it was fail'
+t_assert_grep "${work}/out" '^VERDICT 5.00 % of pixels differ from forward, under 20 %: the effects pass drew nothing of its own$'
+
+judge 'effects' '{"changed": 0.6}' '{"fxaa": true}'
+t_case 'effects whose temporal mean leaves FXAA running fail'
+t_assert_grep "${work}/out" '^VERDICT FXAA ran, expected it off$'
+
 judge 'path traced' '{"changed": 0.001}'
 t_case 'a traced frame is judged by its shadow, not by a share of changed pixels'
 t_assert_no_grep "${work}/out" '^VERDICT'
@@ -86,19 +94,19 @@ const events = [
   { method: 'Runtime.consoleAPICalled', params: { type: 'log', args: [{ type: 'string', value: 'fine' }] } },
   { method: 'Log.entryAdded', params: { entry: { source: 'rendering', level: 'warning', text: 'Invalid ComputePipeline' } } },
   { method: 'Log.entryAdded', params: { entry: { source: 'network', level: 'error', text: '404', url: 'http://127.0.0.1:1/favicon.ico' } } },
-  { method: 'Runtime.consoleAPICalled', params: { type: 'warning', args: [{ type: 'string', value: 'Keeping the procedural sky: kloofendal_43d_clear_puresky/px.png: HTTP 404' }] } },
-  { method: 'Log.entryAdded', params: { entry: { source: 'network', level: 'error', text: '404', url: 'http://127.0.0.1:1/kloofendal_43d_clear_puresky/px.png' } } },
-  { method: 'Runtime.consoleAPICalled', params: { type: 'warning', args: [{ type: 'string', value: 'Keeping the procedural sky: px.png: no PNG' }] } },
+  { method: 'Runtime.consoleAPICalled', params: { type: 'warning', args: [{ type: 'string', value: 'Keeping the procedural sky: kloofendal_43d_clear_puresky/RT.png: HTTP 404' }] } },
+  { method: 'Log.entryAdded', params: { entry: { source: 'network', level: 'error', text: '404', url: 'http://127.0.0.1:1/kloofendal_43d_clear_puresky/RT.png' } } },
   { method: 'Runtime.exceptionThrown', params: { exceptionDetails: { text: 'Uncaught', exception: { description: 'RuntimeError: unreachable' } } } },
 ];
 for (const e of events) console.log('PROBLEM ' + problemOf(e));
 " "${check}"
-t_case 'console errors, WebGPU warnings, exceptions and a broken sky count; a log line, the favicon and an unserved sky do not'
+t_case 'console errors, WebGPU warnings, exceptions and a missing sky count; a log line and the favicon do not'
 t_assert_grep "${work}/out" '^PROBLEM console.error: panicked at render$'
 t_assert_grep "${work}/out" '^PROBLEM rendering warning: Invalid ComputePipeline$'
 t_assert_grep "${work}/out" '^PROBLEM exception: RuntimeError: unreachable$'
-t_assert_grep "${work}/out" '^PROBLEM console.warning: Keeping the procedural sky: px.png: no PNG$'
-t_assert_eq "$(grep -c '^PROBLEM null$' "${work}/out")" 4
+t_assert_grep "${work}/out" '^PROBLEM console.warning: Keeping the procedural sky: kloofendal_43d_clear_puresky/RT.png: HTTP 404$'
+t_assert_grep "${work}/out" '^PROBLEM network error: 404 .http://127.0.0.1:1/kloofendal_43d_clear_puresky/RT.png.$'
+t_assert_eq "$(grep -c '^PROBLEM null$' "${work}/out")" 2
 
 suite_run node -e "
 const { evaluate, CALL_TIMEOUT_MS } = require(process.argv[1]);
@@ -108,6 +116,19 @@ evaluate(browser, '7').then((v) => console.log('VALUE ' + v + (bounds[0] === CAL
 " "${check}"
 t_case "a page call waits out a traced frame: its bound is the driver's, longer than the hub's 30 s"
 t_assert_grep "${work}/out" '^VALUE 7 OWN BOUND$'
+
+suite_run node -e "
+const { loadDemo } = require(process.argv[1]);
+const skies = [false, true];
+const browser = { send: async (method, { expression }) => {
+  if (method !== 'Runtime.evaluate') return {};
+  const value = expression.includes('demo_view()') ? { skybox: skies.shift() } : { ready: true };
+  return { result: { result: { value } } };
+} };
+loadDemo(browser, 'http://127.0.0.1:1/').then(() => console.log('OPEN, ' + skies.length + ' SKIES LEFT'));
+" "${check}"
+t_case 'a page counts as open once the sky beside it is drawn, not while the procedural one fills in'
+t_assert_grep "${work}/out" '^OPEN, 0 SKIES LEFT$'
 
 suite_run node -e "
 const { pwaVerdicts } = require(process.argv[1]);
@@ -154,27 +175,32 @@ t_assert_grep "${work}/out" '^STALE the Colosseum was loaded but not cached$'
 t_assert_grep "${work}/out" '^STALE older caches stay: webgpu-demo-1111111111111111$'
 
 suite_run node -e "
-const { phoneVerdicts } = require(process.argv[1]);
+const { phoneVerdicts, ownFileVerdicts } = require(process.argv[1]);
 const cam = (yaw, radius, target) => ({ yaw, pitch: 25, radius, target });
 const good = {
   phone: { name: 'phone-portrait', width: 390 },
-  state: { layout: 'compact', touch: true, menu_height: 44, auto_scale: true },
+  state: { model: 'cube_textured', layout: 'compact', touch: true, menu_height: 44, auto_scale: true },
   m: { colours: 900 },
   page: { overflow: false, touchAction: 'none' },
   moves: { start: cam(45, 6, [0, 0, 0]), swipe: cam(60, 6, [0, 0, 0]), pan: cam(60, 6, [0, 0.5, 0]), pinch: cam(60, 2, [0, 0.5, 0]) },
 };
 const cases = {
   good,
-  docked: { ...good, state: { layout: 'docked', touch: false, menu_height: 0, auto_scale: false }, page: { overflow: true, touchAction: 'auto' } },
+  docked: { ...good, state: { ...good.state, layout: 'docked', touch: false, menu_height: 0, auto_scale: false }, page: { overflow: true, touchAction: 'auto' } },
+  unlinked: { ...good, state: { ...good.state, model: 'cube_on_plane' } },
   shrunk: { ...good, state: { ...good.state, menu_height: 26 } },
   still: { ...good, moves: { start: good.moves.start, swipe: cam(46, 6, [0, 0, 0]), pan: cam(46, 7, [0, 0, 0]), pinch: cam(46, 7, [0, 0, 0]) } },
   blind: { ...good, moves: {} },
 };
 for (const [name, r] of Object.entries(cases)) for (const out of phoneVerdicts(r)) console.log(name.toUpperCase() + ' ' + out);
+for (const [name, picker] of [['OWN', 'cube_morph.gltf'], ['UNNAMED', '']]) for (const out of ownFileVerdicts({ model: 'cube_morph.gltf', picker })) console.log(name + ' ' + out);
 console.log('DONE');
 " "${check}"
 t_case 'a compact, finger-sized phone that orbits, pans and pinches passes'
 t_assert_no_grep "${work}/out" '^GOOD '
+t_case "a link that opened another scene and a picker that does not name the chosen file fail"
+t_assert_grep "${work}/out" '^UNLINKED .scene=cube_textured opened cube_on_plane$'
+t_assert_grep "${work}/out" "^UNNAMED the page's picker names nothing, not the opened cube_morph.gltf$"
 t_case "a docked editor at mouse size, a fixed scale, a page that scrolls sideways and a canvas the browser's fingers take fail"
 t_assert_grep "${work}/out" '^DOCKED the editor is docked, not compact$'
 t_assert_grep "${work}/out" '^DOCKED the editor did not take the finger-sized style$'
@@ -196,8 +222,8 @@ t_assert_grep "${work}/out" '^BLIND the demo reports no camera$'
 suite_run node -e "
 const { colosseumVerdicts, offlineVerdicts, problemOf } = require(process.argv[1]);
 const out = [
-  ...colosseumVerdicts({ state: { model: 'Colosseum' }, m: { colours: 3000, dominant: 0.3, changed: 0.8 } }).map((v) => 'GOODCOL ' + v),
-  ...colosseumVerdicts({ state: { model: 'cube_on_plane' }, m: { colours: 3000, dominant: 0.3, changed: 0.05 } }).map((v) => 'CUBE ' + v),
+  ...colosseumVerdicts({ state: { model: 'Colosseum' }, picker: 'Colosseum', m: { colours: 3000, dominant: 0.3, changed: 0.8 } }).map((v) => 'GOODCOL ' + v),
+  ...colosseumVerdicts({ state: { model: 'cube_on_plane' }, picker: 'Colosseum', m: { colours: 3000, dominant: 0.3, changed: 0.05 } }).map((v) => 'CUBE ' + v),
   ...offlineVerdicts({ m: { colours: 900 }, controlled: true }).map((v) => 'GOODOFF ' + v),
   ...offlineVerdicts({ m: { colours: 1 }, controlled: false }).map((v) => 'GONE ' + v),
 ];
@@ -211,14 +237,15 @@ console.log('SKY ' + problemOf(sky, { offline: true }));
 t_case 'the Colosseum drawn passes; the cube still on screen fails on its name and its pixels'
 t_assert_no_grep "${work}/out" '^GOODCOL '
 t_assert_grep "${work}/out" '^CUBE the loaded model is cube_on_plane, not the Colosseum$'
+t_assert_grep "${work}/out" "^CUBE the page's picker names Colosseum, not cube_on_plane$"
 t_assert_grep "${work}/out" "^CUBE 5.0 % of pixels differ from the cube's forward frame, under 20 %: the cube is still drawn$"
 t_case 'an offline reload that draws under its worker passes; one that has neither fails on both'
 t_assert_no_grep "${work}/out" '^GOODOFF '
 t_assert_grep "${work}/out" '^GONE the reloaded page has no service worker$'
 t_assert_grep "${work}/out" '^GONE 1 colours offline, fewer than 256: nothing drawn$'
-t_case "sw.js unreachable is a problem online and the browser's update check offline; the unstaged sky's 504 offline is not"
+t_case "sw.js unreachable is a problem online and the browser's update check offline; a sky the worker did not keep is one"
 t_assert_grep "${work}/out" '^ONLINE network error: net::ERR_CONNECTION_REFUSED .http://127.0.0.1:1/sw.js.$'
 t_assert_grep "${work}/out" '^OFFLINE null$'
-t_assert_grep "${work}/out" '^SKY null$'
+t_assert_grep "${work}/out" '^SKY console.warning: Keeping the procedural sky: kloofendal_43d_clear_puresky/RT.png: HTTP 504$'
 
 t_summary

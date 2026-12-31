@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
+use kataglyphis_probes::Stage;
 
 use crate::ensure_gst_initialized;
 
@@ -357,12 +358,16 @@ impl CaptureSession {
                 .new_sample(move |sink| {
                     let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
                     sequence += 1;
+                    // The observer's spans run on this thread, so they name this frame too.
+                    kataglyphis_probes::set_frame(sequence);
+                    let copying = kataglyphis_probes::span(Stage::Capture);
                     // The bus only says "internal data stream error"; the slot keeps what was wrong with the sample.
                     let frame = frame_from_sample(&sample, slot.recycled_buffer(), sequence)
                         .map_err(|reason| {
                             slot.fail(format!("appsink: {reason}"));
                             gst::FlowError::Error
                         })?;
+                    drop(copying);
                     if let Some(observer) = observer.as_mut() {
                         observer(&frame);
                     }

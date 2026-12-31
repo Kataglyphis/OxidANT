@@ -1,0 +1,54 @@
+name: 'Cargo and compiler cache'
+description: >-
+  Keeps the cargo home and sccache of a Linux container lane across runs. The
+  first call restores them, once the repository is checked out. A second call
+  with `save`, as the job's last step, trims and saves them.
+
+inputs:
+  key:
+    description: 'Lane id inside the cache key, for example `x64-cargo`. Both calls take the same one.'
+    required: true
+  save:
+    description: >-
+      The first call's `path` output. Run that step with `if: always()` and a
+      check that the output is not empty, so a red build saves what it compiled.
+    required: false
+    default: ''
+
+outputs:
+  docker-args:
+    description: 'The mounts and variables to append to run-in-linux-container''s extra-args.'
+    value: ${{ steps.restore.outputs.docker-args }}
+  path:
+    description: 'The runner directory that holds the cache.'
+    value: ${{ steps.restore.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    # CARGO_HOME and sccache outlive the per-step containers; the launcher compiles directly if sccache fails.
+    - name: Restore the cargo home and sccache
+      id: restore
+      if: inputs.save == ''
+      uses: Kataglyphis/ANTfrastructure/.github/actions/compiler-cache-restore@develop
+      with:
+        key: ${{ inputs.key }}
+        mounts: 'cargo-home:/tmp/cargo-home sccache:/var/cache/sccache'
+        env: >-
+          CARGO_HOME=/tmp/cargo-home
+          SCCACHE_CACHE_SIZE=1500M
+          RUSTC_WRAPPER=/workspace/third_party/ANTfrastructure/linux/scripts/01-core/sccache-launcher.sh
+
+    # registry/src and git checkouts re-extract from registry/cache in seconds, so they stay out of the archive.
+    - name: Trim the cargo home
+      if: inputs.save != ''
+      shell: bash
+      env:
+        CACHE_PATH: ${{ inputs.save }}
+      run: rm -rf "${CACHE_PATH}/cargo-home/registry/src" "${CACHE_PATH}/cargo-home/git/checkouts"
+
+    - name: Save the cargo home and sccache
+      if: always() && inputs.save != ''
+      uses: Kataglyphis/ANTfrastructure/.github/actions/compiler-cache-save@develop
+      with:
+        key: ${{ inputs.key }}

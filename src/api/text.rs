@@ -184,6 +184,7 @@ pub fn text_providers() -> Vec<String> {
 }
 
 /// GenAI's name for each device that loads: `cpu`, `cuda`, `migraphx`, and `dml` for `directml`; GenAI runs no other.
+/// Its names carry no card, so a `cuda:1` offers nothing: GenAI would run on the default card.
 fn text_providers_of(devices: &[crate::api::onnx::InferenceDevice]) -> Vec<String> {
     devices
         .iter()
@@ -232,6 +233,31 @@ pub(crate) fn with_text_backend<R>(
     run: impl FnOnce(&mut dyn kataglyphis_text::TextBackend) -> R,
 ) -> Result<R, kataglyphis_text::TextError> {
     enabled::with_backend(source, run)
+}
+
+/// Runs `run` on the model `source` names, if that runs on this computer. A server takes no turn, so a chat that waits for
+/// its answer holds nobody up; a wait for the turn of the model in this process ends with `cancel`, then with `None`.
+#[cfg(any(target_os = "linux", windows))]
+pub(crate) fn with_local_model<R>(
+    source: &TextSource,
+    cancel: &kataglyphis_text::CancelToken,
+    run: impl FnOnce(&mut kataglyphis_knowledge::LocalModel<'_>) -> R,
+) -> Result<Option<R>, kataglyphis_knowledge::KnowledgeError> {
+    enabled::with_local_model(source, cancel, run)
+}
+
+/// The server `source` names.
+#[cfg(any(target_os = "linux", windows))]
+pub(crate) fn text_endpoint(
+    source: &TextSource,
+) -> Result<kataglyphis_text::endpoint::Endpoint, kataglyphis_text::TextError> {
+    enabled::endpoint(source)
+}
+
+/// The kind and the HTTP status of `err`, for a surface that words them itself.
+#[cfg(any(target_os = "linux", windows))]
+pub(crate) fn text_failure(err: &kataglyphis_text::TextError) -> TextFailure {
+    enabled::failure(err)
 }
 
 /// Maps the bridge's messages and options onto the text crate's.
@@ -364,9 +390,15 @@ mod enabled {
         }
     }
 
-    /// The last event: `done`, or the kind `no_answer` for a reply without words, which the app words (owner D13).
-    pub(super) fn last(result: &GenerationResult) -> TextEvent {
-        match result.no_answer("max_new_tokens") {
+    /// The last event: `done`, or the kind `no_answer` for a reply without words, which the app words (owner D13). A call
+    /// is an answer only where tools were `offered`.
+    pub(super) fn last(result: &GenerationResult, offered: bool) -> TextEvent {
+        let why = if offered {
+            result.no_answer("max_new_tokens")
+        } else {
+            result.no_words("max_new_tokens")
+        };
+        match why {
             Some(message) => failed(TextFailure {
                 kind: TextFailureKind::NoAnswer,
                 message,
@@ -472,6 +504,41 @@ mod enabled {
         out
     }
 
+    /// How soon a question that waits for its turn sees that it was stopped.
+    #[cfg(any(target_os = "linux", windows))]
+    const LOOK_AGAIN: std::time::Duration = std::time::Duration::from_millis(50);
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn with_local_model<R>(
+        source: &TextSource,
+        cancel: &CancelToken,
+        run: impl FnOnce(&mut kataglyphis_knowledge::LocalModel<'_>) -> R,
+    ) -> Result<Option<R>, kataglyphis_knowledge::KnowledgeError> {
+        use std::sync::TryLockError;
+
+        use kataglyphis_knowledge::LocalModel;
+
+        let Some(dir) = &source.model_dir else {
+            let mut model = LocalModel::server(endpoint(source)?)?;
+            return Ok(Some(run(&mut model)));
+        };
+        let mut cached = loop {
+            // Even when it is free: the loading of a model cannot be interrupted.
+            if cancel.is_cancelled() {
+                return Ok(None);
+            }
+            match TURN.try_lock() {
+                Ok(turn) => break turn,
+                Err(TryLockError::Poisoned(poisoned)) => break poisoned.into_inner(),
+                Err(TryLockError::WouldBlock) => std::thread::sleep(LOOK_AGAIN),
+            }
+        };
+        let out = local::backend(&mut cached, dir, &source.provider)
+            .map(|model| run(&mut LocalModel::in_process(model)));
+        local::touch(&mut cached);
+        Ok(Some(out?))
+    }
+
     pub(super) fn generate(
         source: TextSource,
         messages: Vec<TextMessage>,
@@ -495,7 +562,7 @@ mod enabled {
         };
         local::touch(&mut cached);
         let result = result.map_err(|err| failure(&err))?;
-        let _ = sink.add(last(&result));
+        let _ = sink.add(last(&result, !options.tools.is_empty()));
         Ok(())
     }
 
@@ -509,18 +576,7 @@ mod enabled {
         // A cancel from before this turn ended the turn before, or nothing.
         cancel.reset();
         let answered = kataglyphis_text::after_load(cancel, load, generate)?;
-        Ok(answered.unwrap_or(GenerationResult {
-            text: String::new(),
-            tokens: Vec::new(),
-            finish_reason: FinishReason::Cancelled,
-            prompt_tokens: 0,
-            completion_tokens: 0,
-            time_to_first_token_ms: 0.0,
-            decode_tokens_per_second: 0.0,
-            thinking_chars: 0,
-            thinking: String::new(),
-            tool_calls: Vec::new(),
-        }))
+        Ok(answered.unwrap_or_else(GenerationResult::cancelled))
     }
 
     #[cfg(any(target_os = "linux", target_os = "android", windows))]
@@ -589,7 +645,7 @@ mod enabled {
             let key = (dir.to_string(), provider(provider_name)?);
             if cached.as_ref().is_none_or(|c| c.key != key) {
                 *cached = None;
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 kataglyphis_text::genai::set_plugin_registrar(
                     kataglyphis_inference::ort_plugin::register,
                 );
@@ -730,6 +786,8 @@ mod tests {
     fn text_providers_are_genai_s_names_for_the_devices_that_load() {
         let device = |name: &str, loads: bool| crate::api::onnx::InferenceDevice {
             name: name.into(),
+            kind: "gpu".into(),
+            adapter: None,
             loads,
             reason: (!loads).then(|| "absent".into()),
         };
@@ -745,6 +803,10 @@ mod tests {
             text_providers_of(&[device("cuda", true)]),
             ["cuda"],
             "a loading CUDA is offered"
+        );
+        assert!(
+            text_providers_of(&[device("cuda", false), device("cuda:1", true)]).is_empty(),
+            "GenAI cannot be told to take the second card"
         );
         #[cfg(any(target_os = "linux", target_os = "android", windows))]
         for name in text_providers() {
@@ -803,6 +865,7 @@ mod tests {
                     thinking_chars: 0,
                     thinking: String::new(),
                     tool_calls: Vec::new(),
+                    server_reason: None,
                 })
             },
         )
@@ -838,8 +901,9 @@ mod tests {
             thinking_chars: 4,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         };
-        let event = enabled::last(&result);
+        let event = enabled::last(&result, false);
         assert_eq!(event.kind, TextEventKind::Done);
         assert_eq!(event.finish_reason, Some(TextFinishReason::Cancelled));
         assert_eq!(
@@ -851,7 +915,7 @@ mod tests {
 
     #[test]
     fn a_reply_without_words_ends_as_the_kind_no_answer() {
-        let result = GenerationResult {
+        let mut result = GenerationResult {
             text: " ".into(),
             tokens: vec![1],
             finish_reason: FinishReason::Length,
@@ -862,8 +926,9 @@ mod tests {
             thinking_chars: 0,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         };
-        let event = enabled::last(&result);
+        let event = enabled::last(&result, true);
         assert_eq!(event.kind, TextEventKind::Failed);
         let failure = event.failure.unwrap();
         assert_eq!(
@@ -872,6 +937,13 @@ mod tests {
                 TextFailureKind::NoAnswer,
                 result.no_answer("max_new_tokens").unwrap()
             )
+        );
+        result.tool_calls = vec![kataglyphis_text::ToolCall::default()];
+        assert_eq!(enabled::last(&result, true).kind, TextEventKind::Done);
+        assert_eq!(
+            enabled::last(&result, false).kind,
+            TextEventKind::Failed,
+            "nobody runs the call of a chat without tools"
         );
     }
 

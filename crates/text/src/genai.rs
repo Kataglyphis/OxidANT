@@ -220,8 +220,8 @@ pub fn take_genai_failure() -> Option<String> {
     GENAI_FAILURE.with_borrow_mut(Option::take)
 }
 
-/// Where the library is looked for: beside the executable, beside the library that holds this code, then the chain
-/// install; no bare name, which finds any copy.
+/// Where the library is looked for: beside the executable, beside the library that holds this code, the chain install,
+/// then the chain's Python wheel; no bare name, which finds any copy.
 pub fn library_candidates(
     exe_dir: Option<&Path>,
     module_dir: Option<&Path>,
@@ -243,6 +243,10 @@ pub fn library_candidates(
     }
     #[cfg(not(windows))]
     candidates.push(Path::new(IMAGE_CHAIN_DIR).join(LIBRARY));
+    // Python has the chain's wheel as a package beside this code's; last, since a pip copy there would end the search.
+    if let Some(site) = module_dir.and_then(Path::parent) {
+        candidates.push(site.join("onnxruntime_genai").join(LIBRARY));
+    }
     candidates
 }
 
@@ -382,8 +386,10 @@ impl Provider {
     /// The plugin registration name the process's ONNX Runtime must know before GenAI appends this provider.
     pub fn plugin(self) -> Option<&'static str> {
         match self {
+            // GenAI's "cuda" takes the registered plugin; unregistered, it asks the module for the old bridge, which it lacks.
+            Self::Cuda => Some("CUDAExecutionProvider"),
             Self::MigraphX => Some("MIGraphX"),
-            Self::Cpu | Self::Cuda | Self::DirectMl => None,
+            Self::Cpu | Self::DirectMl => None,
         }
     }
 }
@@ -758,12 +764,13 @@ impl GenaiGenerator {
         })
     }
 
-    fn prompt(
+    /// The prompt's text: `messages` and `tools` through the chat template, which opens the model's turn.
+    fn render(
         &self,
         messages: &[ChatMessage],
         tools: Option<&str>,
         enable_thinking: Option<bool>,
-    ) -> Result<Owned, TextError> {
+    ) -> Result<CString, TextError> {
         let api = self.api;
         // The template's output is read up to its first NUL, so one in a message would cut the prompt short.
         if messages
@@ -799,12 +806,11 @@ impl GenaiGenerator {
         )
         .map_err(TextError::ChatTemplateFailed)?;
         // SAFETY: on success GenAI returns a NUL-terminated string this code destroys here, exactly once.
-        let text = unsafe {
+        Ok(unsafe {
             let text = CStr::from_ptr(templated).to_owned();
             (api.destroy_string)(templated);
             text
-        };
-        self.encode(&text)
+        })
     }
 
     fn encode(&self, text: &CStr) -> Result<Owned, TextError> {
@@ -1104,11 +1110,15 @@ impl GenaiGenerator {
         cancel.reset();
         // The clock starts before the prompt goes in, so the first token's time includes the prefill.
         let start = Instant::now();
-        let prompt = self.prompt(
-            messages,
-            template_tools(options).as_deref(),
-            options.enable_thinking,
-        )?;
+        let tools = template_tools(options);
+        let render = |messages: &[ChatMessage]| {
+            self.render(messages, tools.as_deref(), options.enable_thinking)
+        };
+        let text = render(messages)?;
+        let reply = ReplyStream::to_prompt(options, messages, &text.to_string_lossy(), |others| {
+            render(others).map(|text| text.to_string_lossy().into_owned())
+        })?;
+        let prompt = self.encode(&text)?;
         // SAFETY: prompt is a live sequences handle holding one sequence.
         let prompt_tokens = unsafe { (self.api.sequences_get_sequence_count)(prompt.handle, 0) };
         let needed = prompt_tokens + budget(options);
@@ -1149,7 +1159,7 @@ impl GenaiGenerator {
                 .max_millis
                 .map(|millis| start + std::time::Duration::from_millis(millis)),
             cancel: cancel.clone(),
-            reply: ReplyStream::new(options),
+            reply,
             result: GenerationResult {
                 text: String::new(),
                 tokens: Vec::new(),
@@ -1161,6 +1171,7 @@ impl GenaiGenerator {
                 thinking_chars: 0,
                 thinking: String::new(),
                 tool_calls: Vec::new(),
+                server_reason: None,
             },
             start,
             first: start,
@@ -1373,6 +1384,8 @@ mod tests {
         let candidates = library_candidates(Some(exe), Some(module), Some(Path::new("/genai")));
         assert_eq!(candidates[..2], [exe.join(LIBRARY), module.join(LIBRARY)]);
         assert_eq!(candidates[2], Path::new("/genai").join("bin").join(LIBRARY));
+        let wheel = Path::new("/site/onnxruntime_genai").join(LIBRARY);
+        assert_eq!(candidates.last(), Some(&wheel));
         let same = library_candidates(Some(exe), Some(exe), None);
         assert_eq!(same.iter().filter(|c| **c == exe.join(LIBRARY)).count(), 1);
     }
@@ -1598,6 +1611,7 @@ mod tests {
             thinking_chars: 0,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         };
         hold.finish(&mut |t| shown.push_str(t), &mut result);
         assert_eq!(shown, "Reading.\n");
@@ -1672,7 +1686,9 @@ mod tests {
         assert_eq!(Provider::MigraphX.name(), Some(c"MIGraphX"));
         assert_eq!(Provider::MigraphX.plugin(), Some("MIGraphX"));
         assert_eq!(Provider::MigraphX.options(), [(c"device_id", c"0")]);
-        for provider in [Provider::Cpu, Provider::Cuda, Provider::DirectMl] {
+        assert_eq!(Provider::Cuda.plugin(), Some("CUDAExecutionProvider"));
+        assert!(Provider::Cuda.options().is_empty());
+        for provider in [Provider::Cpu, Provider::DirectMl] {
             assert_eq!(provider.plugin(), None, "{provider:?}");
             assert!(provider.options().is_empty(), "{provider:?}");
         }
@@ -1681,19 +1697,21 @@ mod tests {
     #[test]
     fn a_plugin_provider_is_registered_first_and_a_missing_module_refuses_it() {
         fn missing(name: &str) -> Result<(), String> {
-            Err(format!("{name} has no module libmigraphx-ep.so"))
+            Err(format!("{name} has no module"))
         }
         fn registers(name: &str) -> Result<(), String> {
-            assert_eq!(name, "MIGraphX");
+            assert!(["MIGraphX", "CUDAExecutionProvider"].contains(&name));
             Ok(())
         }
-        let refused = register_plugin(Provider::MigraphX, Some(missing)).unwrap_err();
-        assert!(
-            matches!(&refused, TextError::ProviderUnavailable(d) if d.contains("has no module")),
-            "{refused}"
-        );
-        register_plugin(Provider::MigraphX, Some(registers)).unwrap();
-        for provider in [Provider::Cpu, Provider::Cuda, Provider::DirectMl] {
+        for provider in [Provider::MigraphX, Provider::Cuda] {
+            let refused = register_plugin(provider, Some(missing)).unwrap_err();
+            assert!(
+                matches!(&refused, TextError::ProviderUnavailable(d) if d.contains("has no module")),
+                "{refused}"
+            );
+            register_plugin(provider, Some(registers)).unwrap();
+        }
+        for provider in [Provider::Cpu, Provider::DirectMl] {
             register_plugin(provider, Some(missing)).unwrap();
         }
     }

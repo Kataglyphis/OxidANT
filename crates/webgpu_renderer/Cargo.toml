@@ -16,7 +16,6 @@ kataglyphis_assets = { path = "../assets" }
 kataglyphis_render_core = { path = "../render_core" }
 anyhow = { workspace = true }
 log = { workspace = true }
-env_logger = { workspace = true }
 wgpu = "30"
 winit = "0.30"
 pollster = "1.0"
@@ -26,16 +25,18 @@ glam = { version = "0.34", features = ["bytemuck"] }
 gltf = { version = "1", features = ["import", "guess_mime_type", "KHR_lights_punctual", "KHR_texture_transform", "KHR_materials_emissive_strength", "KHR_materials_unlit", "extensions"] }
 # The skybox's PNG faces and an in-memory OBJ's textures; gltf already builds this crate and JPEG, BMP and TGA add no crate.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tga"] }
-egui = "0.37"
-egui-wgpu = "0.37"
-egui-winit = { version = "0.37", default-features = false }
+egui = "0.38"
+egui-wgpu = "0.38"
+egui-winit = { version = "0.38", default-features = false }
 
 [dev-dependencies]
 criterion = { workspace = true }
-# Shader interop with the C++ Vulkan engine: WGSL -> SPIR-V / GLSL.
-naga = { version = "30", features = ["wgsl-in", "spv-out", "glsl-out"] }
+# Only the examples set up logging; the library leaves that to its host.
+env_logger = { workspace = true }
+# WGSL -> SPIR-V / GLSL for the C++ Vulkan engine, HLSL and MSL as Direct3D 12 and Metal get them.
+naga = { version = "30", features = ["wgsl-in", "spv-out", "glsl-out", "hlsl-out", "msl-out"] }
 # Pins the embedded fonts and their licence texts to BeschleunigerBallett's copies.
-sha2 = "0.10"
+sha2 = "0.11"
 # Reads render_core's frustum verdicts, which the draw cull must reach too.
 serde_json = "1"
 
@@ -65,6 +66,8 @@ web-sys = { version = "0.3", features = [
     "Headers",
     "ReadableStream",
     "ReadableStreamDefaultReader",
+    # A scene's saved views.
+    "Storage",
     # `(pointer: coarse)`: a finger sizes the editor for touch.
     "MediaQueryList",
 ] }

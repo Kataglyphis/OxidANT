@@ -399,6 +399,7 @@ fn the_white_furnace_converges_to_the_sky_through_the_post_chain() {
         samples_per_pixel: 8,
         max_bounces: 16,
         furnace: Some(furnace),
+        ..TraceSettings::default()
     };
     rig.renderer.exposure_ev = -1.0;
     let frame = rig.frames(RenderMode::PathTraced, 12);
@@ -436,6 +437,7 @@ fn card_radiance(rig: &mut Rig, metallic: f32, roughness: f32, mu: f64) -> f64 {
             metallic,
             roughness,
         }),
+        ..TraceSettings::default()
     };
     rig.camera = OrbitCamera {
         target: Vec3::ZERO,
@@ -526,6 +528,7 @@ fn path_tracing_accumulates_and_converges() {
         samples_per_pixel: 1,
         max_bounces: 4,
         furnace: None,
+        ..TraceSettings::default()
     };
     rig.frames(RenderMode::PathTraced, 1);
     let first = rig.hdr();
@@ -563,7 +566,12 @@ fn hdr_difference(a: &[[f32; 4]], b: &[[f32; 4]]) -> (f64, f64) {
 /// one-sample frames draw, because each sample seeds from its index in the mean.
 #[test]
 fn path_tracing_splits_a_frame_without_changing_its_mean() {
-    let Some(mut rig) = lone_card() else {
+    // 192 pixels a side: a smaller frame's eight samples fit one dispatch, so the planner would not split it.
+    let Some(mut rig) = Rig::new(
+        &scene_of(vec![card(CpuMaterial::default())]),
+        192,
+        OrbitCamera::default(),
+    ) else {
         return;
     };
     // Head on: the sun's NEE, a bounce and the sky on the card, the sky around it.
@@ -587,6 +595,7 @@ fn path_tracing_splits_a_frame_without_changing_its_mean() {
             samples_per_pixel,
             max_bounces: BOUNCES,
             furnace: None,
+            ..TraceSettings::default()
         };
         rig.frames(RenderMode::PathTraced, 8 / samples_per_pixel);
         assert_eq!(rig.renderer.accumulated_samples(), 8, "the mean restarted");
@@ -601,6 +610,51 @@ fn path_tracing_splits_a_frame_without_changing_its_mean() {
     assert!(mean < 1e-4, "the chunked mean drifted: {mean}");
 }
 
+/// F12's picture takes as many samples as the screen's mean holds: at the screen's size it is the screen's to the byte.
+/// The mean goes on as if there had been no shot, also after one that needed more dispatches than the slots it had.
+#[test]
+fn a_path_traced_shot_is_as_clean_as_the_screen_and_leaves_its_mean() {
+    const SIDE: u32 = 48;
+    const WIDE: (u32, u32) = (1025, 8);
+    let scene = asset("cube_on_plane.gltf");
+    let rig_of = || Rig::new(&scene, SIDE, OrbitCamera::default());
+    let (Some(mut rig), Some(mut undisturbed)) = (rig_of(), rig_of()) else {
+        return;
+    };
+    let mut screen = Vec::new();
+    for rig in [&mut rig, &mut undisturbed] {
+        rig.renderer.trace_settings = TraceSettings {
+            samples_per_pixel: 64,
+            max_bounces: 16,
+            furnace: None,
+            ..TraceSettings::default()
+        };
+        screen = rig.frames(RenderMode::PathTraced, 2);
+    }
+    assert!(
+        plan(WIDE, 64, 16, 0).len() > 64,
+        "the slots a renderer starts with"
+    );
+    for size in [(SIDE, SIDE), WIDE] {
+        let shot = rig
+            .renderer
+            .render_shot(&rig.gpu, size, &rig.camera)
+            .expect("the shot reads back");
+        assert_eq!(shot.len(), size.0 as usize * size.1 as usize * 4);
+        assert!(
+            size == WIDE || shot == screen,
+            "the shot is not the picture on the screen"
+        );
+    }
+    assert_eq!(rig.renderer.accumulated_samples(), 128, "the screen's mean");
+    let after = rig.frames(RenderMode::PathTraced, 1);
+    assert_eq!(rig.renderer.accumulated_samples(), 192);
+    assert!(
+        after == undisturbed.frames(RenderMode::PathTraced, 1),
+        "the shots changed the screen's mean"
+    );
+}
+
 /// A premise of the path tracer's mean, and how a test changes it.
 type Premise = (&'static str, fn(&mut Rig));
 
@@ -611,7 +665,7 @@ fn the_accumulation_starts_over_whenever_a_premise_changes() {
         return;
     };
     rig.renderer.trace_settings.max_bounces = 2;
-    let changes: [Premise; 14] = [
+    let changes: [Premise; 18] = [
         ("the camera", |r| r.camera.yaw_deg += 1.0),
         ("the viewport", |r| r.camera.viewport.x0 = 0.2),
         ("the sun's direction", |r| {
@@ -636,6 +690,12 @@ fn the_accumulation_starts_over_whenever_a_premise_changes() {
             let sky = EquirectImage::constant(8, 4, [1.0, 1.0, 1.0]);
             r.renderer.set_environment(&r.gpu, &sky);
         }),
+        ("the computed sky", |r| r.renderer.atmosphere.enabled = true),
+        ("its haze", |r| r.renderer.atmosphere.haze += 1.0),
+        ("the air before the scene", |r| {
+            r.renderer.atmosphere.distance = 9.0
+        }),
+        ("the fog", |r| r.renderer.fog.enabled = true),
         ("an explicit reset", |r| r.renderer.reset_accumulation()),
         ("a raster frame", |r| drop(r.frames(RenderMode::Raster, 1))),
         ("a ray-traced frame", |r| {
@@ -661,6 +721,113 @@ fn the_accumulation_starts_over_whenever_a_premise_changes() {
             "{premise} kept the mean"
         );
     }
+}
+
+/// The reference mode: the last frame adds what is left, the ones after it show the same mean, and a raised target goes on.
+#[test]
+fn a_path_traced_picture_stops_at_its_target_and_stays_on_screen() {
+    let Some(mut rig) = Rig::new(&asset("cube_on_plane.gltf"), 32, OrbitCamera::default()) else {
+        return;
+    };
+    rig.renderer.trace_settings = TraceSettings {
+        samples_per_pixel: 8,
+        max_bounces: 2,
+        target_samples: 20,
+        ..TraceSettings::default()
+    };
+    rig.renderer.dither = false;
+    let mut counts = Vec::new();
+    let mut pictures = Vec::new();
+    for _ in 0..5 {
+        pictures.push(rig.frames(RenderMode::PathTraced, 1));
+        counts.push(rig.renderer.accumulated_samples());
+    }
+    assert_eq!(counts, [8, 16, 20, 20, 20]);
+    assert_ne!(pictures[1], pictures[2], "the last four samples are in");
+    assert!(pictures[2].iter().any(|&byte| byte != 0 && byte != 255));
+    assert_eq!(pictures[2], pictures[3], "a done picture changed");
+    assert_eq!(pictures[2], pictures[4], "a done picture changed");
+    rig.renderer.trace_settings.target_samples = 0;
+    rig.frames(RenderMode::PathTraced, 1);
+    assert_eq!(rig.renderer.accumulated_samples(), 28, "the mean goes on");
+}
+
+/// No sample passes the clamp, so no mean does; without it the sunlit card is brighter.
+#[test]
+fn the_firefly_clamp_caps_every_pixel_and_restarts_the_mean() {
+    let Some(mut rig) = lone_card() else {
+        return;
+    };
+    rig.renderer.trace_settings.max_bounces = 2;
+    let mut brightest = |clamp: f32| {
+        rig.renderer.trace_settings.clamp_sample = clamp;
+        rig.frames(RenderMode::PathTraced, 2);
+        let per_frame = u64::from(rig.renderer.trace_settings.samples_per_pixel);
+        assert_eq!(rig.renderer.accumulated_samples(), 2 * per_frame);
+        let (size, rgb) = rig.renderer.read_linear_picture(&rig.gpu).expect("reads");
+        assert_eq!(rgb.len(), (size.0 * size.1 * 3) as usize);
+        rgb.into_iter().fold(0.0, f32::max)
+    };
+    let (free, clamped) = (brightest(0.0), brightest(0.2));
+    eprintln!("brightest pixel {free:.3}, under a clamp of 0.2 {clamped:.3}");
+    assert!(free > 0.4, "nothing to clamp: {free}");
+    assert!((0.1..=0.2001).contains(&clamped), "{clamped}");
+}
+
+/// The card's edges stay as sharp as a pinhole's in the focus plane and blur by the closed form off it.
+#[test]
+fn a_lens_blurs_a_card_off_its_focus_and_keeps_one_on_it() {
+    // Far brighter than the sky, whose own changes along the row then count as none.
+    let bright = CpuMaterial {
+        unlit: true,
+        base_color: [8.0, 8.0, 8.0, 1.0],
+        ..CpuMaterial::default()
+    };
+    let camera = OrbitCamera {
+        target: Vec3::ZERO,
+        radius: 3.0,
+        yaw_deg: 90.0,
+        pitch_deg: 0.0,
+        ..OrbitCamera::default()
+    };
+    let near = camera.near;
+    let half_view = (camera.fov_y_deg.to_radians() * 0.5).tan() * camera.radius;
+    let Some(mut rig) = Rig::new(&scene_of(vec![card(bright)]), 64, camera) else {
+        return;
+    };
+    // Pixels of the middle row that are neither the card nor the sky, both edges together.
+    let mut soft_pixels = |lens_radius: f32, focus_distance: f32| {
+        rig.renderer.trace_settings = TraceSettings {
+            samples_per_pixel: 16,
+            max_bounces: 1,
+            lens_radius,
+            focus_distance,
+            ..TraceSettings::default()
+        };
+        rig.frames(RenderMode::PathTraced, 16);
+        let hdr = rig.hdr();
+        let row = &hdr[32 * 64..33 * 64];
+        let (sky, card) = (row[0][0], row[32][0]);
+        assert!(card - sky > 5.0, "the card {card} on the sky {sky}");
+        row.iter()
+            .map(|p| (p[0] - sky) / (card - sky))
+            .filter(|share| (0.02..0.98).contains(share))
+            .count() as f32
+    };
+    let pinhole = soft_pixels(0.0, 5.0);
+    let focused = soft_pixels(0.3, 3.0 - near);
+    let blurred = soft_pixels(0.3, 2.0 * (3.0 - near));
+    // Halfway to the focus the lens's image is half its size: 0.3 across, at each of two edges.
+    let expected = 2.0 * 0.3 / (2.0 * half_view) * 64.0;
+    eprintln!(
+        "soft pixels: pinhole {pinhole}, in focus {focused}, off it {blurred} (expected {expected:.1})"
+    );
+    assert!(pinhole <= 2.0, "{pinhole}");
+    assert!(focused <= 4.0, "{focused}");
+    assert!(
+        (blurred - expected).abs() <= 4.0,
+        "{blurred} for {expected}"
+    );
 }
 
 /// C++ `CloudShadowWindKeepsThePathTracedMeanAndADensityChangeRestartsIt`: the owner's rule, at the renderer's call
@@ -796,18 +963,26 @@ fn shadowed(baseline: &[u8], with_card: &[u8], keep: f32) -> usize {
         .count()
 }
 
-/// C++ `MaskCardDiscardsCutoutTexelsInRaytracing` and `PathTracedMaskCardShowsItsCutout`, at the shadow: the cut half lets the sun through.
+/// C++ `MaskCardDiscardsCutoutTexelsInRaytracing`, `PathTracedMaskCardShowsItsCutout` and `MaskCardCastsItsCutoutIntoTracedShadows`,
+/// at the shadow: the cut half lets the sun through.
 #[test]
-fn a_mask_cutout_lets_the_sun_through_in_both_traced_modes() {
+fn a_mask_cutout_lets_the_sun_through_wherever_rays_find_the_shadow() {
     let [plane, opaque] = card_over_plane(AlphaMode::Opaque);
     let [_, masked] = card_over_plane(AlphaMode::Mask(0.5));
     let render = |scene: &CpuScene, mode: RenderMode| -> Option<Vec<u8>> {
         let mut rig = Rig::new(scene, 96, above_the_plane())?;
         rig.renderer.light_dir_ambient = LOW_SUN;
+        rig.renderer.raster_path = RasterPath::Deferred;
+        rig.renderer.traced_occlusion.shadows = true;
+        rig.renderer.shadows.strength = 1.0;
         Some(rig.frames(mode, 4))
     };
     // The path tracer's sky fills a shadow in, so there the sun's loss alone marks it.
-    for (mode, keep) in [(RenderMode::RayTraced, 0.5), (RenderMode::PathTraced, 0.85)] {
+    for (mode, keep) in [
+        (RenderMode::Raster, 0.5),
+        (RenderMode::RayTraced, 0.5),
+        (RenderMode::PathTraced, 0.85),
+    ] {
         let Some(baseline) = render(&plane, mode) else {
             return;
         };
@@ -826,6 +1001,9 @@ fn a_mask_cutout_lets_the_sun_through_in_both_traced_modes() {
     }
 }
 
+/// The deferred path with the shadows that rays find.
+const BY_RAYS: &str = "deferred, by rays";
+
 /// BLEND casts the opaque card's whole shadow in every mode (owner 2026-11-19); the C++ golden is
 /// `BlendSlabCastsAnOpaqueShadowInEveryMode`. The bound's 10 % below is room for traced noise; lavapipe matched exactly.
 #[test]
@@ -835,6 +1013,7 @@ fn a_blend_card_casts_the_opaque_shadow_in_every_mode() {
     let modes = [
         ("forward", RenderMode::Raster, RasterPath::Forward, 0.5),
         ("deferred", RenderMode::Raster, RasterPath::Deferred, 0.5),
+        (BY_RAYS, RenderMode::Raster, RasterPath::Deferred, 0.5),
         (
             "ray traced",
             RenderMode::RayTraced,
@@ -855,6 +1034,7 @@ fn a_blend_card_casts_the_opaque_shadow_in_every_mode() {
             // The whole sun leaves a raster shadow, as a traced shadow ray takes it.
             rig.renderer.shadows.strength = 1.0;
             rig.renderer.raster_path = path;
+            rig.renderer.traced_occlusion.shadows = name == BY_RAYS;
             Some(rig.frames(mode, 4))
         };
         let Some(baseline) = render(&plane) else {
@@ -881,6 +1061,45 @@ fn sphere_disk(rig: &Rig) -> Vec<Vec3> {
         .filter(|i| ((i % 96) as f32 - 47.5).hypot((i / 96) as f32 - 47.5) < 26.0)
         .map(|i| Vec3::new(hdr[i][0], hdr[i][1], hdr[i][2]))
         .collect()
+}
+
+/// KHR_materials_ior in both traced modes: a black sphere shows its reflection alone, more of it at a higher index.
+#[test]
+fn a_higher_index_of_refraction_reflects_more_in_both_traced_modes() {
+    let camera = OrbitCamera {
+        target: Vec3::ZERO,
+        radius: 4.0,
+        yaw_deg: 90.0,
+        pitch_deg: 20.0,
+        ..OrbitCamera::default()
+    };
+    for mode in [RenderMode::RayTraced, RenderMode::PathTraced] {
+        let mut means = Vec::new();
+        for dielectric in [[0.0; 4], [0.04, 0.04, 0.04, 1.0], [0.17, 0.17, 0.17, 1.0]] {
+            let black = CpuMaterial {
+                base_color: [0.0, 0.0, 0.0, 1.0],
+                metallic_factor: 0.0,
+                roughness_factor: 0.4,
+                dielectric,
+                ..CpuMaterial::default()
+            };
+            let scene = scene_of(vec![sphere(black)]);
+            let Some(mut rig) = Rig::new(&scene, 96, camera.clone()) else {
+                return;
+            };
+            rig.frames(mode, 6);
+            let disk = sphere_disk(&rig);
+            means.push(disk.iter().map(|p| p.element_sum() / 3.0).sum::<f32>() / disk.len() as f32);
+        }
+        eprintln!(
+            "{mode:?}: a black sphere's radiance without specular, at 1.5 and at 2.4: {means:?}"
+        );
+        assert!(means[0] < 1e-3, "{mode:?}: no specular, yet it reflects");
+        assert!(
+            means[1] > 0.005 && means[2] > 1.5 * means[1],
+            "{mode:?}: the index changes nothing: {means:?}"
+        );
+    }
 }
 
 /// C++ `PathTracingHonorsTheUntexturedMetallicFactor`: the factor alone, without a texture, turns a sphere to metal.
@@ -1015,6 +1234,7 @@ fn traced_frames_skip_the_raster_passes_and_time_their_own() {
             "GBuffer",
             "DeferredLighting",
             "Ssao",
+            "TracedOcclusion",
             "OcclusionCull",
         ] {
             assert!(
@@ -1162,6 +1382,49 @@ fn the_traced_scene_follows_a_skin() {
 }
 
 /// `source` with `old` replaced, which must occur: the generated WGSL's names move when the Slang does.
+/// A plain scene has kernels of its own, which leave out what it lacks: they must draw what the full ones do.
+#[test]
+fn the_small_kernels_draw_a_plain_scene_as_the_full_ones() {
+    let Some(mut rig) = Rig::new(&asset("cube_on_plane.gltf"), 64, above_the_plane()) else {
+        return;
+    };
+    rig.renderer.light_dir_ambient = LOW_SUN;
+    let shipped = ShaderSources::shipped();
+    let kernels = [
+        ("fn cs_ray_trace(", "fn cs_ray_trace_solid("),
+        ("fn cs_path_trace(", "fn cs_path_trace_plain("),
+    ];
+    let swapped = kernels
+        .iter()
+        .fold(shipped.traced.to_owned(), |wgsl, (full, small)| {
+            let parked = edited(&wgsl, small, "fn parked(");
+            edited(&edited(&parked, full, small), "fn parked(", full)
+        });
+    let pictures = |rig: &mut Rig| {
+        [RenderMode::RayTraced, RenderMode::PathTraced].map(|mode| {
+            rig.renderer.reset_accumulation();
+            rig.frames(mode, 2);
+            rig.hdr()
+        })
+    };
+    let small = pictures(&mut rig);
+    let sources = ShaderSources {
+        traced: &swapped,
+        ..shipped
+    };
+    rig.renderer
+        .reload_shaders(&rig.gpu, &sources)
+        .expect("only names moved");
+    let full = pictures(&mut rig);
+    for (mode, (small, full)) in ["ray", "path"].iter().zip(small.iter().zip(&full)) {
+        let (worst, mean) = hdr_difference(small, full);
+        println!(
+            "{mode} traced, the small against the full kernel: mean {mean:.6}, worst {worst:.6}"
+        );
+        assert!(mean < 1e-4, "{mode} traced: the pictures are {mean} apart");
+    }
+}
+
 fn edited(source: &str, old: &str, new: &str) -> String {
     let edited = source.replace(old, new);
     assert_ne!(
@@ -1181,8 +1444,9 @@ fn a_shader_reload_rebuilds_the_traced_kernels_or_keeps_them() {
     };
     let shipped = ShaderSources::shipped();
     let before = rig.frames(RenderMode::RayTraced, 1);
-    assert!(
-        !rig.renderer.traced_kernel_compiled(RenderMode::PathTraced),
+    assert_eq!(
+        rig.renderer.traced_kernel_compiled(RenderMode::PathTraced),
+        [false; 2],
         "the path kernel compiles on its first frame"
     );
     let no_path = edited(
@@ -1213,8 +1477,8 @@ fn a_shader_reload_rebuilds_the_traced_kernels_or_keeps_them() {
     // Every hit radiates a flat quarter; misses keep the sky pass.
     let flat = edited(
         shipped.traced,
-        "vec4<f32>(hdr_safe_0(traced_0.xyz), traced_0.w)",
-        "vec4<f32>(0.25f, 0.25f, 0.25f, traced_0.w)",
+        "] = vec4<f32>(hdr_safe_0(",
+        "] = vec4<f32>(0.25f, 0.25f, 0.25f, 0.0f) + vec4<f32>(0.0f, 0.0f, 0.0f, 1.0f) * vec4<f32>(hdr_safe_0(",
     );
     let reload = ShaderSources {
         traced: &flat,
@@ -1223,7 +1487,10 @@ fn a_shader_reload_rebuilds_the_traced_kernels_or_keeps_them() {
     rig.renderer
         .reload_shaders(&rig.gpu, &reload)
         .expect("a valid kernel must reload");
-    assert!(rig.renderer.traced_kernel_compiled(RenderMode::PathTraced));
+    assert_eq!(
+        rig.renderer.traced_kernel_compiled(RenderMode::PathTraced),
+        [true; 2]
+    );
     rig.frames(RenderMode::RayTraced, 1);
     let centre = rig.hdr()[(16 * 32 + 16) as usize];
     assert_eq!(&centre[..3], &[0.25; 3], "the edited kernel did not draw");
@@ -1265,6 +1532,7 @@ fn a_path_traced_camera_miss_shows_the_drawn_sky() {
         samples_per_pixel: 1,
         max_bounces: 1,
         furnace: None,
+        ..TraceSettings::default()
     };
     let mut seen = Vec::new();
     for sky in ["procedural", "cube map", "off"] {
@@ -1341,6 +1609,7 @@ fn a_mirror_facing_a_photo_skys_sun_returns_the_sky_around_it() {
         samples_per_pixel: 4,
         max_bounces: 2,
         furnace: None,
+        ..TraceSettings::default()
     };
     let mut radiance = [[0.0f32; 3]; 2];
     for (index, sun) in [false, true].into_iter().enumerate() {
@@ -1377,6 +1646,7 @@ fn a_bounce_miss_takes_the_sky_light_the_ambient_term_does() {
         samples_per_pixel: 8,
         max_bounces: 2,
         furnace: None,
+        ..TraceSettings::default()
     };
     let card = |rig: &mut Rig, ambient: f32| {
         rig.renderer.light_dir_ambient.w = ambient;

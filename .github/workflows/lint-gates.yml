@@ -12,17 +12,18 @@ on:
 permissions:
   contents: read
 
+# A newer push or PR update replaces this run; develop's runs always finish.
+concurrency:
+  group: lint-gates-${{ github.ref }}-${{ github.workflow }}
+  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+
 jobs:
   lint-gates:
     # submodules 'true', not 'recursive': the hub's own submodule chain is minutes of clone no gate reads.
     uses: Kataglyphis/ANTfrastructure/.github/workflows/lint-gates.yml@develop
     with:
       submodules: 'true'
-      exclude: third_party
-      ratchets: true
-      agents-drift: true
-      # Measured clean of tag-pinned actions, so the sha-pin convention is enforced here.
-      workflow-conventions: sha-pin
+      script-suites: true
 
   # PowerShell lint: parse + AST traps, then PSScriptAnalyzer, over this repo's scripts tree.
   powershell-lint:
@@ -34,39 +35,6 @@ jobs:
       lint-powershell: true
       # Upstream's default too; explicit so a change to that default cannot re-point this gate.
       lint-path: scripts
-
-  # The CI scripts' own suites on synthetic input: the per-crate coverage floor and the benchmark report.
-  script-tests:
-    name: CI script suites
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The suites source the hub's lib/test-harness.sh.
-          submodules: true
-      # The hub's pre-push hook runs the same file, so a red suite stops the push before it reaches this job.
-      - name: Run every suite and the detector parity comparison
-        run: bash scripts/linux/pre-push-checks.sh
-
-  # The GPU-candidate scripts run only on GPU hosts, so their suites need a lane every push reaches.
-  gpu-candidate-suites:
-    name: GPU candidate suites
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: true
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.0.0
-        with:
-          python-version: '3.14'
-      - name: Run the two suites
-        run: |
-          python -m unittest -v scripts/windows/tests/test_gpu_candidate_inputs.py
-          python -m unittest -v scripts/windows/tests/test_gpu_workflow.py
 
   # .gitignore does nothing once a path is tracked, so only this gate sees generated output reaching the index.
   generated-artifacts:
@@ -85,11 +53,9 @@ jobs:
         with:
           # Grades this checkout against scripts/windows/generated-artifacts.txt.
           path: third_party/ANTfrastructure/shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1
-          version: '6.2.0'
 
       - name: Windows module suites
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-pester-suite@develop
         with:
+          # No version: the hub's PESTER_VERSION. The suites keep their setup in BeforeAll for its discovery pass.
           path: scripts/windows/tests
-          # The image's Pester (the hub's PESTER_VERSION); the suites keep their setup in BeforeAll for its discovery pass.
-          version: '6.2.0'

@@ -1,5 +1,7 @@
 //! The app both shells run, the native viewer example and the browser demo: one frame order and one input path.
 
+#[cfg(target_arch = "wasm32")]
+pub mod browser_store;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod discovery;
 mod frame;
@@ -7,14 +9,18 @@ pub mod framing;
 mod input;
 pub mod library;
 pub mod loader;
+pub mod preferences;
 pub mod scene_meta;
 mod scenes;
+mod tools;
+pub mod views;
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) mod web;
 
 use std::sync::Arc;
 
 use anyhow::Context as _;
+use kataglyphis_render_core::preference_book::PreferenceBook;
 use winit::window::Window;
 
 pub use frame::OffscreenFrame;
@@ -23,6 +29,8 @@ pub use scenes::Notice;
 use crate::context::GpuContext;
 use crate::render::forward::{ForwardRenderer, TextureStreaming};
 use crate::render::frame_clock::FrameClock;
+use crate::render::gpu_memory::MemoryMeter;
+use crate::render::hdr_present::HdrPresent;
 use crate::render::ibl::EquirectImage;
 use crate::render::overlay::Overlay;
 use crate::render::quality;
@@ -59,6 +67,8 @@ pub struct HostCaps {
 pub enum AppSignal {
     Quit,
     Screenshot,
+    /// The scene view before exposure and tonemap, as an `.hdr` file.
+    SaveHdr,
     ReloadShaders,
     /// Restart on this row of [`GpuContext::adapters`].
     UseAdapter(usize),
@@ -81,17 +91,24 @@ pub struct StudioApp {
     /// What egui paints through: `format`'s linear twin where the device can view it, so text blends as in the browser.
     ui_format: wgpu::TextureFormat,
     tonemap: TonemapPass,
+    /// Built the first frame an HDR surface shows, and let go once it shows SDR again.
+    hdr: Option<HdrPresent>,
     overlay: Overlay,
     controller: OrbitController,
     fly: FlyController,
     home: OrbitCamera,
     caps: HostCaps,
     clock: FrameClock,
-    /// When the scene's animation and auto-orbit started, in the shell's seconds.
+    /// When the scene's auto-orbit and the clouds' wind started, in the shell's seconds.
     epoch_s: Option<f64>,
     /// Auto render scale's state between frames.
     scaler: AutoScaler,
+    /// The profiler's Memory tab, read only while it is open.
+    memory: MemoryMeter,
     scene: scenes::SceneState,
+    views: views::SceneViews,
+    tools: tools::SceneTools,
+    preferences: PreferenceBook,
 }
 
 impl StudioApp {
@@ -147,6 +164,7 @@ impl StudioApp {
         renderer.set_environment(&gpu, &EquirectImage::sky(256, 128));
         let mut app = Self {
             tonemap: TonemapPass::new(&gpu, format),
+            hdr: None,
             device: DeviceInfo::of_context(&gpu),
             controller: OrbitController::default(),
             fly: FlyController::default(),
@@ -156,6 +174,9 @@ impl StudioApp {
             frames: FrameHistory::default(),
             lost_reported: false,
             scene: scenes::SceneState::new(home.clone()),
+            views: views::SceneViews::default(),
+            tools: tools::SceneTools::default(),
+            preferences: PreferenceBook::default(),
             home,
             caps,
             format,
@@ -163,12 +184,13 @@ impl StudioApp {
             clock: FrameClock::new(),
             epoch_s: None,
             scaler: AutoScaler::default(),
+            memory: MemoryMeter::default(),
             gpu,
             renderer,
             overlay,
         };
         app.upload(scene, SceneMeta::default());
-        app.renderer.set_trace_source(Arc::new(scene.clone()));
+        app.trace_from(Arc::new(scene.clone()));
         app
     }
 

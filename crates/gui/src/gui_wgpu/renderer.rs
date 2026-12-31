@@ -387,13 +387,8 @@ impl WgpuState {
     }
 
     fn recreate_surface(&mut self) {
-        recreate_surface(
-            &mut self.surface,
-            &self.instance,
-            &self.window,
-            &self.device,
-            &self.config,
-        );
+        recreate_surface(&mut self.surface, &self.instance, &self.window);
+        self.configure_surface();
     }
 
     /// egui over the camera frame in `view`, which it loads and never clears.

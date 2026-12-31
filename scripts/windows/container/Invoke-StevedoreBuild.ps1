@@ -7,7 +7,7 @@
 .DESCRIPTION
     Builds debug, profile and release into target\container\<profile>, mirrored to the gitignored repo root.
     The container plumbing is the hub's Invoke-RepoContainerBuild.ps1 (tar-pipe into a reused container); this
-    file keeps only the spec. Host quirks: AGENTS.md § Inside the Stevedore Windows container.
+    file keeps only the spec. Host quirks: docs/windows.md § Inside the Stevedore Windows container.
 
 .PARAMETER Test
     Also run the full test suite at the debug profile.

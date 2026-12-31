@@ -2,7 +2,7 @@
 
 use std::ops::RangeInclusive;
 
-use egui::{pos2, vec2, CornerRadius, DragValue, Rect, Response, Ui};
+use egui::{pos2, vec2, DragValue, Rect, Response, Ui};
 
 use super::frame_height;
 use crate::ui::palette as pal;
@@ -76,16 +76,10 @@ fn axes_row(
     inner.inner.unwrap_or(inner.response)
 }
 
-/// A strip in the field's rounding along its left edge, as ImGui's colour marker.
+/// A strip along the field's left edge, as ImGui's colour marker.
 fn marker(ui: &Ui, field: Rect, colour: egui::Color32) {
     let strip = Rect::from_min_max(field.min, pos2(field.left() + MARKER_WIDTH, field.bottom()));
-    let corners = CornerRadius {
-        nw: theme::FRAME_RADIUS.min(2),
-        sw: theme::FRAME_RADIUS.min(2),
-        ne: 0,
-        se: 0,
-    };
-    ui.painter().rect_filled(strip, corners, colour);
+    ui.painter().rect_filled(strip, 0.0, colour);
 }
 
 #[cfg(test)]

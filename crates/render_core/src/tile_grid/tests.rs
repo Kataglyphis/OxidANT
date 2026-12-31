@@ -3,6 +3,7 @@ use super::*;
 use glam::camera::rh::proj::directx as clip;
 use glam::camera::rh::view::look_at_mat4;
 
+use crate::lens::FAR_DEPTH;
 use crate::orbit_camera::OrbitCamera;
 use crate::shader_limits::MAX_PUNCTUAL_LIGHTS;
 use crate::viewport::SceneViewport;
@@ -406,7 +407,7 @@ fn shading_tile(camera: &OrbitCamera, width: u32, height: u32, p: Vec3) -> Optio
     let depth = -(camera.view().transform_point3(p)).z;
     let clip = camera.view_projection(aspect) * p.extend(1.0);
     let ndc = clip.xyz() / clip.w;
-    if depth <= camera.near || ndc.z > 1.0 || ndc.x.abs() >= 1.0 || ndc.y.abs() >= 1.0 {
+    if depth <= camera.near || ndc.z < FAR_DEPTH || ndc.x.abs() >= 1.0 || ndc.y.abs() >= 1.0 {
         return None;
     }
     let px = ((ndc.x * 0.5 + 0.5) * width as f32) as u32;
@@ -588,4 +589,19 @@ fn a_slice_shorter_than_the_count_bins_only_the_lights_it_holds() {
         scratch.grid().chunks(2).all(|tile| tile[0] == 1),
         "half a light's rows is no light"
     );
+}
+
+#[test]
+fn a_projection_that_overflows_bounds_nothing() {
+    let mut proj = clip::perspective(std::f32::consts::FRAC_PI_4, 1.0, 0.1, 100.0);
+    let light = Vec3::new(3.0, 0.0, -5.0);
+    assert!(matches!(
+        sphere_footprint(light, 1.0, &proj),
+        Footprint::Ndc(..)
+    ));
+    proj.x_axis.x = f32::INFINITY;
+    assert!(matches!(
+        sphere_footprint(light, 1.0, &proj),
+        Footprint::Unbounded
+    ));
 }

@@ -34,6 +34,9 @@ pub fn build(config: &Config) -> anyhow::Result<(gst::Pipeline, gst_app::AppSrc)
         .build()
         .context("videoconvert")?;
 
+    if cfg!(windows) {
+        rank_down_nvidia_encoders();
+    }
     let webrtc = gst::ElementFactory::make("webrtcsink")
         .name("ws")
         .build()
@@ -67,6 +70,38 @@ pub fn build(config: &Config) -> anyhow::Result<(gst::Pipeline, gst_app::AppSrc)
     gst::Element::link_many([appsrc.upcast_ref(), &queue, &convert, &webrtc])
         .context("link output pipeline")?;
     Ok((pipeline, appsrc))
+}
+
+/// NVIDIA's Media Foundation encoders can crash the process when a pipeline closes: their queued work outlives them.
+/// webrtcsink opens and closes every encoder it may use at each start (docs/observant.md § Windows encoders).
+fn rank_down_nvidia_encoders() {
+    let encoders = gst::ElementFactory::factories_with_type(
+        gst::ElementFactoryType::VIDEO_ENCODER,
+        gst::Rank::MARGINAL,
+    );
+    for encoder in encoders {
+        let device = encoder.metadata("long-name").unwrap_or_default();
+        if let Some(rank) = encoder_rank(&encoder.name(), device) {
+            log::info!(
+                "{} ({device}): rank {rank:?} for the stream",
+                encoder.name()
+            );
+            encoder.set_rank(rank);
+        }
+    }
+}
+
+/// The new rank of an encoder to avoid, by its element name and the device in its long name; `None` leaves it.
+fn encoder_rank(element: &str, long_name: &str) -> Option<gst::Rank> {
+    if !element.starts_with("mfh26") || !long_name.contains("NVIDIA") {
+        return None;
+    }
+    // H.264 stays the last resort, as every viewer needs it; no viewer needs H.265.
+    Some(if element.starts_with("mfh264") {
+        gst::Rank::MARGINAL
+    } else {
+        gst::Rank::NONE
+    })
 }
 
 /// The same codecs with H.264 at the front: the sender's offer lists them in this order, and a viewer takes the first it knows.
@@ -142,6 +177,30 @@ mod tests {
     use std::net::{TcpListener, TcpStream};
     use std::time::{Duration, Instant};
 
+    #[test]
+    fn only_nvidias_media_foundation_encoders_are_ranked_down() {
+        let rank =
+            |element, device: &str| encoder_rank(element, &format!("Media Foundation {device}"));
+        assert_eq!(
+            rank("mfh264enc", "NVIDIA H.264 Encoder MFT"),
+            Some(gst::Rank::MARGINAL)
+        );
+        assert_eq!(
+            rank("mfh264device1enc", "NVIDIA H.264 Encoder MFT"),
+            Some(gst::Rank::MARGINAL)
+        );
+        assert_eq!(
+            rank("mfh265enc", "NVIDIA HEVC Encoder MFT"),
+            Some(gst::Rank::NONE)
+        );
+        assert_eq!(rank("mfh264device1enc", "H264 Encoder MFT"), None);
+        assert_eq!(
+            rank("mfh264enc", "Intel® Quick Sync Video H.264 Encoder MFT"),
+            None
+        );
+        assert_eq!(encoder_rank("nvh264enc", "NVIDIA H.264 Encoder"), None);
+    }
+
     /// [`run`] on a thread of its own: a run that never returns fails the test instead of hanging it.
     fn run_within(pipeline: &gst::Pipeline) -> anyhow::Result<()> {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -166,6 +225,9 @@ mod tests {
     fn run_reports_a_pipeline_error_with_its_debug_text() {
         gst::init().unwrap();
         let pipeline = gst::Pipeline::new();
+        // An element's own application message is no shutdown request.
+        let other = gst::message::Application::new(gst::Structure::new_empty("something-else"));
+        pipeline.bus().unwrap().post(other).unwrap();
         let message = gst::message::Error::builder(gst::CoreError::Failed, "the sink fell over")
             .debug("a debug line")
             .build();
@@ -213,6 +275,35 @@ mod tests {
             // Elsewhere the element's own order stands: VP8 streams to every browser.
             assert_ne!(first.as_deref(), Some("video/x-h264"), "{offered}");
         }
+    }
+
+    #[test]
+    fn each_viewers_ice_agent_gathers_from_the_configured_ports_only() {
+        if !crate::gst_has(&["webrtcsink", "webrtcbin"]) {
+            return;
+        }
+        let ports_of = |viewer: &gst::Element| {
+            let agent = viewer.property::<glib::Object>("ice-agent");
+            let port = |name| agent.property::<u32>(name);
+            (port("min-rtp-port"), port("max-rtp-port"))
+        };
+        let viewer_of = |ice_port_min, ice_port_max| {
+            let config = Config {
+                ice_port_min,
+                ice_port_max,
+                ..Config::default()
+            };
+            let (pipeline, _) = build(&config).unwrap();
+            let viewer = gst::ElementFactory::make("webrtcbin").build().unwrap();
+            let any = ports_of(&viewer);
+            let sender = pipeline.by_name("ws").unwrap();
+            sender.emit_by_name::<()>("consumer-added", &[&"a viewer", &viewer]);
+            (any, ports_of(&viewer))
+        };
+        let (_, pinned) = viewer_of(50000, 50010);
+        assert_eq!(pinned, (50000, 50010));
+        let (any, unpinned) = viewer_of(0, 0);
+        assert_eq!(unpinned, any);
     }
 
     #[test]

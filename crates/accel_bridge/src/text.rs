@@ -90,7 +90,7 @@ pub mod ffi {
         finish: Finish,
         prompt_tokens: usize,
         completion_tokens: usize,
-        /// Characters of `<think>` blocks with their tags, which the text leaves out.
+        /// Characters of `<think>` blocks with the tags the model wrote, which the text leaves out.
         thinking_chars: usize,
         time_to_first_token_ms: f64,
         decode_tokens_per_second: f64,

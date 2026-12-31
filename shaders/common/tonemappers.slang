@@ -1,6 +1,7 @@
 // The display transforms both renderers' post passes pick from, and the dither after their sRGB encode.
 
 import aces;
+import noise;
 
 // The editor's order, as TonemapUniforms and PushConstantPost carry it; any other value draws ACES.
 static const uint TONEMAPPER_ACES = 0u;
@@ -64,10 +65,7 @@ float3 apply_tonemapper(uint tonemapper, float3 radiance)
 // An 8x8 Bayer threshold, centred: every aligned tile sums to zero, and |offset| < 1/2 keeps an exact code exact.
 float dither_offset(uint2 pixel)
 {
-    uint y = pixel.y & 7u;
-    uint v = (pixel.x & 7u) ^ y;
-    uint rank = ((v & 1u) << 5) | ((y & 1u) << 4) | ((v & 2u) << 2) | ((y & 2u) << 1) | ((v & 4u) >> 1) | ((y & 4u) >> 2);
-    return (float(rank) + 0.5) / 64.0 - 0.5;
+    return (float(bayer_rank(pixel)) + 0.5) / 64.0 - 0.5;
 }
 
 // The sRGB encode; a dithered one rounds to a whole code here, since a target truncating through fp16 writes one low.

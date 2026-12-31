@@ -30,6 +30,10 @@ const SOURCES: &[(&str, &str)] = &[
         include_str!("../src/render/forward/culling.rs"),
     ),
     (
+        "render/forward/debug_lines.rs",
+        include_str!("../src/render/forward/debug_lines.rs"),
+    ),
+    (
         "render/forward/deferred.rs",
         include_str!("../src/render/forward/deferred.rs"),
     ),
@@ -48,6 +52,10 @@ const SOURCES: &[(&str, &str)] = &[
     (
         "render/forward/main_pass.rs",
         include_str!("../src/render/forward/main_pass.rs"),
+    ),
+    (
+        "render/forward/outline.rs",
+        include_str!("../src/render/forward/outline.rs"),
     ),
     (
         "render/forward/placement.rs",
@@ -82,12 +90,20 @@ const SOURCES: &[(&str, &str)] = &[
         include_str!("../src/render/forward/sky.rs"),
     ),
     (
+        "render/forward/streams.rs",
+        include_str!("../src/render/forward/streams.rs"),
+    ),
+    (
         "render/forward/targets.rs",
         include_str!("../src/render/forward/targets.rs"),
     ),
     (
         "render/forward/upload.rs",
         include_str!("../src/render/forward/upload.rs"),
+    ),
+    (
+        "render/forward/wireframe.rs",
+        include_str!("../src/render/forward/wireframe.rs"),
     ),
     (
         "render/occlusion.rs",
@@ -105,6 +121,10 @@ const SOURCES: &[(&str, &str)] = &[
     (
         "render/histogram.rs",
         include_str!("../src/render/histogram.rs"),
+    ),
+    (
+        "render/readback_ring.rs",
+        include_str!("../src/render/readback_ring.rs"),
     ),
     (
         "render/draw_cull.rs",
@@ -145,30 +165,28 @@ fn buffer_descriptor_literals_are_the_single_definition_or_the_two_named_outlier
         .map(|line| code_of(line).matches(NEEDLE).count())
         .sum();
     assert_eq!(
-        definition_count, 8,
-        "expected exactly 8 wgpu::BufferDescriptor literals in render/buffer_desc.rs (uniform, storage_dst, \
-         storage_src, readback, query_resolve, indirect_args, storage_counters, query_resolve_storage); \
-         found {definition_count}"
+        definition_count, 10,
+        "expected exactly 10 wgpu::BufferDescriptor literals in render/buffer_desc.rs (uniform, storage_dst, \
+         storage_src, filled, vertex_dst, readback, query_resolve, indirect_args, storage_counters, \
+         query_resolve_storage); found {definition_count}"
     );
 
     let mut unmarked = Vec::new();
     for (path, contents) in SOURCES {
         for (i, line) in contents.lines().enumerate() {
             if code_of(line).contains(NEEDLE) {
-                unmarked.push(format!("{path}:{}", i + 1));
+                unmarked.push((*path, i + 1));
             }
         }
     }
 
+    let files: Vec<&str> = unmarked.iter().map(|(path, _)| *path).collect();
     assert_eq!(
-        unmarked,
-        vec![
-            "render/occlusion.rs:397".to_string(),
-            "render/histogram.rs:110".to_string(),
-        ],
+        files,
+        ["render/occlusion.rs", "render/histogram.rs"],
         "found unexpected wgpu::BufferDescriptor literals outside render/buffer_desc.rs - \
          route new buffer sites through the helpers, or add a genuinely new outlier here \
-         if the shape does not fit"
+         if the shape does not fit; the lines are {unmarked:?}"
     );
 
     let occlusion_block = descriptor_block(include_str!("../src/render/occlusion.rs"), NEEDLE);

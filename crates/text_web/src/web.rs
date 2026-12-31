@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
 use crate::chat::{
-    chat_messages, endpoint_move, endpoint_result, generation_options, loop_error, loop_options,
-    reply_json, Turn,
+    chat_messages, endpoint_move, generation_options, loop_error, loop_options, reply_figures_json,
+    reply_json, EndpointReply, Turn,
 };
 use crate::guide::{Constraint, Guidance};
 use crate::{ChatTokenizer, TextWebError};
@@ -21,6 +21,13 @@ fn parse(json: &str, what: &str) -> Result<Value, TextWebError> {
             "{what} is not JSON: {e}"
         )))
     })
+}
+
+fn text_error(e: TextWebError) -> TextError {
+    match e {
+        TextWebError::Text(t) => t,
+        other => TextError::GenerationFailed(other.to_string()),
+    }
 }
 
 /// A model directory in the browser: its tokenizer, chat template and llguidance.
@@ -213,6 +220,7 @@ fn agent_options(options: &Value) -> Result<AgentOptions, TextError> {
         max_millis: n("max_millis", d.max_millis),
         tool_timeout_millis: n("tool_timeout_millis", d.tool_timeout_millis),
         generation: generation_options(&options["generation"], &Value::Null)?,
+        budget_knob: Some("max_new_tokens"),
     })
 }
 
@@ -224,6 +232,9 @@ pub struct WebAgent {
     control: AgentControl,
     tools: Vec<ToolSpec>,
     turn: Option<WebTurn>,
+    /// An endpoint's running reply, as `turn` is the local model's.
+    remote: Option<EndpointReply>,
+    last_reply: Value,
 }
 
 #[wasm_bindgen]
@@ -255,6 +266,8 @@ impl WebAgent {
             control,
             tools,
             turn: None,
+            remote: None,
+            last_reply: Value::Null,
         })
     }
 
@@ -288,6 +301,7 @@ impl WebAgent {
             }
             Next::Generate { messages, options } => {
                 let Some(chat) = chat else {
+                    self.remote = Some(EndpointReply::default());
                     return endpoint_move(&messages, &options).to_string();
                 };
                 match chat.tokenizer.turn(&messages, &options) {
@@ -306,9 +320,13 @@ impl WebAgent {
         }
     }
 
-    /// An endpoint's streamed words for the running generation, as `piece` events.
+    /// An endpoint's streamed words for the running generation; the answer text they settle goes out as `piece` events.
     pub fn piece(&mut self, text: &str, now_millis: f64, emit: &js_sys::Function) {
-        self.agent.piece(text, &now(now_millis), &mut emitter(emit));
+        let clock = now(now_millis);
+        let mut emit = emitter(emit);
+        if let Some(remote) = self.remote.as_mut() {
+            remote.push(text, &mut |t| self.agent.piece(t, &clock, &mut emit));
+        }
     }
 
     /// The reply to `advanceMessages`' generation as `endpoint-generate.mjs` gives it, or
@@ -320,13 +338,12 @@ impl WebAgent {
         emit: &js_sys::Function,
     ) -> String {
         let clock = now(now_millis);
+        let mut emit = emitter(emit);
+        let remote = self.remote.take().unwrap_or_default();
         let outcome = parse(reply_json, "the reply")
-            .map_err(|e| match e {
-                TextWebError::Text(t) => t,
-                other => TextError::GenerationFailed(other.to_string()),
-            })
-            .and_then(|r| endpoint_result(&r));
-        progress_json(&self.agent.generated(outcome, &clock, &mut emitter(emit))).to_string()
+            .map_err(text_error)
+            .and_then(|r| remote.finish(&r, &mut |t| self.agent.piece(t, &clock, &mut emit)));
+        self.ended(outcome, &clock, &mut emit)
     }
 
     /// The running generation's next id: its settled text streams as `piece` events; true once a stop string ended it.
@@ -361,16 +378,31 @@ impl WebAgent {
         let Some(mut web) = self.turn.take() else {
             return json!({"kind": "continue"}).to_string();
         };
-        let result = parse(result_json, "the result").map_err(|e| match e {
-            TextWebError::Text(t) => t,
-            other => TextError::GenerationFailed(other.to_string()),
-        });
-        let outcome = result.and_then(|r| {
-            finished(&mut web, &r, &mut |t| {
-                self.agent.piece(t, &clock, &mut emit)
-            })
-        });
-        progress_json(&self.agent.generated(outcome, &clock, &mut emit)).to_string()
+        let outcome = parse(result_json, "the result")
+            .map_err(text_error)
+            .and_then(|r| {
+                finished(&mut web, &r, &mut |t| {
+                    self.agent.piece(t, &clock, &mut emit)
+                })
+            });
+        self.ended(outcome, &clock, &mut emit)
+    }
+
+    /// The last reply as JSON: `text`, `tool_calls`, `finish_reason`, `thinking`, `thinking_chars` and the figures; `null`
+    /// before the first one and once a generation failed.
+    #[wasm_bindgen(js_name = lastReply)]
+    pub fn last_reply(&self) -> String {
+        self.last_reply.to_string()
+    }
+
+    fn ended(
+        &mut self,
+        outcome: Result<GenerationResult, TextError>,
+        clock: &Now,
+        emit: &mut dyn FnMut(&AgentEvent),
+    ) -> String {
+        self.last_reply = outcome.as_ref().map_or(Value::Null, reply_figures_json);
+        progress_json(&self.agent.generated(outcome, clock, emit)).to_string()
     }
 
     /// The host's answer to the call `call_id`: JSON text, or the error the model reads.

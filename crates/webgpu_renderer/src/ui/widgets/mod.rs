@@ -1,6 +1,7 @@
 //! The C++ editor's custom widgets as egui painter widgets: each allocates its rect, senses it and paints the palette.
 
 mod axes;
+mod colour_field;
 mod fill_slider;
 mod list_row;
 mod metrics;
@@ -11,6 +12,7 @@ mod text;
 mod toggle;
 
 pub use axes::{drag_axes, drag_axes_logarithmic};
+pub use colour_field::colour_field;
 pub use fill_slider::FillSlider;
 pub use list_row::{list_row, RowResult, RowSpec, RowTrailing};
 pub use metrics::{keycap, keycap_size, metric_row, status_dot, MetricRow};

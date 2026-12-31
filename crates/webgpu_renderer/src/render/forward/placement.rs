@@ -11,6 +11,7 @@ impl ForwardRenderer {
             return;
         }
         self.placed_root = root;
+        self.scene_changed();
         let mut stale = false;
         for prim in &mut self.primitives {
             prim.root = root;
