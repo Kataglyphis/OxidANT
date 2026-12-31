@@ -13,6 +13,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-31, the line behind an answer)
+
+- `Answered::evidence`, and `KnowledgeEvent.evidence` for the app: the lines of each source an answer comes from, by rules and
+  without a model ([how](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/knowledge.md#the-line-behind-an-answer-and-the-doubt)).
+- `Answered::unsure` and `KnowledgeEvent.unsure`: that an answer is not certain, why, and the files that fit best, with a text
+  that replaces the guess. Of 581 right recorded answers 18 are doubted, of 234 wrong or partly wrong ones 105; in 70 of these the
+  model itself had said that it found nothing.
+- The older fields keep their meaning, and an app that reads only those shows what it showed before.
+
 ### Fixed (2026-12-31, erasing keeps nobody waiting)
 
 - While the text of a removed folder is erased, adding, counting, approving, removing, asking and stopping wait for half a second

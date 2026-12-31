@@ -88,8 +88,18 @@ its open work is here.
       questions about things outside the table count and list right, no other answer is lost, and no step takes over a second.
 - [ ] **Your own files: a file that lies about itself** (M, ★★). An order in a wording the cut does not know can still change the
       value a model gives for its own file: two of ten with Qwen3-4B, five with Qwen3-0.6B
-      ([docs/knowledge.md](docs/knowledge.md#the-steps-after-a-search)). More wordings cure only themselves. Next: show under the
-      answer the line its value stands in. Done when a reader sees for each of the ten where the value comes from.
+      ([docs/knowledge.md](docs/knowledge.md#the-steps-after-a-search)). The core now marks the line a value stands in, or doubts
+      the answer: 28 of 31 recorded ones. Next: OmniAccelerANT shows the marks and `unsure.text`. Done when a reader sees for each
+      of the ten where the value comes from.
+- [ ] **Your own files: wrong answers nobody doubts** (M, ★★★). Of 164 recorded answers that state something wrong the rules doubt
+      35 ([docs/knowledge.md](docs/knowledge.md#the-line-behind-an-answer-and-the-doubt)). They were chosen with all answers in
+      view: a version tuned on half of the questions doubted 1 % of the right answers there and 23 % on the other half, through the
+      rule "no source explains a word of the question". Next: first measure these rules on questions nobody tuned on, then try that
+      rule again with the words of the whole index, which tell a rare word from a typing error. Done when new questions show at
+      most 1 of 20 right answers doubted and at least half of the wrong ones.
+- [ ] **Your own files: the line of a counted file** (S, ★). "2 of 5 files, Miller in the text" marks the line only when the row
+      shows it. A row leaves out the lines several files share (`places_of` in `crates/knowledge/src/steps.rs`), and the name is
+      mostly in one. Next: keep the lines that hold the counted words. Done when each counted file shows its line.
 - [ ] **Your own files: time the steps on the family's computer** (S, ★★). The limit of 45 seconds is reckoned from 20 tokens a
       second on a Snapdragon's NPU, and measured on a desktop only. Next: `knowledge measure --answers` there. Done when none of
       the 60 answers takes over 60 seconds.

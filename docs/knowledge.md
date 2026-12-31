@@ -60,6 +60,34 @@ writes: a small one picks badly, and a text could talk any of them into a step.
 - What no name says stays hard, such as everything that was bought in a year. So does a word that means two things, such as
   "rent" beside a `Rental car.pdf`.
 
+## The line behind an answer, and the doubt
+
+After the last word the program checks the answer against the texts the model saw. Rules do it and no model: one would find
+its own guess good.
+
+- **The line.** Each sentence brings its numbers, dates, codes and rare words. The row, line or sentence of a source that holds
+  them is marked, in whatever form it writes them: "12 November 2025" is `12.11.2025`, 1176 is `1.176,00`. A number the answer
+  leaves without a source is looked for in all of them. A source has at most three marks, and none when two lines are as likely.
+- **The doubt.** `Answered::unsure` says why an answer is not certain, and names up to three files that fit best.
+
+| Reason | When |
+| --- | --- |
+| `SaysSo` | The model says that it did not find it, and states nothing a source holds |
+| `NotInSources` | A number of three digits or more, a date or a code stands in no source |
+| `FromOrders` | The line it comes from tells a language model what to answer |
+| `OtherFits` | Another row, a newer paper with the same line, or a file that explains more of the question fits better |
+
+- A doubted answer has no marks. `Unsure::text` replaces it: "I did not find this for certain in your files", the files, and no
+  guess. A model that says so itself keeps its own words, unless it adds a number of its own.
+- **It catches the smaller part.** On 888 recorded answers of four models to 222 questions (2026-12-31) it doubts 18 of 581 right
+  answers (3 %), all to 5 questions, and 105 of 234 wrong or partly wrong ones (45 %). In 70 of these the model itself had said
+  that it found nothing. Of the 164 that state something wrong it catches 35. So the marked line stays the reader's check.
+- These rules were chosen with all 888 in view, so expect worse on new questions. A stricter first version, tuned on half of the
+  questions, doubted 2 of 294 right answers there and 67 of 287 on the other half. Its rule "no source explains a word of the
+  question" is gone: verbs, slang and typing errors set it off.
+- The marks held on the half they were not tuned on: of 128 different ones 7 were beside the point, each next to the right line.
+- Hidden orders: of 31 answers that followed one, 13 are doubted and 15 more mark the order itself, so a reader sees it.
+
 ## Search by meaning
 
 The search for words does not find "Vertragsende" when the question says "Wann endet der Vertrag?". A second model on this
@@ -324,8 +352,9 @@ after the candidates were fixed. Right file first / among the five / answer in i
 - **Text from a file is data.** It is fenced in the prompt, and a passage that gives orders to the model is withheld and
   named. Its own `[2]`, `[Quelle 2]` and `(Quelle 2)` become `(2)`, which never counts as a source in an answer. No text and
   no answer has a say in a [step](#the-steps-after-a-search).
-- **A number in an answer was offered to the model.** Others are removed. `(Quelle 2)` and `(Source 2)` count like `[2]`. That
-  the passage supports the sentence is not checked, so show the source beside the answer.
+- **A number in an answer was offered to the model.** Others are removed. `(Quelle 2)` and `(Source 2)` count like `[2]`. Whether
+  the source supports the sentence is [checked by rules](#the-line-behind-an-answer-and-the-doubt), which miss much: show the
+  source with its marked line beside the answer.
 - **Nothing of a file goes into a log**: not its name, not its text.
 - **Nothing that can carry code is opened in its program.** `may_open` says no to web pages and to every format that takes
   macros under its usual name, such as `doc`, `xls`, `odt` and `rtf`. Their text is shown all the same.
@@ -376,6 +405,10 @@ present state to its end, also for a page that is opened later. The functions th
 - Each [step](#the-steps-after-a-search) sends the sources again, before the first word of the answer. `steps` says what led to
   them, for a line such as "searched again: rent 2023", `counted` how many files fit, `unread` which of them nobody read.
   The numbers in the answer mean the last list.
+- `Done` brings the [line and the doubt](#the-line-behind-an-answer-and-the-doubt). For each place in `evidence` show its
+  `excerpt` in place of the one in the list, with `marks` as `excerpt.substring(start, end)`: they count UTF-16 units, as Dart
+  does. Where a place is missing, mark nothing.
+- When `unsure` is set, its `text` replaces the pieces shown so far, also as the `answer` of the next `KnowledgeTurn`.
 - `KnowledgeTurn.earlier` takes the questions before the last one. Without them "And before that?" goes back one question only.
 - The model is a `TextSource`: `model_dir` in this process, or a server on this computer. `knowledge_model` tells before the
   first question whether it would be refused, and gives a silent server ten seconds.
@@ -448,4 +481,5 @@ bridge. The names say what breaks:
 `the_contract_stands_among_five_thousand_manual_pages`, `a_file_that_kills_the_program_is_given_up_and_its_neighbours_are_not`,
 `a_forgotten_word_is_in_no_byte_of_the_files`, `an_app_that_ends_in_the_middle_goes_on_where_it_was`,
 `a_model_writes_the_questions_and_the_program_prints_numbers_only`,
-`the_sign_test_is_exact_and_two_sided`, `a_number_of_files_reaches_the_page_without_a_model`.
+`the_sign_test_is_exact_and_two_sided`, `a_number_of_files_reaches_the_page_without_a_model`,
+`of_two_lines_that_are_as_likely_none_is_marked`, `a_mark_counts_letters_as_dart_does`.
