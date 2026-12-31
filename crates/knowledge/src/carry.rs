@@ -9,7 +9,7 @@ use regex::Regex;
 use crate::cues::Said;
 use crate::denies::says_no;
 use crate::doubt::is_order;
-use crate::facts::{facts, Fact, Value};
+use crate::facts::{facts, facts_of_line, Fact, Value};
 use crate::lines::lines;
 use crate::words::{content_words, tokens, Term};
 
@@ -61,7 +61,7 @@ impl Source {
             let line = &text[range.clone()];
             Line {
                 words: tokens(line),
-                facts: facts(line),
+                facts: facts_of_line(line),
                 is_order: is_order(line),
                 says_no: says_no(line),
                 range,

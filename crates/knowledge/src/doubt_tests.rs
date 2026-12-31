@@ -364,6 +364,11 @@ fn an_amount_behind_a_count_or_a_name_with_a_number_is_known() {
             "Das Corvex 14 949,00 EUR",
             "Das Corvex 14 959,00 EUR",
         ),
+        (
+            "4 Scheinwerfer Lumo 200 149,00 € 596,00 €",
+            "Ein Lumo 200 kostet 149,00 €",
+            "Ein Lumo 300 kostet 149,00 €",
+        ),
         // Nobody writes this blank between two columns.
         ("Loyer annuel 2\u{a0}400,00 €", "2 400,00 €", "400,00 €"),
     ] {
@@ -389,11 +394,17 @@ fn a_month_with_its_year_is_known_from_a_day_without_one() {
         mail.why("Sie kommen im Juli 2027 vom 10. bis 24. Juli [1]."),
         None
     );
-    let doubt = mail.doubt("Sie kommen im August 2027 [1].").unwrap();
-    assert_eq!(
-        (doubt.why, &doubt.missing[0][..]),
-        (Why::NotInSources, "August 2027")
-    );
+    let dated = [("Zusage.eml", "Wir kommen vom 10. bis 24. Juli 2026.")];
+    let dated = asked("Wann kommen sie?", &dated);
+    for (papers, month) in [(&mail, "August 2027"), (&dated, "Juli 2027")] {
+        let doubt = papers
+            .doubt(&format!("Sie kommen im {month} [1]."))
+            .unwrap();
+        assert_eq!(
+            (doubt.why, &doubt.missing[0][..]),
+            (Why::NotInSources, month)
+        );
+    }
 }
 
 #[test]

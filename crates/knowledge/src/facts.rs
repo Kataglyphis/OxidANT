@@ -295,6 +295,21 @@ pub(crate) fn facts(text: &str) -> Vec<Fact> {
     facts
 }
 
+/// What a line of a source states: of "Lumo 200 149,00 €" also the 200, for a bill writes only a blank between two columns.
+pub(crate) fn facts_of_line(line: &str) -> Vec<Fact> {
+    let mut all = facts(line);
+    let is_number = |fact: &&Fact| matches!(fact.values[0], Value::Number { .. });
+    let names = all.iter().filter(is_number).filter_map(|fact| {
+        let (name, _) = line[fact.range.clone()].split_once(' ')?;
+        let range = fact.range.start..fact.range.start + name.len();
+        let values = vec![number(name)];
+        Some(Fact { range, values })
+    });
+    let names: Vec<Fact> = names.collect();
+    all.extend(names);
+    all
+}
+
 /// "zwei", "two" and "deux" up to twenty, and the tens; "ein", "one" and "un" are no number, for they stand before any word.
 fn small_number(word: &str) -> Option<&'static str> {
     const WORDS: [(&str, &str); 24] = [
