@@ -11,7 +11,11 @@ const UNWEIGHTED: f32 = 1e-4;
 
 /// Whether joints move `v`; an unweighted vertex follows its primitive's own matrix.
 pub fn is_weighted(v: &Vertex) -> bool {
-    v.weights.iter().sum::<f32>() > UNWEIGHTED
+    holds(v.weights)
+}
+
+fn holds(weights: [f32; 4]) -> bool {
+    weights.iter().sum::<f32>() > UNWEIGHTED
 }
 
 /// Each joint's world matrix times its inverse bind matrix, as the raster's joint buffer holds them.
@@ -32,17 +36,23 @@ pub fn joint_matrices(skin: &CpuSkin, world: &[Mat4]) -> Vec<Mat4> {
 
 /// The matrix [`skin_vertex`] moves `v` by: its joints blended by weight, or `node` when unweighted.
 pub fn skin_matrix(v: &Vertex, joints: &[Mat4], node: Mat4) -> Mat4 {
-    if !is_weighted(v) {
+    blend(
+        v.joints.map(|joint| joint as usize),
+        v.weights,
+        joints,
+        node,
+    )
+}
+
+/// [`skin_matrix`] of a vertex kept without its rest: the joints `held` by `weights`, or `node`.
+pub fn blend(held: [usize; 4], weights: [f32; 4], joints: &[Mat4], node: Mat4) -> Mat4 {
+    if !holds(weights) {
         return node;
     }
-    let total: f32 = v.weights.iter().sum();
+    let total: f32 = weights.iter().sum();
     let mut m = Mat4::ZERO;
-    for k in 0..4 {
-        let joint = joints
-            .get(v.joints[k] as usize)
-            .copied()
-            .unwrap_or(Mat4::IDENTITY);
-        m += joint * v.weights[k];
+    for (joint, weight) in held.into_iter().zip(weights) {
+        m += joints.get(joint).copied().unwrap_or(Mat4::IDENTITY) * weight;
     }
     m * (1.0 / total)
 }

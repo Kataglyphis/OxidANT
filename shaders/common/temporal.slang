@@ -19,6 +19,9 @@ static const float TEMPORAL_RIM = 0.05;
 static const float TEMPORAL_FALLOFF = 2.29;
 // The least that a frame counts for a pixel that none of its samples lies near.
 static const float TEMPORAL_LEAST = 0.01;
+// Where a pixel of four samples has them, from its middle: the places Vulkan, WebGPU and D3D12 all fix.
+static const float2 TEMPORAL_SAMPLES[4] = { float2(-0.125, -0.375), float2(0.375, -0.125), float2(-0.375, 0.125),
+    float2(0.125, 0.375) };
 
 // One frame for the resolve: render_core::temporal::Resolve, and the display's exposure.
 struct TemporalFrame
@@ -38,6 +41,9 @@ interface ITemporalTexels
     // This frame's radiance and depth.
     float3 color(int2 texel);
     float depth(int2 texel);
+    // How many samples each of this frame's pixels has, 1 or 4, and one's radiance; asked only of a scene below the picture's size.
+    int samples();
+    float3 sampled(int2 texel, int index);
     // temporal_motion of the surface a pixel shows, or TEMPORAL_UNMOVED; asked only while the frame moves.
     float2 motion(int2 texel);
     // The last resolved picture, and in w the frames each pixel's mean spans.
@@ -121,12 +127,38 @@ int2 temporal_nearest(int2 texel, int2 size, int2 scene, float2 jitter)
     return clamp(int2(floor(at + moved)), int2(0), scene - 1);
 }
 
+// Where sample `index` of a pixel of `samples` lies from the pixel's middle, in pixels.
+float2 temporal_sample_place(int index, int samples)
+{
+    return samples == 4 ? TEMPORAL_SAMPLES[index & 3] : float2(0.0);
+}
+
+// The radiance of a pixel's samples; `apart` where they differ, as an edge between them makes them.
+struct TemporalPixel
+{
+    float3 shown[4];
+    bool apart;
+};
+
+TemporalPixel temporal_pixel<T : ITemporalTexels>(T texels, int2 texel, int samples, float exposure)
+{
+    TemporalPixel pixel;
+    pixel.apart = false;
+    for (int index = 0; index < 4; index++)
+    {
+        pixel.shown[index] = index < samples ? temporal_shown(texels.sampled(texel, index), exposure) : float3(0.0);
+        pixel.apart = pixel.apart || (index < samples && any(pixel.shown[index] != pixel.shown[0]));
+    }
+    return pixel;
+}
+
 // What the scene's samples around `nearest` show of a pixel of a larger picture; w: how much of a frame they are worth.
 float4 temporal_reading<T : ITemporalTexels>(T texels, int2 texel, int2 size, int2 scene, int2 nearest,
     TemporalFrame frame)
 {
     float2 at = (float2(texel) + 0.5) / float2(size) * float2(scene);
     float2 moved = (fullscreen_ndc_to_uv(frame.jitter) - fullscreen_ndc_to_uv(float2(0.0))) * float2(scene);
+    int samples = texels.samples();
     float3 sum = float3(0.0);
     float total = 0.0;
     for (int y = -1; y <= 1; y++)
@@ -134,10 +166,17 @@ float4 temporal_reading<T : ITemporalTexels>(T texels, int2 texel, int2 size, in
         for (int x = -1; x <= 1; x++)
         {
             int2 other = clamp(nearest + int2(x, y), int2(0), scene - 1);
-            float2 off = (float2(other) + 0.5 - moved - at) * float2(size) / float2(scene);
-            float weight = exp(-TEMPORAL_FALLOFF * dot(off, off));
-            sum += weight * temporal_shown(texels.color(other), frame.exposure);
-            total += weight;
+            TemporalPixel pixel = temporal_pixel(texels, other, samples, frame.exposure);
+            // One surface was shaded once, in the pixel's middle: at its samples' places its texture would blur.
+            int places = pixel.apart ? samples : 1;
+            for (int index = 0; index < places; index++)
+            {
+                float2 place = float2(other) + 0.5 + temporal_sample_place(index, places);
+                float2 off = (place - moved - at) * float2(size) / float2(scene);
+                float weight = exp(-TEMPORAL_FALLOFF * dot(off, off)) / float(places);
+                sum += weight * pixel.shown[index];
+                total += weight;
+            }
         }
     }
     return float4(sum / total, max(total, TEMPORAL_LEAST));

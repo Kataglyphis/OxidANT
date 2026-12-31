@@ -2,15 +2,17 @@
 
 use glam::{Mat4, Vec4};
 use kataglyphis_render_core::atmosphere::FarAir;
+use kataglyphis_render_core::debug_lines::LineSets;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::temporal::{mip_bias, TemporalView};
 
 use super::frame::FrameView;
 use super::motion::Pose;
-use super::{ForwardRenderer, RasterPath, SkyVisibilityGrid};
+use super::{ForwardRenderer, RasterPath, SkyVisibilityGrid, TracedShares};
 use crate::context::GpuContext;
 use crate::render::clouds::{CloudParams, CloudSettings};
 use crate::render::gpu_timing::TimedPass;
+use crate::render::reflections::ReflectionSettings;
 use crate::render::shadow_settings::ShadowSettings;
 use crate::render::tracer::{RenderMode, TraceSettings};
 
@@ -29,8 +31,10 @@ struct Drawn {
     /// A fingerprint of the punctual lights.
     lights: u64,
     shadows: ShadowSettings,
-    /// SSAO's strength and radius.
-    occlusion: (f32, f32),
+    reflections: Option<ReflectionSettings>,
+    /// SSAO's strength and radius, and whether it bends normals.
+    occlusion: (f32, f32, bool),
+    traced_shares: TracedShares,
     /// `None` without clouds; the parameters move with the wind.
     clouds: Option<(CloudSettings, CloudParams)>,
     fog: FogSettings,
@@ -39,6 +43,10 @@ struct Drawn {
     trace: TraceSettings,
     /// How many draws the last read-back occlusion cull hid: one that it lets back in changes the picture.
     hidden: u32,
+    /// The switch that holds the culling view also changes what is there.
+    lines: LineSets,
+    /// Whether levels of detail stand in for far meshes; which ones changes with the view.
+    levels: bool,
     /// Changes in place: [`TemporalState::scene`], and the traced scene's generation.
     scene: (u64, u64),
 }
@@ -65,7 +73,7 @@ pub(super) struct TemporalState {
 impl ForwardRenderer {
     /// Whether the frame [`Self::drawn_mode`] draws joins the mean of the last ones; a path-traced one keeps its own.
     pub fn temporal_runs(&self) -> bool {
-        self.temporal && self.drawn_mode() != RenderMode::PathTraced
+        self.temporal && !self.debug_view.is_on() && self.drawn_mode() != RenderMode::PathTraced
     }
 
     /// The frame's projection, moved to its sample of every pixel of the scene where the frame is resolved, for `sizes`,
@@ -102,6 +110,7 @@ impl ForwardRenderer {
     pub(super) fn restart_temporal(&mut self) {
         self.temporal_state.view.restart();
         self.temporal_state.poses.clear();
+        self.restart_traced_shares();
         self.scene_changed();
     }
 
@@ -147,7 +156,9 @@ impl ForwardRenderer {
             sky: (self.sky.generation(), self.sky_mode() as u32),
             lights: self.lights.fingerprint(),
             shadows: self.shadows,
-            occlusion: (self.ssao_strength, self.ssao_radius),
+            reflections: self.frame_reflections(),
+            occlusion: (self.ssao_strength, self.ssao_radius, self.bent_normals),
+            traced_shares: self.traced_shares(),
             clouds: clouds
                 .enabled
                 .then(|| (clouds, clouds.params_at(self.cloud_time_seconds))),
@@ -156,6 +167,8 @@ impl ForwardRenderer {
             seen: self.sky_visibility_uniforms(),
             trace: self.trace_settings,
             hidden: considered.saturating_sub(drawn),
+            lines: self.debug_lines,
+            levels: self.lod_enabled,
             scene: (self.temporal_state.scene, self.tracer.generation()),
         }
     }
@@ -195,7 +208,7 @@ mod tests {
         crate::load_gltf(&path).expect("moving_parts.gltf must load")
     }
 
-    const EDITS: [Edit; 22] = [
+    const EDITS: [Edit; 27] = [
         ("the raster path", |r, _| {
             r.raster_path = RasterPath::Deferred;
         }),
@@ -218,8 +231,14 @@ mod tests {
             assert!(r.finish_sky_visibility(gpu, Duration::from_secs(60)));
         }),
         ("the shadows", |r, _| r.shadows.strength = 0.5),
+        ("the levels of detail", |r, _| r.lod_enabled = true),
         ("SSAO's strength", |r, _| r.ssao_strength = 0.2),
         ("SSAO's radius", |r, _| r.ssao_radius = 1.5),
+        ("the bent normals", |r, _| r.bent_normals = !r.bent_normals),
+        ("the reflections", |r, _| r.reflections.enabled = true),
+        ("how rough a mirror is", |r, _| {
+            r.reflections.roughness = 0.7
+        }),
         ("the clouds", |r, _| r.clouds.enabled = true),
         ("the wind", |r, _| r.cloud_time_seconds = 90.0),
         ("the clouds' march", |r, _| r.clouds.march_steps = 7),
@@ -232,6 +251,11 @@ mod tests {
             r.model_transform.position = Vec3::X;
         }),
         ("the pose", |r, _| r.set_animation_time(0.4_f32)),
+        ("what finds the shadows", |r, gpu| {
+            r.set_trace_source(Arc::new(moving_parts()));
+            assert!(r.tracer_mut().finish_build(gpu, Duration::from_secs(60)));
+            r.traced_occlusion.shadows = true;
+        }),
     ];
 
     /// The frame after an edit holds the history to what it shows; the one behind it, in which nothing changed, does not.

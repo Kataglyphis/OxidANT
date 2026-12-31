@@ -9,7 +9,7 @@ use crate::render::clouds::CloudParams;
 use crate::render::forward::{SkyVisibilityGrid, DEPTH_FORMAT, HDR_FORMAT};
 use crate::render::gpu_timing::PassScope;
 use crate::render::pipeline_desc;
-use crate::render::tracer::gpu::{TraceGpuScene, TRACE_SCENE_GROUP};
+use crate::render::tracer::gpu::{KernelNeeds, TraceGpuScene, TRACE_SCENE_GROUP};
 use crate::render::{bind_layout, buffer_desc};
 use kataglyphis_render_core::fog::FogParams;
 use kataglyphis_render_core::lens::FAR_DEPTH;
@@ -39,12 +39,14 @@ pub struct TraceFrameUniforms {
     /// The punctual light count, 1 when an environment is bound, the prefiltered map's top mip, `sky.slang`'s mode.
     pub lights: [u32; 4],
     /// x: the photo sky's yaw about up, which turns its cube and its baked light, as in the raster passes; y: the tangent
-    /// of the sun's angular radius, 0 for a hard sun.
+    /// of the sun's angular radius, 0 for a hard sun; z: [`TraceLights::sky_table`]'s cells a side, 0 for none; w: 1 while
+    /// the path tracer draws the glowing triangles.
     pub sky_turn: [f32; 4],
     /// rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground.
     pub sky_ground: [f32; 4],
     /// x: 1 while the clouds shadow the sun, so [`TraceLights::cloud_shadow`] holds this frame's bake; y, z: the path
-    /// tracer's lens radius, 0 for a pinhole, and its focus distance.
+    /// tracer's lens radius, 0 for a pinhole, and its focus distance; w: the share of a pixel the ray tracer reads its
+    /// textures over, less than 1 where temporal anti-aliasing fills a larger picture.
     pub cloud_shadow_gate: [f32; 4],
     /// The clouds as the cloud march packs them, which `cloud_unpack` reads in the shader.
     pub cloud_params: CloudParams,
@@ -82,10 +84,17 @@ pub enum Kernel {
     Path,
 }
 
+impl Kernel {
+    /// Whether the scene has something that the kernel's small form leaves out.
+    fn needs_full(self, needs: KernelNeeds) -> bool {
+        needs.glass || (self == Self::Path && needs.dressed)
+    }
+}
+
 /// A traced frame's timed scope: the kernel's compute pass, then the resolve's render pass.
 const SCOPE_PASSES: usize = 2;
 
-/// Draws into the resolve's pass after it, against the depth it wrote: the ray-traced mode's sky.
+/// Draws into the resolve's pass after it, against the depth it wrote: the ray-traced mode's sky, and the debug lines.
 pub type AfterResolve<'a> = &'a dyn Fn(&mut wgpu::RenderPass<'_>);
 
 /// What a hit lights with besides the sun: the raster's punctual lights, the cube its sky pass draws and its IBL maps (stand-ins without one).
@@ -107,6 +116,8 @@ pub struct TraceLights<'a> {
     pub fog_volume: &'a wgpu::TextureView,
     /// How much sky each place sees, or a texel the uniforms' empty grid keeps unread.
     pub sky_visibility: &'a wgpu::TextureView,
+    /// The cells the path tracer draws the sky by, or a 1x1 stand-in while there are none.
+    pub sky_table: &'a wgpu::TextureView,
 }
 
 /// One traced frame's kernel: what it traces and how.
@@ -124,7 +135,7 @@ pub struct TracedFrame<'a> {
 pub struct TraceResolve<'a> {
     pub hdr_view: &'a wgpu::TextureView,
     pub depth_view: &'a wgpu::TextureView,
-    pub after_resolve: Option<AfterResolve<'a>>,
+    pub after_resolve: AfterResolve<'a>,
 }
 
 /// The WGSL of the traced kernels and their resolve: the generated files, or a shader reload's.
@@ -171,9 +182,15 @@ struct TileSlots {
 struct Kernels {
     module: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
-    ray: Option<wgpu::ComputePipeline>,
-    path: Option<wgpu::ComputePipeline>,
+    /// As [`ENTRY_POINTS`].
+    pipelines: [[Option<wgpu::ComputePipeline>; 2]; 2],
 }
+
+/// Per [`Kernel`], the one for the scenes it can leave something out for and the full one, which SwiftShader compiles for minutes or never.
+const ENTRY_POINTS: [[&str; 2]; 2] = [
+    ["cs_ray_trace_solid", "cs_ray_trace"],
+    ["cs_path_trace_plain", "cs_path_trace"],
+];
 
 impl Kernels {
     /// The scene's group comes second, as `bvh_traverse.slang` declares it, and the lights' third.
@@ -199,17 +216,13 @@ impl Kernels {
                 ],
                 immediate_size: 0,
             }),
-            ray: None,
-            path: None,
+            pipelines: Default::default(),
         }
     }
 
-    fn compile(&mut self, device: &wgpu::Device, kernel: Kernel) {
-        let (slot, entry_point) = match kernel {
-            Kernel::Ray => (&mut self.ray, "cs_ray_trace"),
-            Kernel::Path => (&mut self.path, "cs_path_trace"),
-        };
-        slot.get_or_insert_with(|| {
+    fn compile(&mut self, device: &wgpu::Device, kernel: Kernel, full: bool) {
+        let entry_point = ENTRY_POINTS[kernel as usize][usize::from(full)];
+        self.pipelines[kernel as usize][usize::from(full)].get_or_insert_with(|| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry_point),
                 layout: Some(&self.layout),
@@ -221,12 +234,10 @@ impl Kernels {
         });
     }
 
-    fn compiled(&self, kernel: Kernel) -> &wgpu::ComputePipeline {
-        match kernel {
-            Kernel::Ray => self.ray.as_ref(),
-            Kernel::Path => self.path.as_ref(),
-        }
-        .expect("compiled before its first dispatch")
+    fn compiled(&self, kernel: Kernel, full: bool) -> &wgpu::ComputePipeline {
+        self.pipelines[kernel as usize][usize::from(full)]
+            .as_ref()
+            .expect("compiled before its first dispatch")
     }
 }
 
@@ -254,20 +265,20 @@ impl TracedPasses {
         Self::with_sources(device, TracedSources::shipped())
     }
 
-    /// Both kernels compiled now rather than on first use, so a shader reload's error scope sees every entry point.
+    /// Every kernel compiled now rather than on first use, so a shader reload's error scope sees every entry point.
     pub fn compiled(device: &wgpu::Device, sources: TracedSources<'_>) -> Self {
         let mut passes = Self::with_sources(device, sources);
-        passes.kernels.compile(device, Kernel::Ray);
-        passes.kernels.compile(device, Kernel::Path);
+        for kernel in [Kernel::Ray, Kernel::Path] {
+            for full in [false, true] {
+                passes.kernels.compile(device, kernel, full);
+            }
+        }
         passes
     }
 
-    /// Whether `kernel`'s pipeline has been built.
-    pub fn is_compiled(&self, kernel: Kernel) -> bool {
-        match kernel {
-            Kernel::Ray => self.kernels.ray.is_some(),
-            Kernel::Path => self.kernels.path.is_some(),
-        }
+    /// Whether `kernel` has been built in its small (`[0]`) and its full form (`[1]`).
+    pub fn is_compiled(&self, kernel: Kernel) -> [bool; 2] {
+        (self.kernels.pipelines[kernel as usize].each_ref()).map(Option::is_some)
     }
 
     fn with_sources(device: &wgpu::Device, sources: TracedSources<'_>) -> Self {
@@ -331,7 +342,8 @@ impl TracedPasses {
     ) -> Result<(), String> {
         let size = (frame.uniforms.size[0], frame.uniforms.size[1]);
         self.prepare(gpu, size, frame.dispatches.len(), frame.denoise.is_some())?;
-        self.kernels.compile(&gpu.device, frame.kernel);
+        let full = frame.kernel.needs_full(frame.scene.needs());
+        self.kernels.compile(&gpu.device, frame.kernel, full);
         gpu.queue
             .write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame.uniforms));
         self.tiles.write(gpu, frame.dispatches);
@@ -369,7 +381,8 @@ impl TracedPasses {
             label: Some("traced_kernel"),
             timestamp_writes: scope.compute_writes(0, SCOPE_PASSES),
         });
-        pass.set_pipeline(self.kernels.compiled(frame.kernel));
+        let full = frame.kernel.needs_full(frame.scene.needs());
+        pass.set_pipeline(self.kernels.compiled(frame.kernel, full));
         pass.set_bind_group(TRACE_SCENE_GROUP, frame.scene.bind_group(), &[]);
         pass.set_bind_group(TRACE_LIGHTS_GROUP, self.lights_group.as_ref(), &[]);
         for (slot, dispatch) in frame.dispatches.iter().enumerate() {
@@ -450,6 +463,7 @@ impl TracedPasses {
                 buffer_entry(7, wgpu::BindingResource::TextureView(lights.sky_view)),
                 buffer_entry(8, wgpu::BindingResource::TextureView(lights.fog_volume)),
                 buffer_entry(9, wgpu::BindingResource::TextureView(lights.sky_visibility)),
+                buffer_entry(10, wgpu::BindingResource::TextureView(lights.sky_table)),
             ],
         })
     }
@@ -535,9 +549,7 @@ impl TracedPasses {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
-        if let Some(draw) = frame.after_resolve {
-            draw(&mut pass);
-        }
+        (frame.after_resolve)(&mut pass);
     }
 }
 
@@ -598,7 +610,7 @@ fn buffer_entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::Bind
 }
 
 /// The punctual lights (read-only storage), the sky pass's cube, the IBL maps with their clamping sampler, which reads that
-/// cube too, and the cloud-shadow map, unfilterable as r32float is.
+/// cube too, and the 32-bit float tables, unfilterable: the cloud shadow, the computed sky and the sky's cells.
 fn create_lights_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let compute = wgpu::ShaderStages::COMPUTE;
     let texture = |binding: u32, dimension: wgpu::TextureViewDimension| {
@@ -623,6 +635,7 @@ fn create_lights_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             bind_layout::texture_2d(7, compute, false),
             texture(8, wgpu::TextureViewDimension::D3),
             texture(9, wgpu::TextureViewDimension::D3),
+            bind_layout::texture_2d(10, compute, false),
         ],
     })
 }

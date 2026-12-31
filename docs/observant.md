@@ -112,7 +112,7 @@ page cache, measured 2026-11-15); 0 keeps it loaded, and an endpoint holds nothi
   as thinking, and what is not recognised: [text.md](text.md#generating). When the reply was
   thinking only, the 502 says so: `the model gave no answer (finish_reason length): it spent its
   budget thinking (412 characters of thinking, 128 tokens); set a larger llm_max_new_tokens or
-  switch thinking off at the endpoint`, or `it only thought (...)` without the budget advice when
+  switch thinking off`, or `it only thought (...)` without the budget advice when
   the model ended by itself. `/ask` switches thinking off for a model in `llm_model_dir` whose template reads
   `enable_thinking` (Qwen3's). `/summary` leaves it on. An endpoint switches it off at the server, or with
   `llm_backend` through that backend's `request_extra` (`{"chat_template_kwargs": {"enable_thinking": false}}` on a
@@ -138,6 +138,9 @@ names OmniAccelerANT's web build, served on `:8080`. `device` (or `--device`) na
 model runs on ([§ The device](#the-device)). `width` must be a multiple of 8 and
 `height` even: GStreamer pads the rows of any other I420 width, and the service reads them
 tightly packed.
+
+`model` and `score` choose another detector, such as the larger DEIM-D-FINE-M at 0.5. What it finds and how long
+it takes: [running.md](running.md#the-larger-detector).
 
 ### The device
 
@@ -288,7 +291,14 @@ board runs it as one service unit. How to run and configure it:
   gives `ok: false` and `the model has not answered for N s` until it ends. Its boxes are
   gone long before: they count for two runs at the slowest rate a cat in view is looked at
   (2 s at least), then the list is emptied. With `privacy = "pixelate"` that blurs the
-  whole frame, so a hung model leaves no area sharp. The run itself is not ended.
+  whole frame, so a hung model leaves no area sharp.
+  A device picked on the page ends the run in flight, and so does a stop of the service.
+  A hung GPU run then does not keep the CPU from taking over.
+  An ended run counts as neither a result nor a failure.
+  ONNX Runtime itself logs one error line for it.
+  ONNX Runtime looks for the request between two operators. A run stuck inside one goes on.
+  A run on tract always goes on.
+  No timer ends a run, since a slow machine can need a minute for a good one.
 - **A cat counts after two hits in a row** (`presence.rs`), and leaves once no hit came
   for 3 s, or 2.5 inference periods when that is longer. Until then no box is drawn and
   nothing is logged. A lone detection near `score` is mostly noise: of the 72 arrivals
@@ -301,6 +311,7 @@ board runs it as one service unit. How to run and configure it:
   `t` in seconds, the boxes (`x1`..`y2` in pixels, `score`, `class`) and the blocks that moved
   lately as runs (`moving`, `null` with the motion gate off). While it records, the model is asked
   down to 0.1 and the service applies `score` itself, so a replay can try a lower threshold.
+  The boxes are all the model gave, often several on one cat; the replay leaves one, as the service does.
   `crates/observant/tests/scenarios.rs` replays every `tests/scenarios/*.jsonl` through the default `score` and
   `max_box_area`, the ignored spots, `counted` and `Presence` (`capture::replay`) and asserts the
   visits and stays its `EXPECTED` lists, within 1 s. The five there are synthesised from the
@@ -366,7 +377,7 @@ board runs it as one service unit. How to run and configure it:
   spots marked "not a cat". Test inputs that never move, such as `image:FILE`, still arrive
   once: the pacer's first look stamps every block. With the motion gate off there is no
   `Moving`, and every detection counts.
-- **Per-arrival files** (`status.rs`, `Kept`): clips (`clip-<t>.mp4`) and pictures
+- **Per-arrival files** (`crates/observant/src/status/kept.rs`, `Kept`): clips (`clip-<t>.mp4`) and pictures
   (`arrival-<t>.jpg`) both keep the last five by the visit log's arrival time, so `?t=`
   names the visit's own; set them after `set_cat`, which writes that time.
 - **A webhook hears about every visit** (`notify.rs`). With `notify_url` set, each

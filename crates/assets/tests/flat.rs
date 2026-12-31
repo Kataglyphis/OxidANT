@@ -23,6 +23,7 @@ const MIKKTSPACE: LoadOptions = LoadOptions {
     mikktspace_tangents: true,
     blocks: NO_BLOCKS,
     share_meshes: false,
+    level_chains: false,
 };
 
 const NO_BLOCKS: BlockSupport = BlockSupport {
@@ -779,6 +780,7 @@ const SHARED: LoadOptions = LoadOptions {
     mikktspace_tangents: false,
     blocks: NO_BLOCKS,
     share_meshes: true,
+    level_chains: false,
 };
 
 /// Vulkan refuses an instance matrix without an inverse, and a flat triangle squashed along its normal still shows.
@@ -1805,6 +1807,58 @@ fn the_index_of_refraction_and_the_specular_factors_reach_the_flat_material() {
     }
 }
 
+/// The KHR_materials extensions that lie on a material, in the row the shaders of both engines read.
+#[test]
+fn a_materials_layers_reach_the_flat_material() {
+    let model = flat_with(
+        r#","extensionsUsed":["KHR_materials_clearcoat","KHR_materials_sheen","KHR_materials_anisotropy"],"materials":[{},
+        {"extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":0.75,"clearcoatRoughnessFactor":0.25},
+        "KHR_materials_sheen":{"sheenColorFactor":[0.25,0.5,1],"sheenRoughnessFactor":0.375},
+        "KHR_materials_anisotropy":{"anisotropyStrength":0.5,"anisotropyRotation":1.5}}}]"#,
+    );
+    let lobes: Vec<[f32; 4]> = model.materials.iter().map(|m| m.lobes).collect();
+    assert_eq!(lobes[..2], [[0.0; 4], [0.75, 0.25, 0.5, 1.5]]);
+    let sheen: Vec<[f32; 4]> = model.materials.iter().map(|m| m.sheen).collect();
+    assert_eq!(sheen[..2], [[0.0; 4], [0.25, 0.5, 1.0, 0.375]]);
+}
+
+/// KHR_materials_iridescence, in the row the shaders of both engines read.
+#[test]
+fn a_materials_film_reaches_the_flat_material() {
+    let model = flat_with(
+        r#","extensionsUsed":["KHR_materials_iridescence"],"materials":[{},{"extensions":{"KHR_materials_iridescence":
+        {"iridescenceFactor":0.5,"iridescenceIor":1.75,"iridescenceThicknessMaximum":300}}}]"#,
+    );
+    let film: Vec<[f32; 4]> = model.materials.iter().map(|m| m.film).collect();
+    assert_eq!(film[..2], [[0.0, 1.3, 400.0, 0.0], [0.5, 1.75, 300.0, 0.0]]);
+}
+
+/// KHR_materials_transmission and KHR_materials_volume, with the index light bends by, in the rows the shaders read.
+#[test]
+fn a_materials_glass_reaches_the_flat_material() {
+    let model = flat_with(
+        r#","extensionsUsed":["KHR_materials_ior","KHR_materials_transmission","KHR_materials_volume"],"materials":[{},
+        {"extensions":{"KHR_materials_ior":{"ior":1.25},"KHR_materials_transmission":{"transmissionFactor":0.75},
+        "KHR_materials_volume":{"thicknessFactor":0.5,"attenuationDistance":2,"attenuationColor":[1,0.5,0.25]}}}]"#,
+    );
+    let [plain, bottle] = &model.materials[..2] else {
+        panic!("two materials");
+    };
+    assert_eq!(
+        (plain.glass, plain.absorption),
+        ([0.0, 1.5, 0.0, 0.0], [0.0; 4])
+    );
+    assert_eq!(bottle.glass, [0.75, 1.25, 0.5, 0.0]);
+    let halves = std::f32::consts::LN_2 / 2.0;
+    let expected = [0.0, halves, 2.0 * halves];
+    for (channel, (got, want)) in bottle.absorption.iter().zip(expected).enumerate() {
+        assert!(
+            (got - want).abs() < 1e-6,
+            "channel {channel}: {got}, not {want}"
+        );
+    }
+}
+
 #[test]
 fn material_factors_reach_the_flat_material() {
     let extra = format!(
@@ -2280,8 +2334,8 @@ fn authored_tangents_are_kept_instead_of_generated() {
     let mut bytes = f32_bytes(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
     bytes.extend(f32_bytes(&[0.0f32, 0.0, 1.0].repeat(3)));
     bytes.extend(f32_bytes(&[0.0, 0.0, 1.0, 0.0, 0.0, 1.0]));
-    // Lengyel's tangent from these UVs is (1, 0, 0, 1); the authored one differs in axis and handedness.
-    bytes.extend(f32_bytes(&[0.0f32, 1.0, 0.0, -1.0].repeat(3)));
+    // The generated tangent for these UVs is (1, 0, 0, -1); the authored one differs in axis and handedness.
+    bytes.extend(f32_bytes(&[0.0f32, 1.0, 0.0, 1.0].repeat(3)));
     let (position, view) = position_parts(3);
     let accessors = format!(
         r#"{position},{{"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"}},
@@ -2300,7 +2354,7 @@ fn authored_tangents_are_kept_instead_of_generated() {
     assert!(model
         .vertices
         .iter()
-        .all(|v| v.tangent == [0.0, 1.0, 0.0, -1.0]));
+        .all(|v| v.tangent == [0.0, 1.0, 0.0, 1.0]));
 }
 
 #[test]

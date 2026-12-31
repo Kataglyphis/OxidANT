@@ -45,6 +45,11 @@ struct FrameUniforms_std140_0
     @align(16) cloud_shadow_gate_0 : vec4<f32>,
     @align(16) cloud_params_0 : CloudParams_std140_0,
     @align(16) fog_0 : FogParams_std140_0,
+    @align(16) debug_view_0 : vec4<f32>,
+    @align(16) traced_shares_0 : vec4<f32>,
+    @align(16) view_right_0 : vec4<f32>,
+    @align(16) view_up_0 : vec4<f32>,
+    @align(16) view_back_0 : vec4<f32>,
 };
 
 @binding(0) @group(2) var<uniform> frame_0 : FrameUniforms_std140_0;
@@ -714,6 +719,14 @@ fn fog_optical_depth_0( fog_3 : Fog_0,  rise_0 : f32,  distance_0 : f32) -> f32
     return fog_3.density_0 * distance_0 * mean_0;
 }
 
+struct CloudParams_0
+{
+     cloudMeshScale_0 : vec4<f32>,
+     cloudMeshOffset_0 : vec4<f32>,
+     cloudParameters_0 : vec4<f32>,
+     cloudLightMarch_0 : vec4<f32>,
+};
+
 struct Clouds_0
 {
      num_march_steps_0 : i32,
@@ -728,19 +741,19 @@ struct Clouds_0
      wind_offset_0 : vec3<f32>,
 };
 
-fn cloud_unpack_0( scene_0 : ptr<function, CloudParams_std140_0>) -> Clouds_0
+fn clouds_from_0( scene_0 : CloudParams_0) -> Clouds_0
 {
     var cloud_0 : Clouds_0;
-    cloud_0.num_march_steps_0 = i32(clamp((*scene_0).cloudParameters_0.w, 4.0f, 128.0f));
-    cloud_0.num_march_steps_to_light_0 = i32(clamp((*scene_0).cloudLightMarch_0.x, 1.0f, 128.0f));
-    cloud_0.scale_0 = (*scene_0).cloudMeshScale_0.w;
-    cloud_0.threshold_0 = (*scene_0).cloudMeshOffset_0.w;
-    cloud_0.pillowness_0 = (*scene_0).cloudParameters_0.x;
-    cloud_0.cirrus_effect_0 = (*scene_0).cloudParameters_0.y;
-    cloud_0.powder_effect_0 = (((*scene_0).cloudParameters_0.z) > 0.5f);
-    cloud_0.radius_4 = (*scene_0).cloudMeshScale_0.xyz * vec3<f32>(10.0f);
-    cloud_0.offset_3 = (*scene_0).cloudMeshOffset_0.xyz;
-    cloud_0.wind_offset_0 = (*scene_0).cloudLightMarch_0.yzw;
+    cloud_0.num_march_steps_0 = i32(clamp(scene_0.cloudParameters_0.w, 4.0f, 128.0f));
+    cloud_0.num_march_steps_to_light_0 = i32(clamp(scene_0.cloudLightMarch_0.x, 1.0f, 128.0f));
+    cloud_0.scale_0 = scene_0.cloudMeshScale_0.w;
+    cloud_0.threshold_0 = scene_0.cloudMeshOffset_0.w;
+    cloud_0.pillowness_0 = scene_0.cloudParameters_0.x;
+    cloud_0.cirrus_effect_0 = scene_0.cloudParameters_0.y;
+    cloud_0.powder_effect_0 = ((scene_0.cloudParameters_0.z) > 0.5f);
+    cloud_0.radius_4 = scene_0.cloudMeshScale_0.xyz * vec3<f32>(10.0f);
+    cloud_0.offset_3 = scene_0.cloudMeshOffset_0.xyz;
+    cloud_0.wind_offset_0 = scene_0.cloudLightMarch_0.yzw;
     return cloud_0;
 }
 
@@ -881,9 +894,12 @@ fn frame_cloud_transmittance_0( worldPos_3 : vec3<f32>,  toLight_3 : vec3<f32>) 
     {
         return 1.0f;
     }
-    var _S51 : CloudParams_std140_0 = frame_0.cloud_params_0;
-    var _S52 : Clouds_0 = cloud_unpack_0(&(_S51));
-    return cloud_sun_transmittance_0(_S52, toLight_3, worldPos_3);
+    var scene_1 : CloudParams_0;
+    scene_1.cloudMeshScale_0 = frame_0.cloud_params_0.cloudMeshScale_0;
+    scene_1.cloudMeshOffset_0 = frame_0.cloud_params_0.cloudMeshOffset_0;
+    scene_1.cloudParameters_0 = frame_0.cloud_params_0.cloudParameters_0;
+    scene_1.cloudLightMarch_0 = frame_0.cloud_params_0.cloudLightMarch_0;
+    return cloud_sun_transmittance_0(clouds_from_0(scene_1), toLight_3, worldPos_3);
 }
 
 fn FrameFogSun_sunlit_0( position_4 : vec3<f32>,  depth_2 : f32) -> f32
@@ -914,7 +930,7 @@ fn fog_column_0( slices_0 : ptr<function, FogColumn_0>,  fog_4 : Fog_0,  column_
             break;
         }
         var end_1 : f32 = fog_slice_depth_0(fog_4, f32(slice_2));
-        var _S53 : f32 = (end_1 - start_1) / 4.0f;
+        var _S51 : f32 = (end_1 - start_1) / 4.0f;
         var i_2 : i32 = i32(0);
         loop
         {
@@ -925,12 +941,12 @@ fn fog_column_0( slices_0 : ptr<function, FogColumn_0>,  fog_4 : Fog_0,  column_
             {
                 break;
             }
-            var depth_3 : f32 = start_1 + (f32(i_2) + 0.5f) * _S53;
+            var depth_3 : f32 = start_1 + (f32(i_2) + 0.5f) * _S51;
             var position_5 : vec3<f32> = fog_point_0(fog_4, (vec2<f32>(column_1) + fract(vec2<f32>(f32(slice_2 * i32(4) + i_2)) * vec2<f32>(0.75487768650054932f, 0.56984031200408936f) + vec2<f32>(0.5f))) / vec2<f32>(160.0f, 96.0f), depth_3);
             var way_0 : vec3<f32> = position_5 - fog_4.eye_1;
             var distance_1 : f32 = length(way_0);
-            var _S54 : f32 = way_0.y;
-            var weight_1 : f32 = _S53 * fog_air_0(fog_4.eye_height_0 + _S54 * fog_4.inverse_height_0) * exp(- fog_optical_depth_0(fog_4, _S54 / distance_1, distance_1));
+            var _S52 : f32 = way_0.y;
+            var weight_1 : f32 = _S51 * fog_air_0(fog_4.eye_height_0 + _S52 * fog_4.inverse_height_0) * exp(- fog_optical_depth_0(fog_4, _S52 / distance_1, distance_1));
             var lit_4 : f32 = lit_3 + weight_1 * mix(1.0f, FrameFogSun_sunlit_0(position_5, depth_3), fog_4.shade_0);
             var total_4 : f32 = total_3 + weight_1;
             i_2 = i_2 + i32(1);
@@ -938,9 +954,9 @@ fn fog_column_0( slices_0 : ptr<function, FogColumn_0>,  fog_4 : Fog_0,  column_
             total_3 = total_4;
         }
         FogColumn_store_0(&((*slices_0)), slice_2, (lit_3 + 1.00000000317107685e-30f) / (total_3 + 1.00000000317107685e-30f));
-        var _S55 : i32 = slice_2 + i32(1);
+        var _S53 : i32 = slice_2 + i32(1);
         start_1 = end_1;
-        slice_2 = _S55;
+        slice_2 = _S53;
     }
     return;
 }
@@ -974,9 +990,9 @@ fn fog_unpack_0() -> Fog_0
 fn cs_fog_volume(@builtin(global_invocation_id) id_0 : vec3<u32>)
 {
     var slices_1 : FogColumn_0;
-    var _S56 : vec2<i32> = vec2<i32>(id_0.xy);
-    slices_1.column_0 = _S56;
-    fog_column_0(&(slices_1), fog_unpack_0(), _S56);
+    var _S54 : vec2<i32> = vec2<i32>(id_0.xy);
+    slices_1.column_0 = _S54;
+    fog_column_0(&(slices_1), fog_unpack_0(), _S54);
     return;
 }
 

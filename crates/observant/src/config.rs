@@ -654,6 +654,19 @@ mod tests {
     }
 
     #[test]
+    fn an_odd_or_zero_side_is_refused_whichever_it_is() {
+        for (width, height) in [(640, 479), (640, 0), (641, 480), (0, 480)] {
+            let config = Config {
+                width,
+                height,
+                ..Config::default()
+            };
+            let err = config.validate().unwrap_err().to_string();
+            assert!(err.contains("must be even and non-zero"), "{err}");
+        }
+    }
+
+    #[test]
     fn validation_takes_each_limit_itself() {
         let good = [
             Config {

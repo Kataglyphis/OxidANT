@@ -54,13 +54,25 @@ jobs:
     uses: ./.github/workflows/windows-x64.yml
     secrets: inherit
 
-  # The lanes gate the publish through needs:, so a red lane never reaches the live site.
-  docs:
-    needs: [changed, linux-x64]
+  # BeschleunigerBallett publishes this demo, so a broken or oversized one shows here first.
+  web-browser:
+    needs: changed
     if: needs.changed.outputs.run == 'true'
     permissions:
       contents: read
+      actions: write
+    uses: ./.github/workflows/web-browser.yml
+    secrets: inherit
+
+  # A red lane keeps the site from the live server, but a dead link still shows that night.
+  docs:
+    needs: [changed, linux-x64]
+    if: ${{ !cancelled() && needs.changed.outputs.run == 'true' }}
+    permissions:
+      contents: read
     uses: ./.github/workflows/docs.yml
+    with:
+      check-only: ${{ needs.linux-x64.result != 'success' }}
     secrets: inherit
 
   # Reads this run's same-SHA lane artifacts (quality-report.toml), so it measures a red lane too.
@@ -74,7 +86,7 @@ jobs:
   # Never skipped: a skipped required check counts as passed.
   verdict:
     name: Nightly verdict
-    needs: [changed, linux-x64, license-mutations, windows-x64, docs, code-quality]
+    needs: [changed, linux-x64, license-mutations, windows-x64, web-browser, docs, code-quality]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5

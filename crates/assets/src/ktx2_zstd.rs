@@ -1,4 +1,4 @@
-//! Zstandard-supercompressed UASTC KTX2, inflated here so basisu builds without its zstd feature (ruzstd 0.7).
+//! Zstandard-supercompressed UASTC KTX2, each level inflated here to its known size, so basisu needs no zstd feature.
 
 use std::io::Read as _;
 

@@ -18,6 +18,7 @@ pub mod genai;
 pub mod reply;
 // The hub's exact copy (`loaded-module-rust`), which finds the library this code runs from.
 pub mod agent;
+pub mod app_tools;
 #[cfg(any(target_os = "linux", target_os = "android", target_os = "windows"))]
 mod loaded_module;
 pub mod tools;
@@ -173,7 +174,8 @@ pub struct GenerationResult {
     pub completion_tokens: usize,
     pub time_to_first_token_ms: f64,
     pub decode_tokens_per_second: f64,
-    /// Characters of the reply that were thinking: a server's reasoning deltas, and `<think>` blocks with their tags.
+    /// Characters of the reply that were thinking: a server's reasoning deltas, and `<think>` blocks with the tags the
+    /// model wrote. An opening tag that the chat template wrote into the prompt does not count.
     pub thinking_chars: usize,
     /// The thinking itself, without its tags: a server's reasoning deltas and what a `<think>` block holds.
     pub thinking: String,
@@ -231,12 +233,11 @@ impl GenerationResult {
         let (what, way_out) = match self.finish_reason {
             FinishReason::Length => (
                 "it spent its budget thinking",
-                format!("set a larger {budget_knob} or switch thinking off at the endpoint"),
+                format!("set a larger {budget_knob} or switch thinking off"),
             ),
-            FinishReason::Stop | FinishReason::Cancelled | FinishReason::ToolCalls => (
-                "it only thought",
-                "switch thinking off at the endpoint".to_owned(),
-            ),
+            FinishReason::Stop | FinishReason::Cancelled | FinishReason::ToolCalls => {
+                ("it only thought", "switch thinking off".to_owned())
+            }
         };
         format!(
             ": {what} ({} characters of thinking, {} tokens); {way_out}",
@@ -331,20 +332,33 @@ impl std::error::Error for TextError {}
 
 /// Shared between the generating thread and any other; cloning keeps one flag.
 #[derive(Debug, Clone, Default)]
-pub struct CancelToken(Arc<AtomicBool>);
+pub struct CancelToken {
+    cancelled: Arc<AtomicBool>,
+    lasts: bool,
+}
 
 impl CancelToken {
+    /// A token for one answer: no `reset` clears it, so a cancel holds even when it comes just before the run.
+    pub fn for_one_answer() -> Self {
+        Self {
+            lasts: true,
+            ..Self::default()
+        }
+    }
+
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::SeqCst);
+        self.cancelled.store(true, Ordering::SeqCst);
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
+        self.cancelled.load(Ordering::SeqCst)
     }
 
     /// A backend clears it as a run starts, so a cancel applies to the running generation only.
     pub fn reset(&self) {
-        self.0.store(false, Ordering::SeqCst);
+        if !self.lasts {
+            self.cancelled.store(false, Ordering::SeqCst);
+        }
     }
 }
 
@@ -592,6 +606,11 @@ mod tests {
         assert!(token.is_cancelled());
         token.reset();
         assert!(!other.is_cancelled());
+        let token = CancelToken::for_one_answer();
+        let other = token.clone();
+        other.cancel();
+        token.reset();
+        assert!(token.is_cancelled());
     }
 
     #[test]
@@ -688,7 +707,7 @@ mod tests {
         assert_eq!(
             cut,
             "the model gave no answer (finish_reason length): it spent its budget thinking (412 characters of \
-             thinking, 128 tokens); set a larger llm_max_new_tokens or switch thinking off at the endpoint"
+             thinking, 128 tokens); set a larger llm_max_new_tokens or switch thinking off"
         );
         let stopped = wordless(FinishReason::Stop, 412)
             .no_answer("llm_max_new_tokens")

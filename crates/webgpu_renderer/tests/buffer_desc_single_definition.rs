@@ -30,6 +30,10 @@ const SOURCES: &[(&str, &str)] = &[
         include_str!("../src/render/forward/culling.rs"),
     ),
     (
+        "render/forward/debug_lines.rs",
+        include_str!("../src/render/forward/debug_lines.rs"),
+    ),
+    (
         "render/forward/deferred.rs",
         include_str!("../src/render/forward/deferred.rs"),
     ),
@@ -48,6 +52,10 @@ const SOURCES: &[(&str, &str)] = &[
     (
         "render/forward/main_pass.rs",
         include_str!("../src/render/forward/main_pass.rs"),
+    ),
+    (
+        "render/forward/outline.rs",
+        include_str!("../src/render/forward/outline.rs"),
     ),
     (
         "render/forward/placement.rs",
@@ -82,12 +90,20 @@ const SOURCES: &[(&str, &str)] = &[
         include_str!("../src/render/forward/sky.rs"),
     ),
     (
+        "render/forward/streams.rs",
+        include_str!("../src/render/forward/streams.rs"),
+    ),
+    (
         "render/forward/targets.rs",
         include_str!("../src/render/forward/targets.rs"),
     ),
     (
         "render/forward/upload.rs",
         include_str!("../src/render/forward/upload.rs"),
+    ),
+    (
+        "render/forward/wireframe.rs",
+        include_str!("../src/render/forward/wireframe.rs"),
     ),
     (
         "render/occlusion.rs",
@@ -149,10 +165,10 @@ fn buffer_descriptor_literals_are_the_single_definition_or_the_two_named_outlier
         .map(|line| code_of(line).matches(NEEDLE).count())
         .sum();
     assert_eq!(
-        definition_count, 8,
-        "expected exactly 8 wgpu::BufferDescriptor literals in render/buffer_desc.rs (uniform, storage_dst, \
-         storage_src, readback, query_resolve, indirect_args, storage_counters, query_resolve_storage); \
-         found {definition_count}"
+        definition_count, 10,
+        "expected exactly 10 wgpu::BufferDescriptor literals in render/buffer_desc.rs (uniform, storage_dst, \
+         storage_src, filled, vertex_dst, readback, query_resolve, indirect_args, storage_counters, \
+         query_resolve_storage); found {definition_count}"
     );
 
     let mut unmarked = Vec::new();

@@ -56,7 +56,7 @@ pub(super) struct SkyResources {
     /// The sky computed from the air; `None` until it first shows.
     pub(super) computed: Option<ComputedSky>,
     /// Bound for [`Self::computed`]'s table until there is one.
-    no_sky_view: wgpu::TextureView,
+    pub(super) no_sky_view: wgpu::TextureView,
     /// The fog's volume, as the lit passes bind it.
     fog_volume: wgpu::TextureView,
     /// Counts every other sky, so the path tracer's mean restarts on one.

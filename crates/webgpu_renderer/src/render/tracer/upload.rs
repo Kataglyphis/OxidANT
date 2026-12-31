@@ -1,6 +1,6 @@
 //! The traced scene's first upload, spread over frames: every buffer and texture made at once, then filled a budget at a time.
 
-use super::gpu::{write_half, SceneBuffers, TraceGpuScene, WRITE_CHUNK};
+use super::gpu::{write_emitters, write_half, SceneBuffers, TraceGpuScene, WRITE_CHUNK};
 use super::layers::LayerArray;
 use super::limits::{self, TraceLimitError};
 use super::scene::TraceScene;
@@ -19,6 +19,7 @@ enum Piece {
         count: usize,
     },
     Materials,
+    Emitters,
     Triangles {
         first: usize,
         count: usize,
@@ -139,6 +140,7 @@ impl TraceUpload {
                 let offset = u64::from(scene.layout().material_base) * 16;
                 queue.write_buffer(&b.records, offset, bytemuck::cast_slice(&scene.materials));
             }
+            Piece::Emitters => write_emitters(queue, &b.records, scene),
             Piece::Triangles { first, count } => {
                 let data = bytemuck::cast_slice(&scene.triangles[first..first + count]);
                 queue.write_buffer(&b.triangles, first as u64 * 16, data);
@@ -185,6 +187,10 @@ fn pieces_of(scene: &TraceScene) -> Vec<(Piece, u64)> {
     if !scene.materials.is_empty() {
         let bytes = std::mem::size_of_val(scene.materials.as_slice()) as u64;
         pieces.push((Piece::Materials, bytes));
+    }
+    if !scene.emitters.cells.is_empty() {
+        let bytes = scene.emitters.cells.len() as u64 * 16;
+        pieces.push((Piece::Emitters, bytes));
     }
     for (first, count) in chunks(scene.triangles.len()) {
         pieces.push((Piece::Triangles { first, count }, count as u64 * 16));

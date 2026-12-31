@@ -448,10 +448,35 @@ mod tests {
         );
     }
 
+    const MASKABLE_ICON: &[u8] = include_bytes!("../../web/icons/icon-maskable-512.png");
+
+    /// Android cuts it to a shape of its own, which keeps the circle four fifths wide and nothing else for sure.
+    #[test]
+    fn the_maskable_icon_fills_its_square_and_draws_inside_the_safe_circle() {
+        let icon = image::load_from_memory(MASKABLE_ICON)
+            .expect("a PNG")
+            .into_rgba8();
+        let (width, height) = icon.dimensions();
+        // The steel and the ant are lighter than any place of the tile behind them.
+        let drawn = |pixel: &image::Rgba<u8>| pixel.0[..3].iter().any(|value| *value > 0x48);
+        let safe = 0.4 * f64::from(width);
+        let mut inside = 0;
+        for (x, y, pixel) in icon.enumerate_pixels() {
+            assert_eq!(pixel.0[3], 255, "a hole at {x}, {y}");
+            let from = |at: u32, side: u32| f64::from(at) + 0.5 - f64::from(side) / 2.0;
+            if drawn(pixel) {
+                inside += 1;
+                let reach = from(x, width).hypot(from(y, height));
+                assert!(reach < safe, "{x}, {y} is {reach:.1} from the middle");
+            }
+        }
+        assert!(inside > 10_000, "only {inside} pixels are drawn");
+    }
+
     #[test]
     fn every_file_the_worker_precaches_ships_and_each_icon_has_its_declared_size() {
         // Embedded, not read from CARGO_MANIFEST_DIR: a staged cross-built suite runs without the tree.
-        const SHIPPED: [(&str, &[u8]); 7] = [
+        const SHIPPED: [(&str, &[u8]); 8] = [
             ("index.html", include_bytes!("../../web/index.html")),
             ("manifest.json", include_bytes!("../../web/manifest.json")),
             ("brand.css", include_bytes!("../../web/brand.css")),
@@ -464,6 +489,7 @@ mod tests {
                 "icons/icon-512.png",
                 include_bytes!("../../web/icons/icon-512.png"),
             ),
+            ("icons/icon-maskable-512.png", MASKABLE_ICON),
             ("icons/icon.svg", include_bytes!("../../web/icons/icon.svg")),
         ];
         let shipped = |path: &str| SHIPPED.iter().find(|(name, _)| *name == path).map(|f| f.1);

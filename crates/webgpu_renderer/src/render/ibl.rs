@@ -67,6 +67,18 @@ fn cube_face_st(dir: [f32; 3]) -> (usize, f32, f32) {
     (face, 0.5 * (sc / ma + 1.0), 0.5 * (tc / ma + 1.0))
 }
 
+/// The analytic sky of `sky.wgsl` towards a unit direction of height `dir_y`.
+pub fn sky_gradient(dir_y: f32) -> [f32; 3] {
+    if dir_y >= 0.0 {
+        lerp3(SKY_HORIZON, SKY_ZENITH, dir_y.clamp(0.0, 1.0).powf(0.7))
+    } else {
+        lerp3(SKY_HORIZON, SKY_GROUND, (-dir_y * 3.0).clamp(0.0, 1.0))
+    }
+}
+
+/// The most columns a panorama keeps on the CPU: four faces of [`ENV_SIZE`] around.
+const PANORAMA_SIDE: u32 = 4 * ENV_SIZE;
+
 /// A decoded equirectangular panorama: linear radiance, RGBA, row-major.
 #[derive(Clone, Debug)]
 pub struct EquirectImage {
@@ -154,13 +166,7 @@ impl EquirectImage {
         for y in 0..height {
             // v = 0 is +Y, matching `equirect_uv` in ibl.wgsl.
             let v = (y as f32 + 0.5) / height as f32;
-            let dir_y = (0.5 - v) * std::f32::consts::PI;
-            let dir_y = dir_y.sin();
-            let color = if dir_y >= 0.0 {
-                lerp3(SKY_HORIZON, SKY_ZENITH, dir_y.clamp(0.0, 1.0).powf(0.7))
-            } else {
-                lerp3(SKY_HORIZON, SKY_GROUND, (-dir_y * 3.0).clamp(0.0, 1.0))
-            };
+            let color = sky_gradient(((0.5 - v) * std::f32::consts::PI).sin());
             for _ in 0..width {
                 rgba32f.extend_from_slice(&[color[0], color[1], color[2], 1.0]);
             }
@@ -170,6 +176,23 @@ impl EquirectImage {
             height,
             rgba32f,
         }
+    }
+
+    /// `sample_equirect`: the radiance towards the unit direction `dir`, blended from four texels.
+    pub fn radiance(&self, dir: glam::Vec3) -> glam::Vec3 {
+        use std::f32::consts::{PI, TAU};
+        let u = dir.z.atan2(dir.x) / TAU + 0.5;
+        let v = 0.5 - dir.y.clamp(-1.0, 1.0).asin() / PI;
+        let (x, y) = (u * self.width as f32 - 0.5, v * self.height as f32 - 0.5);
+        let texel = |column: f32, row: f32| {
+            let column = column.rem_euclid(self.width as f32) as usize;
+            let row = row.clamp(0.0, self.height as f32 - 1.0) as usize;
+            let i = (row * self.width as usize + column) * 4;
+            glam::Vec3::from_slice(&self.rgba32f[i..i + 3])
+        };
+        let (left, above) = (x.floor(), y.floor());
+        let across = |row: f32| texel(left, row).lerp(texel(left + 1.0, row), x - left);
+        across(above).lerp(across(above + 1.0), y - above)
     }
 
     /// Largest radiance in any colour channel; bounds the irradiance map's energy (`tests/ibl.rs`).
@@ -457,6 +480,8 @@ pub struct IblEnvironment {
     sun_mask: wgpu::Texture,
     irradiance: wgpu::Texture,
     prefiltered: wgpu::Texture,
+    /// What the maps were baked from, small; `None` for the computed sky's.
+    panorama: Option<EquirectImage>,
     irradiance_view: wgpu::TextureView,
     prefiltered_view: wgpu::TextureView,
 }
@@ -486,13 +511,16 @@ impl IblEnvironment {
             prefiltered_view: cube_view_all_mips(&prefiltered),
             irradiance,
             prefiltered,
+            panorama: None,
         }
     }
 
     /// Bakes every environment-dependent map from `equirect`, in one submit, without the sun `fs_find_sun` finds.
     /// The directional Sun lights with the sun alone: a baked sun disk would light the scene a second time.
     pub fn bake(gpu: &GpuContext, equirect: &EquirectImage) -> Self {
-        let maps = Self::blank(&gpu.device);
+        let mut maps = Self::blank(&gpu.device);
+        maps.panorama =
+            Some(fit_equirect(equirect, PANORAMA_SIDE).unwrap_or_else(|| equirect.clone()));
         let source = upload_equirect(gpu, equirect);
         let sun = maps
             .sun_mask
@@ -536,6 +564,11 @@ impl IblEnvironment {
         hdr_bytes: &[u8],
     ) -> Result<Self, crate::asset::hdr::HdrError> {
         Ok(Self::bake(gpu, &crate::asset::hdr::decode_hdr(hdr_bytes)?))
+    }
+
+    /// The panorama the maps were baked from, its sun still in it.
+    pub(crate) fn panorama(&self) -> Option<&EquirectImage> {
+        self.panorama.as_ref()
     }
 
     pub fn irradiance_view(&self) -> &wgpu::TextureView {
@@ -1082,6 +1115,44 @@ mod tests {
         assert_eq!(at(0.5, 0.999), [true, true, false], "-Y");
         assert_eq!(at(0.75, 0.5), [false, true, true], "+Z");
         assert_eq!(at(0.25, 0.5), [true, false, true], "-Z");
+    }
+
+    /// Read back where `from_cubemap` wrote it, and across the seam at -X, where the first column meets the last.
+    #[test]
+    fn a_panoramas_radiance_is_read_as_the_bake_reads_it() {
+        use glam::Vec3;
+        let colors = [
+            [255, 0, 0, 255],
+            [0, 255, 0, 255],
+            [0, 0, 255, 255],
+            [255, 255, 0, 255],
+            [0, 255, 255, 255],
+            [255, 0, 255, 255],
+        ];
+        let faces = crate::asset::skybox::CubemapFaces::solid(colors);
+        let image = EquirectImage::from_cubemap(&faces, 64, 32);
+        let axes = [
+            Vec3::X,
+            Vec3::NEG_X,
+            Vec3::Y,
+            Vec3::NEG_Y,
+            Vec3::Z,
+            Vec3::NEG_Z,
+        ];
+        for (dir, color) in axes.into_iter().zip(colors) {
+            let seen = image.radiance(dir).to_array().map(|c| c > 0.5);
+            let want = [color[0] > 0, color[1] > 0, color[2] > 0];
+            assert_eq!(seen, want, "towards {dir}");
+        }
+        let texels = [
+            [1.0, 0.0, 0.0, 1.0],
+            [0.0; 4],
+            [0.0; 4],
+            [3.0, 0.0, 0.0, 1.0],
+        ]
+        .concat();
+        let seam = EquirectImage::new(4, 1, texels).expect("four texels");
+        assert!((seam.radiance(Vec3::NEG_X).x - 2.0).abs() < 1e-5);
     }
 
     #[test]

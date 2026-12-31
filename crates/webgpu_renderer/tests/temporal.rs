@@ -533,8 +533,8 @@ fn stretched(small: &[[f32; 4]], (width, height): (u32, u32)) -> Vec<[f32; 4]> {
 }
 
 /// Half as wide a scene fills the output's pixels over the frames: the edges lie far closer to what each pixel covers
-/// than a stretched frame's do, standing still and under a panning camera. The forward path gains less: its resolve has
-/// spread each frame's four samples over the scene's larger pixel before the mean sees them.
+/// than a stretched frame's do, standing still and under a panning camera. The forward path gains less while it pans: one
+/// of its frames alone has smooth edges already.
 #[test]
 fn a_smaller_scenes_mean_has_the_outputs_edges() {
     let Some(gpu) = GpuContext::headless_or_skip() else {
@@ -544,11 +544,7 @@ fn a_smaller_scenes_mean_has_the_outputs_edges() {
         .into_iter()
         .flat_map(|mode| [(mode, 0.5), (mode, 0.7)])
     {
-        let (most_still, most_moving) = if mode == MODES[0] {
-            (0.9, 0.9)
-        } else {
-            (0.5, 0.75)
-        };
+        let most_moving = if mode == MODES[0] { 0.9 } else { 0.75 };
         let of_scale = |temporal: bool| {
             let mut renderer = renderer_of(&gpu, two_cards(STARK), mode);
             renderer.temporal = temporal;
@@ -577,7 +573,7 @@ fn a_smaller_scenes_mean_has_the_outputs_edges() {
             "{mode:?} at {scale}: stretched {single:.4?}, first {first:.4?}, still {still:.4?}"
         );
         assert!(
-            still.0 < most_still * single.0,
+            still.0 < 0.09 && still.0 < 0.5 * single.0,
             "{mode:?} at {scale}: {still:?}"
         );
         assert!(still.2 < 0.01, "{mode:?} at {scale}: {still:?}");
@@ -634,7 +630,7 @@ fn a_smaller_scenes_mean_keeps_the_textures_detail() {
         sampler: CpuSampler::default(),
         srgb: false,
     });
-    for mode in [MODES[0], MODES[1]] {
+    for mode in MODES {
         let contrast = |scale: f32| {
             let mut renderer = renderer_of(&gpu, scene.clone(), mode);
             renderer.render_scale.scale = scale;

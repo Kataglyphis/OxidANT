@@ -54,7 +54,7 @@ impl TransientPool {
             height,
             desc.format,
             desc.usage,
-            1,
+            desc.mip_levels,
             desc.sample_count,
         );
         self.next_id += 1;

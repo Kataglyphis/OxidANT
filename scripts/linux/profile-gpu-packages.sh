@@ -16,6 +16,8 @@ deb="$(gpu_package_only DEB "${package_dir}"/*.deb)"
 appimage="$(gpu_package_only AppImage "${package_dir}"/*.AppImage)"
 work="$(gpu_check_workspace gpu-packages)"
 trap 'rm -rf -- "${work}"' EXIT
+# A check for a receipt keeps its profiles and detections; else they go with the unpacked packages.
+evidence="${GPU_EVIDENCE_DIR:-${work}}"
 
 # profile_format tar|deb|appimage FILE BUNDLE: an AppImage is its own launcher, the other two start the bundle's.
 profile_format() {
@@ -24,9 +26,10 @@ profile_format() {
     bundle="${GPU_PACKAGE_ROOT}/$3"
     launcher="${GPU_PACKAGE_IMAGE:-${bundle}/oxidant}"
     printf 'Profiling the launcher of the finished %s package\n' "$1"
-    env "${GPU_PACKAGE_ENV[@]}" bash "${script_dir}/profile-gpu-bundle.sh" "${bundle}" "${device}" "${work}/$1-profile" "${launcher}"
+    env "${GPU_PACKAGE_ENV[@]}" bash "${script_dir}/profile-gpu-bundle.sh" "${bundle}" "${device}" "${evidence}/$1-profile" "${launcher}"
     if [ -n "${fixture}" ]; then
-        env "${GPU_PACKAGE_ENV[@]}" bash "${script_dir}/check-gpu-detector-parity.sh" "${launcher}" "${device}" "${fixture}"
+        mkdir -- "${evidence}/$1-parity"
+        env "${GPU_PACKAGE_ENV[@]}" bash "${script_dir}/check-gpu-detector-parity.sh" "${launcher}" "${device}" "${fixture}" "${evidence}/$1-parity"
     fi
     rm -rf -- "${GPU_PACKAGE_ROOT}"
 }

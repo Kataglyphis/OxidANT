@@ -637,9 +637,14 @@ fn march_bind_group(device: &wgpu::Device, march: &March, depths: &SceneDepths) 
 }
 
 impl ForwardRenderer {
+    /// Whether this frame has clouds; a debug view shows none.
+    pub(super) fn clouds_show(&self) -> bool {
+        self.clouds.enabled && !self.debug_view.is_on()
+    }
+
     /// Builds the march and its noise volume the first frame clouds are on.
     pub(super) fn ensure_cloud_march(&mut self, gpu: &GpuContext) {
-        if !self.clouds.enabled {
+        if !self.clouds_show() {
             return;
         }
         let pass = &mut self.cloud_pass;
@@ -656,7 +661,7 @@ impl ForwardRenderer {
     /// What this frame's cloud-shadow map must hold; `None` while the clouds cast no shadow.
     pub(super) fn cloud_shadow_key(&self) -> Option<CloudShadowKey> {
         let clouds = &self.clouds;
-        (clouds.enabled && clouds.shadows).then(|| CloudShadowKey {
+        (self.clouds_show() && clouds.shadows).then(|| CloudShadowKey {
             params: cloud_shadow_inputs(clouds.params_at(self.cloud_time_seconds)),
             to_sun: self.to_sun().to_array(),
         })
@@ -731,7 +736,7 @@ impl ForwardRenderer {
         let Some(march) = self.cloud_pass.march.as_ref() else {
             return;
         };
-        if !self.clouds.enabled {
+        if !self.clouds_show() {
             return;
         }
         let spread = self.targets.get(Resource::DepthSpread);

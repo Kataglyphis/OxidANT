@@ -157,6 +157,10 @@ pass cube 'struct PunctualShadow\n{\n    int slot;\n};'
 t_case "a private punctual shadow record fails"
 t_assert_rc 1 python3 "$gate" "${tree}"
 
+pass coat 'float coat_albedo(SurfaceLayers layers)\n{\n    return layers.coat;\n}'
+t_case "a private coat rule fails"
+t_assert_rc 1 python3 "$gate" "${tree}"
+
 pass f0 'float3 f(float3 a, float m) { return lerp(float3(0.04), a, m); }'
 t_case "a private dielectric f0 fails"
 t_assert_rc 1 python3 "$gate" "${tree}"

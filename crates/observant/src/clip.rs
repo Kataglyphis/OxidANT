@@ -346,6 +346,24 @@ mod tests {
         turn
     }
 
+    /// The encoder's error reaches the log; without it an empty file would be kept as the clip.
+    #[test]
+    fn an_encoder_that_fails_ends_the_encode_with_its_error() {
+        let _one = one_encode();
+        // The first element waits, so the end of the stream is queued before the second one fails.
+        let launch = "appsrc name=src format=time ! identity sleep-time=300000 \
+                      ! identity error-after=1 ! fakesink";
+        let pipeline = gst::parse::launch(launch).unwrap();
+        let pipeline = pipeline.downcast::<gst::Pipeline>().unwrap();
+        let src = pipeline.by_name("src").unwrap();
+        let src = src.downcast::<gst_app::AppSrc>().unwrap();
+        let frame = gst::Buffer::from_slice([0u8; 6]);
+        let result = push_until_eos(&pipeline, &src, &[frame], gst::Fraction::new(10, 1));
+        pipeline.set_state(gst::State::Null).unwrap();
+        let err = format!("{:#}", result.expect_err("the failed encode passed"));
+        assert!(err.contains("iterations"), "{err}");
+    }
+
     #[test]
     fn a_clip_keeps_about_10_frames_a_second_3_s_ahead_of_the_arrival() {
         // 8 s at 30 fps: one frame in three, 3 s before the arrival and 5 s after.

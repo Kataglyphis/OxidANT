@@ -1,6 +1,6 @@
 //! Binned-SAH bounding volume hierarchies, flattened into the 32-byte nodes `bvh_traverse.slang` reads.
 
-use glam::{UVec3, Vec3A};
+use glam::{Mat4, UVec3, Vec3, Vec3A, Vec4};
 
 /// Deepest leaf of a bottom-level hierarchy: the traversal stack holds one entry per level.
 pub const BLAS_MAX_DEPTH: u32 = 64;
@@ -113,6 +113,15 @@ pub fn refit(
         nodes[index].min = bounds.min.to_array();
         nodes[index].max = bounds.max.to_array();
     }
+}
+
+/// The inverse of an instance's `world`. A zero scale leaves none: every ray then lies far outside the mesh and misses it at
+/// its first box.
+pub fn into_object(world: Mat4) -> Mat4 {
+    // Not so far that a box's distance, by the 1e30 of a direction without a length, overflows.
+    let nowhere = Vec3::splat(1e8).extend(1.0);
+    let collapsed = Mat4::from_cols(Vec4::ZERO, Vec4::ZERO, Vec4::ZERO, nowhere);
+    world.try_inverse().unwrap_or(collapsed)
 }
 
 /// Leaf size and depth limits of one hierarchy.

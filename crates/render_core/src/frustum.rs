@@ -40,7 +40,7 @@ impl Frustum {
         self.planes
     }
 
-    /// Positive-vertex test, which `draw_cull.slang` copies: outside when the AABB's most favourable corner is behind any plane.
+    /// Positive-vertex test, which `box_cull.slang` copies: outside when the AABB's most favourable corner is behind any plane.
     pub fn intersects_aabb(&self, min: Vec3, max: Vec3) -> bool {
         test_planes(min, max, &self.planes)
     }

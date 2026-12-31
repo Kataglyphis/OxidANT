@@ -43,11 +43,11 @@ Change any of these and you inherit the invariant:
 - **Cascade fitting** (`update_cascades` via `scene_bounds`) — this one is
   scene-wide: bad bounds misfit *all three* cascades, so unrelated objects lose
   their shadows.
-- **LOD selection** (`geometry_for`, via `world_center`).
+- **LOD selection** (`GpuPrimitive::level_for`). The nearest point of the box decides.
 - **Transparent sort order** (via `world_center`).
 - **Occlusion proxy boxes** — the box drawn *is* the AABB.
 
-Note the last three consume `world_center`, which must stay **one metric**. It
+Note that the sort consumes `world_center`, which must stay **one metric**. It
 was briefly the vertex centroid at upload and the AABB centre afterwards, so a
 `set_animation_time(0.0)` that moved nothing could still flip an LOD level and
 reorder blending.

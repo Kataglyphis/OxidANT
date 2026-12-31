@@ -13,7 +13,7 @@ tests=(--lib)
 src=crates/observant/src
 case "${group}" in
     network) files=(web.rs static_files.rs) ;;
-    arrival) files=(motion.rs presence.rs status.rs) ;;
+    arrival) files=(motion.rs presence.rs status.rs status/{kept,model,picture,settings,visits}.rs) ;;
     camera) files=(camera.rs config.rs notify.rs) ;;
     media) files=(clip.rs frame.rs stats.rs output.rs precompress.rs) ;;
     # The recorded scenarios grade `replay` and the visit rules, which the unit tests alone do not.

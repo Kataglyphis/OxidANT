@@ -2,6 +2,7 @@
 //! space), Basis levels transcoded straight to RGBA8 or to a block format the consumer samples, BCn levels decoded or
 //! kept as stored.
 
+use crate::coverage::{keep_coverage, AlphaCut};
 use crate::scene::{AstcBlock, CompressedFormat, CompressedTexture, CpuTexture};
 
 /// What a chain's bytes hold: RGBA8 texels, or one block format's blocks.
@@ -57,6 +58,26 @@ impl TextureChain {
             rest = tail;
             Some((w, h, bytes))
         })
+    }
+
+    /// Gives the levels of a cut-out RGBA8 image its base's coverage; a block chain keeps what its file stores.
+    pub fn keep_coverage(&mut self, cut: AlphaCut) {
+        let (width, height) = (self.width, self.height);
+        if self.format != ChainFormat::Rgba8 {
+            return;
+        }
+        let base_bytes = chain_bytes(width, height, 1);
+        let Some((base, mut rest)) = self.bytes.split_at_mut_checked(base_bytes) else {
+            return;
+        };
+        let below = (1..self.level_count).map_while(|level| {
+            let (w, h) = level_size(width, height, level);
+            let (texels, tail) =
+                std::mem::take(&mut rest).split_at_mut_checked(chain_bytes(w, h, 1))?;
+            rest = tail;
+            Some((w, h, texels))
+        });
+        keep_coverage(cut, (width, height, base), below);
     }
 
     /// `mips` as stored, each cut to its whole blocks, packed back to back.

@@ -29,6 +29,21 @@ fn recording_transcribes_to_the_expected_sentence() {
     );
 }
 
+#[test]
+fn a_clip_without_speech_has_no_words() {
+    let model_dir = default_model_dir().expect("model directory");
+    if !model_dir.join("model.safetensors").exists() {
+        eprintln!("SKIP: no model in {}", model_dir.display());
+        return;
+    }
+    let mut transcriber = Transcriber::from_dir(&model_dir).expect("load the model");
+    let hum = |n: u16| 0.05 * (f32::from(n) * 50.0 * std::f32::consts::TAU / 16_000.0).sin();
+    for clip in [vec![0.0; 48_000], (0..48_000).map(hum).collect()] {
+        let transcript = transcriber.transcribe(&clip, None).expect("transcribe");
+        assert_eq!(transcript, "");
+    }
+}
+
 /// Case, punctuation and spacing are ignored: the test checks the words.
 fn normalize(text: &str) -> String {
     let kept: String = text

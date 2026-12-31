@@ -50,6 +50,10 @@ pub fn chat(args: ChatArgs) -> Result<()> {
         }
         writeln!(stdout)?;
         eprintln!("{}", figures(&result));
+        // The blank line on stdout says nothing of a model that only thought.
+        if let Some(why) = result.no_words("--max-new-tokens") {
+            eprintln!("{why}");
+        }
         messages.push(ChatMessage::new("assistant", result.text));
     }
     Ok(())

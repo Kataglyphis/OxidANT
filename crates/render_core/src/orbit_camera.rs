@@ -6,7 +6,7 @@ use glam::{Mat4, Vec3};
 
 use crate::viewport::SceneViewport;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct OrbitCamera {
     pub target: Vec3,
     pub radius: f32,

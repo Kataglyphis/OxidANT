@@ -5,7 +5,8 @@ pub mod accumulation;
 pub mod denoise;
 pub mod dispatch;
 pub mod passes;
-pub mod settings;
+// Moved to kataglyphis_render_core, which the C++ engine links without wgpu.
+pub use kataglyphis_render_core::trace_settings as settings;
 
 pub use accumulation::{cloud_shadow_shape, Accumulation, AccumulationKey};
 pub use denoise::DenoiseFrame;

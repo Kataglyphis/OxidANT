@@ -11,6 +11,10 @@ pub mod clip;
 pub use kataglyphis_core::coco;
 pub mod config;
 pub mod device;
+#[cfg(all(test, any(target_os = "linux", windows)))]
+#[path = "../../inference/tests/common/endless.rs"]
+#[allow(dead_code)]
+mod endless;
 pub mod frame;
 #[cfg(test)]
 mod golden;

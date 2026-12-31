@@ -1,9 +1,10 @@
-//! The Model tab: the C++ transform rows over the loaded scene, its clips, then its source.
+//! The Model tab: the C++ transform rows over the loaded scene, the picked part's material, its lights, clips and source.
 
 use egui::{vec2, Button, Label, RichText, Ui};
 use glam::Vec3;
 
-use super::super::EditorContext;
+use super::super::{EditorAction, EditorContext};
+use super::{lights, material, particles};
 use crate::render::model_transform::ModelTransform;
 use crate::render::playback::SPEED_RANGE;
 use crate::ui::palette as pal;
@@ -12,7 +13,13 @@ use crate::ui::widgets::{
     FillSlider, RowSpec,
 };
 
-pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>) {
+/// `light` and `emitter` are the rows of the two lists that are open.
+pub(super) fn show(
+    ui: &mut Ui,
+    cx: &mut EditorContext<'_>,
+    (light, emitter): (&mut usize, &mut usize),
+    actions: &mut Vec<EditorAction>,
+) {
     let transform = &mut cx.settings.model_transform;
     enabled_ui(ui, cx.model.is_some(), |ui| {
         let unbounded = f32::NEG_INFINITY..=f32::INFINITY;
@@ -31,7 +38,10 @@ pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             *transform = ModelTransform::default();
         }
     });
+    material::show(ui, cx);
+    lights::show(ui, cx, light);
     animation(ui, cx);
+    particles::show(ui, cx, emitter, actions);
     section_header(ui, "SOURCE", None);
     match cx.model {
         Some(model) => {

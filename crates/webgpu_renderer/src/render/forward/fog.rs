@@ -1,6 +1,7 @@
 //! Height fog: the numbers every pass that draws into the picture sees it with, and the volume that says how much of the
 //! Sun's light reaches it.
 
+use glam::Vec3;
 use kataglyphis_assets::bounds::transform_aabb;
 use kataglyphis_render_core::fog::{FogParams, FogView};
 use kataglyphis_render_core::shader_limits::{FOG_COLUMNS, FOG_ROWS, FOG_SLICES, FOG_WORKGROUP};
@@ -33,6 +34,8 @@ pub(super) struct FogPass {
     volume: Option<wgpu::TextureView>,
     /// What the passes bind until then, and never read: no fog is shadowed yet.
     placeholder: wgpu::TextureView,
+    /// The scene's box at the last upload, which the fog lies in: no animation moves it.
+    pub(super) rest_bounds: Option<(Vec3, Vec3)>,
 }
 
 impl FogPass {
@@ -41,6 +44,7 @@ impl FogPass {
             pipeline: None,
             volume: None,
             placeholder: volume(device, "fog_placeholder", [1; 3]),
+            rest_bounds: None,
         }
     }
 
@@ -157,6 +161,7 @@ impl ForwardRenderer {
     /// Whether something may shadow this frame's fog, so that the volume is filled; the path tracer asks its rays.
     pub(super) fn fog_is_shadowed(&self) -> bool {
         self.fog.enabled
+            && !self.debug_view.is_on()
             && self.drawn_mode() != RenderMode::PathTraced
             && (self.shadows.active_cascades() > 0 || self.cloud_shadow_gate())
     }
@@ -167,6 +172,7 @@ impl ForwardRenderer {
         let (sky, sun) = (self.cloud_ambient(), self.sun_light());
         self.fog.params(&FogView {
             bounds: self
+                .fog_pass
                 .rest_bounds
                 .map(|(min, max)| transform_aabb(self.placed_root, min, max)),
             eye: camera.eye(),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The CLI's part of the hub's Windows parity check: its command line, its ZIP, the photo and lock, and the GPU lane."""
+"""The CLI's part of the hub's Windows parity check: its command line, its ZIP, the photo and the lock."""
 
 import importlib.util
 import tempfile
@@ -47,40 +47,6 @@ class ParityTest(unittest.TestCase):
         ])
         self.assertEqual(checked[0][0], "verify_locked_files.py")
         self.assertEqual(checked[0][-2:], ["--lock", str(ROOT / "resources/models/models.lock")])
-
-
-def workflow_requires_parity(content):
-    job = content.split("\n  gpu-profile:\n", 1)[-1]
-    command = "python -I scripts/windows/check_gpu_detector_parity.py $stage --device $env:PROVIDER --directml-index $env:DIRECTML_INDEX"
-    guard = "if ($LASTEXITCODE -ne 0) { throw 'Windows ZIP detector parity or per-run GPU profiling failed' }"
-    return (
-        "if: ${{ !cancelled() && inputs.verify-gpu && needs.preflight.result == 'success' }}"
-        in job
-        and "name: unverified-oxidant-${{ matrix.provider }}-${{ matrix.vendor }}-windows-x64-attempt-${{ github.run_attempt }}${{ needs.preflight.outputs.suffix }}"
-        in job
-        and f"          {command}\n          {guard}" in job
-    )
-
-
-class WorkflowContractTest(unittest.TestCase):
-    def test_hardware_gate_is_opt_in_and_fail_closed(self):
-        content = (ROOT / ".github/workflows/windows-gpu-candidates.yml").read_text()
-        self.assertTrue(workflow_requires_parity(content))
-        for before, after in (
-            ("!cancelled() && inputs.verify-gpu", "always()"),
-            (
-                "python -I scripts/windows/check_gpu_detector_parity.py",
-                "echo scripts/windows/check_gpu_detector_parity.py",
-            ),
-            (
-                "if ($LASTEXITCODE -ne 0) { throw 'Windows ZIP detector parity or per-run GPU profiling failed' }",
-                "if ($false) { throw 'ignored' }",
-            ),
-        ):
-            with self.subTest(before=before):
-                mutated = content.replace(before, after)
-                self.assertNotEqual(mutated, content)
-                self.assertFalse(workflow_requires_parity(mutated))
 
 
 if __name__ == "__main__":

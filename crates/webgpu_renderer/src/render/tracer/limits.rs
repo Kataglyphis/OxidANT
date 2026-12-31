@@ -15,6 +15,8 @@ pub struct TraceCounts {
     pub nodes: u64,
     pub instances: u64,
     pub materials: u64,
+    /// Cells of the glowing triangles, each mesh's head included.
+    pub emitters: u64,
     pub triangles: u64,
     pub vertices: u64,
 }
@@ -36,6 +38,7 @@ impl TraceBufferSizes {
             nodes: scene.nodes.len() as u64,
             instances: scene.instances.len() as u64,
             materials: scene.materials.len() as u64,
+            emitters: scene.emitters.cells.len() as u64,
             triangles: scene.triangle_count(),
             vertices: scene.vertex_count(),
         })
@@ -44,7 +47,8 @@ impl TraceBufferSizes {
     pub fn of_counts(counts: TraceCounts) -> Self {
         let records = counts.nodes
             + counts.instances * GpuInstance::RECORDS as u64
-            + counts.materials * GpuMaterial::RECORDS as u64;
+            + counts.materials * GpuMaterial::RECORDS as u64
+            + counts.emitters;
         Self {
             records: records * 16,
             node_max: counts.nodes * 16,
@@ -58,7 +62,10 @@ impl TraceBufferSizes {
     /// The buffers by the names the errors and the docs use.
     pub fn named(&self) -> [(&'static str, u64); 6] {
         [
-            ("records (node minima, instances, materials)", self.records),
+            (
+                "records (node minima, instances, materials, emitters)",
+                self.records,
+            ),
             ("node maxima", self.node_max),
             ("triangles", self.triangles),
             ("positions", self.positions),
@@ -200,6 +207,7 @@ mod tests {
         nodes: 5_742_715,
         instances: 1113,
         materials: 68,
+        emitters: 0,
         triangles: 5_871_293,
         vertices: 4_684_878,
     };

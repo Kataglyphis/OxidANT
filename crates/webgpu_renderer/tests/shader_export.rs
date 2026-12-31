@@ -9,13 +9,30 @@ const SHADERS: &[(&str, &str)] = &[
     ("tonemap", include_str!("../src/shaders/tonemap.wgsl")),
     ("fxaa", include_str!("../src/shaders/fxaa.wgsl")),
     (
+        "debug_lines",
+        include_str!("../src/shaders/debug_lines.wgsl"),
+    ),
+    ("outline", include_str!("../src/shaders/outline.wgsl")),
+    (
         "hdr_present",
         include_str!("../src/shaders/hdr_present.wgsl"),
     ),
     ("bloom", include_str!("../src/shaders/bloom.wgsl")),
     ("ssao", include_str!("../src/shaders/ssao.wgsl")),
+    (
+        "reflection_levels",
+        include_str!("../src/shaders/reflection_levels.wgsl"),
+    ),
     ("taa", include_str!("../src/shaders/taa.wgsl")),
     ("motion", include_str!("../src/shaders/motion.wgsl")),
+    (
+        "particles_simulate",
+        include_str!("../src/shaders/particles_simulate.wgsl"),
+    ),
+    (
+        "particles_sprites",
+        include_str!("../src/shaders/particles_sprites.wgsl"),
+    ),
     ("ibl", include_str!("../src/shaders/ibl.wgsl")),
     (
         "occlusion_bbox",
@@ -24,6 +41,10 @@ const SHADERS: &[(&str, &str)] = &[
     (
         "depth_resolve",
         include_str!("../src/shaders/depth_resolve.wgsl"),
+    ),
+    (
+        "scene_behind",
+        include_str!("../src/shaders/scene_behind.wgsl"),
     ),
     ("draw_cull", include_str!("../src/shaders/draw_cull.wgsl")),
     ("gpu_cull", include_str!("../src/shaders/gpu_cull.wgsl")),
@@ -53,6 +74,14 @@ const SHADERS: &[(&str, &str)] = &[
     (
         "denoise_passes",
         include_str!("../src/shaders/denoise_passes.wgsl"),
+    ),
+    (
+        "occlusion_rays",
+        include_str!("../src/shaders/occlusion_rays.wgsl"),
+    ),
+    (
+        "occlusion_passes",
+        include_str!("../src/shaders/occlusion_passes.wgsl"),
     ),
 ];
 
@@ -128,6 +157,70 @@ fn every_entry_point_translates_to_hlsl_and_msl() {
     }
 }
 
+/// The local vectors `block` writes at a component only known at run time. A local array has an address, so it may.
+fn run_time_writes(
+    module: &naga::Module,
+    function: &naga::Function,
+    block: &naga::Block,
+    found: &mut Vec<String>,
+) {
+    use naga::{Expression, Statement};
+    for statement in block {
+        match statement {
+            Statement::Store { pointer, .. } => {
+                let Expression::Access { base, .. } = function.expressions[*pointer] else {
+                    continue;
+                };
+                let Expression::LocalVariable(local) = function.expressions[base] else {
+                    continue;
+                };
+                let local = &function.local_variables[local];
+                if let naga::TypeInner::Vector { .. } = module.types[local.ty].inner {
+                    found.push(local.name.clone().unwrap_or_default());
+                }
+            }
+            Statement::Block(inner) => run_time_writes(module, function, inner, found),
+            Statement::If { accept, reject, .. } => {
+                run_time_writes(module, function, accept, found);
+                run_time_writes(module, function, reject, found);
+            }
+            Statement::Switch { cases, .. } => {
+                for case in cases {
+                    run_time_writes(module, function, &case.body, found);
+                }
+            }
+            Statement::Loop {
+                body, continuing, ..
+            } => {
+                run_time_writes(module, function, body, found);
+                run_time_writes(module, function, continuing, found);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Direct3D's FXC stops at such a write inside a loop (X3500), and naga's HLSL writer passes it on.
+#[test]
+fn no_shader_writes_a_vector_component_picked_at_run_time() {
+    let writes = |source: &str| {
+        let module = naga::front::wgsl::parse_str(source).expect("the shader parses");
+        let entries = module.entry_points.iter().map(|entry| &entry.function);
+        let mut found = Vec::new();
+        for function in module.functions.iter().map(|(_, f)| f).chain(entries) {
+            run_time_writes(&module, function, &function.body, &mut found);
+        }
+        found
+    };
+    let array = "fn f(n: i32) -> f32 { var v: array<f32, 4>; for (var i = 0; i < n; i++) { v[i] = 1.0; } return v[0]; }";
+    assert_eq!(writes(array), [""; 0], "an array is addressable");
+    let refused = "fn f(n: i32) -> vec3f { var v: vec3f; for (var i = 0; i < n; i++) { v[i] = 1.0; } return v; }";
+    assert_eq!(writes(refused), ["v"], "the check sees the write");
+    for (name, source) in SHADERS {
+        assert_eq!(writes(source), [""; 0], "{name}.wgsl");
+    }
+}
+
 /// A browser grants WebGPU's 4 bind groups whatever the adapter has; checked here so a lane without a GPU catches a 5th.
 #[test]
 fn no_shader_binds_past_webgpus_bind_group_limit() {
@@ -155,6 +248,33 @@ fn no_shader_binds_past_webgpus_bind_group_limit() {
         "WebGPU allows @group(0) to @group({}); fold these into a lower group: {past:#?}",
         max_bind_groups - 1
     );
+}
+
+/// Joints and their matrices are the only arrays a vertex stage reads, and wgpu's downlevel devices bind four a stage.
+#[test]
+fn a_vertex_stage_reads_two_storage_buffers_at_most() {
+    let mut most = 0;
+    for (name, source) in SHADERS {
+        let module = naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|e| panic!("{name}.wgsl must parse: {e:?}"));
+        let info = Validator::new(ValidationFlags::all(), Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{name}.wgsl must validate: {e:?}"));
+        for (index, entry) in module.entry_points.iter().enumerate() {
+            if entry.stage != naga::ShaderStage::Vertex {
+                continue;
+            }
+            let uses = info.get_entry_point(index);
+            let read = module.global_variables.iter().filter(|(handle, var)| {
+                matches!(var.space, naga::AddressSpace::Storage { .. }) && !uses[*handle].is_empty()
+            });
+            let read = read.count() as u32;
+            assert!(read <= 2, "{name}.wgsl: {} reads {read}", entry.name);
+            most = most.max(read);
+        }
+    }
+    let downlevel = wgpu::Limits::downlevel_defaults().max_storage_buffers_per_shader_stage;
+    assert!((2..=downlevel).contains(&most), "{most} of {downlevel}");
 }
 
 /// A module that skips a group needs a pipeline layout that leaves one out, which Safari refuses and wgpu takes.
@@ -272,6 +392,7 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
         &[
             "vs_main",
             "fs_main",
+            "fs_reflections",
             "vs_shadow_masked",
             "fs_shadow_masked",
             "vs_shadow",
@@ -283,9 +404,33 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
         "bloom",
         &["vs_main", "fs_brightpass", "fs_blur_h", "fs_blur_v"],
     ),
-    ("ssao", &["vs_main", "fs_ssao", "fs_blur"]),
+    (
+        "ssao",
+        &[
+            "vs_main",
+            "fs_ssao",
+            "fs_blur",
+            "fs_ssao_bent",
+            "fs_blur_bent",
+        ],
+    ),
+    (
+        "reflection_levels",
+        &[
+            "vs_main",
+            "fs_nearest_first",
+            "fs_nearest",
+            "fs_lit_first",
+            "fs_lit",
+        ],
+    ),
     ("taa", &["vs_main", "fs_main", "fs_clouds"]),
     ("motion", &["vs_main", "fs_main"]),
+    (
+        "particles_simulate",
+        &["cs_simulate", "cs_sort", "cs_sort_local"],
+    ),
+    ("particles_sprites", &["vs_main", "fs_main"]),
     (
         "ibl",
         &[
@@ -300,6 +445,7 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
     ),
     ("occlusion_bbox", &["vs_main", "fs_main"]),
     ("depth_resolve", &["vs_main", "fs_main"]),
+    ("scene_behind", &["vs_main", "fs_copy", "fs_half"]),
     ("draw_cull", &["cs_main"]),
     ("gpu_cull", &["cs_main"]),
     (
@@ -311,9 +457,19 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
         ],
     ),
     ("trace_debug", &["cs_trace_closest", "cs_trace_any"]),
-    ("traced", &["cs_ray_trace", "cs_path_trace"]),
+    (
+        "traced",
+        &[
+            "cs_ray_trace",
+            "cs_ray_trace_solid",
+            "cs_path_trace",
+            "cs_path_trace_plain",
+        ],
+    ),
     ("trace_resolve", &["vs_main", "fs_main", "fs_denoised"]),
     ("denoise_passes", &["cs_join", "cs_filter"]),
+    ("occlusion_rays", &["cs_occlusion_rays"]),
+    ("occlusion_passes", &["cs_join", "cs_filter"]),
 ];
 
 #[test]
@@ -372,6 +528,62 @@ fn depth_resolve_fragment_writes_frag_depth() {
         [0],
         "fs_main must write the depth spread to its one colour target; result members are {members:?}"
     );
+}
+
+/// The shaders that draw into the HDR target, and the colours each of them writes there.
+const HDR_WRITERS: &[(&str, &str, usize)] = &[
+    (
+        "forward.slang",
+        include_str!("../../../shaders/forward/forward.slang"),
+        8,
+    ),
+    (
+        "sky.slang",
+        include_str!("../../../shaders/sky/sky.slang"),
+        1,
+    ),
+    (
+        "trace_resolve.slang",
+        include_str!("../../../shaders/tracer/trace_resolve.slang"),
+        2,
+    ),
+];
+
+/// What may stand in such a write in place of `hdr_safe`: constants, a debug view's codes, and what is clamped where it is made.
+const CLAMPED: [&str; 5] = [
+    "hdr_safe(",
+    "return float4(1.0);",
+    "debug_co",
+    // fog.slang's, over drawn_sky's: both end in hdr_safe.
+    "float4(fogged(volume, fog, color,",
+    // traced.slang clamps each sample that it adds.
+    "float4(traced.rgb, 1.0)",
+];
+
+/// Radiance past fp16's reach stores as infinity, which ACES turns into NaN, and one such texel blooms over the picture.
+#[test]
+fn every_hdr_target_write_goes_through_hdr_safe() {
+    for (file, source, colours) in HDR_WRITERS {
+        let writes: Vec<&str> = source
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or_default().trim())
+            .filter(|line| line.starts_with("return float4(") || line.contains(".colour ="))
+            .collect();
+        assert_eq!(
+            writes.len(),
+            *colours,
+            "{file} writes other colours: {writes:#?}"
+        );
+        let open: Vec<_> = writes
+            .iter()
+            .filter(|line| !CLAMPED.iter().any(|clamped| line.contains(clamped)))
+            .collect();
+        assert!(open.is_empty(), "{file} writes without hdr_safe: {open:#?}");
+    }
+    let traced = include_str!("../../../shaders/tracer/traced.slang");
+    for clamped in ["= float4(hdr_safe(traced.rgb)", "clamp_sample(hdr_safe("] {
+        assert!(traced.contains(clamped), "traced.slang lost {clamped}");
+    }
 }
 
 /// Text from `start_idx`'s first `open` to its match; naga's AST loses the identifier names.
@@ -458,7 +670,11 @@ fn shadow_masked_uses_the_forward_pass_uv_set() {
     let if_idx = fs_body.find("if(").unwrap_or_else(|| {
         panic!("fs_shadow_masked must contain the discard test; body:\n{fs_body}")
     });
-    let condition = extract_balanced(fs_body, if_idx + 2, '(', ')');
+    let mut condition = extract_balanced(fs_body, if_idx + 2, '(', ')');
+    // The outline's silhouette asks the same helper.
+    if condition.contains("cut_out_0(") {
+        condition = fn_body(source, "cut_out_0");
+    }
     assert!(
         condition.contains("base_color"),
         "fs_shadow_masked's discard test must include the base-colour alpha factor; condition:\n{condition}"

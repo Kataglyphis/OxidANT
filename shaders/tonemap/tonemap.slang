@@ -24,11 +24,14 @@ struct ToneTable : IColorLut
     }
 };
 
+// display.y of a debug view, whose values pass as they are.
+static const uint DISPLAY_PLAIN = 2u;
+
 struct TonemapUniforms
 {
     // x: bloom strength, y: how much the colour table grades, z: 1 composites clouds, w: 1 encodes sRGB (web).
     float4 params;
-    // x: TONEMAPPER_*; y: 1 dithers; z: the table's colours a side, 0 without one; w: an HDR display's peak in paper whites as float bits, 0 for SDR.
+    // x: TONEMAPPER_*; y: 1 dithers, 2 only encodes; z: the table's colours a side or 0; w: an HDR peak in paper whites as float bits or 0.
     uint4 display;
 };
 [vk::binding(3, 0)] ConstantBuffer<TonemapUniforms> tonemapUniforms;
@@ -57,15 +60,20 @@ float4 fs_main(FullscreenVsOut In) : SV_Target
     // Every tonemapper is flat long before 1e4, and capping there keeps ACES's x*x terms off Inf/Inf = NaN.
     float3 scene = min((cloud.rgb + hdr * transmittance) * exposure
                        + bloom * tonemapUniforms.params.x, float3(1e4));
-    float3 mapped = apply_tonemapper(tonemapUniforms.display.x, scene);
-    ToneTable table;
-    mapped = graded(table, int(tonemapUniforms.display.z), tonemapUniforms.params.y, mapped);
+    bool plain = tonemapUniforms.display.y == DISPLAY_PLAIN;
+    float3 mapped = hdr;
+    if (!plain)
+    {
+        ToneTable table;
+        mapped = apply_tonemapper(tonemapUniforms.display.x, scene);
+        mapped = graded(table, int(tonemapUniforms.display.z), tonemapUniforms.params.y, mapped);
+    }
     float peak = asfloat(tonemapUniforms.display.w);
     // Sixteen bits a channel show no bands, so nothing is dithered.
     if (peak > 0.0)
-        return float4(linear_to_srgb(hdr_highlights(mapped, peak)), 1.0);
+        return float4(linear_to_srgb(plain ? mapped : hdr_highlights(mapped, peak)), 1.0);
     uint2 pixel = uint2(In.svPosition.xy);
-    bool dither = tonemapUniforms.display.y != 0u;
+    bool dither = tonemapUniforms.display.y == 1u;
 
     // WebGPU canvases have no sRGB surface format, so the web encodes here (docs/shaders.md#color-space).
     if (tonemapUniforms.params.w > 0.5)

@@ -45,6 +45,16 @@ struct DenoiseGuide
     float4 normal;
 };
 
+// What every pass reads: render_core::denoise::DenoiseUniforms.
+struct DenoiseFrame
+{
+    uint4 size;                   // width, height, the samples in the mean, the filter pass's step, 0 to settle
+    float4x4 clip_to_world;
+    float4x4 last_world_to_clip;  // the view the last pictures were drawn from
+    float4x4 last_clip_to_world;
+    uint4 last;                   // x: 1 when the last pictures show the same scene under the same light
+};
+
 interface IDenoiseLights
 {
     DenoiseLight light(int2 pixel);
@@ -209,10 +219,10 @@ float denoise_same_light(float a, float b, float variance)
     return exp(-abs(a - b) / (DENOISE_REACH * sqrt(variance) + 1e-5));
 }
 
-// The new mean with what the views before knew, which counts less and less as new samples come.
-DenoiseLight denoise_joined(DenoiseLight now, DenoiseLight before)
+// The new mean with what the views before knew, `most` samples of it, which counts less and less as new samples come.
+DenoiseLight denoise_joined(DenoiseLight now, DenoiseLight before, float most = DENOISE_KEPT)
 {
-    float kept = min(before.samples, DENOISE_KEPT) * saturate(1.0 - now.samples / DENOISE_FORGOTTEN);
+    float kept = min(before.samples, most) * saturate(1.0 - now.samples / DENOISE_FORGOTTEN);
     float share = now.samples / max(now.samples + kept, 1.0);
     DenoiseLight o;
     o.light = lerp(before.light, now.light, share);
@@ -360,7 +370,7 @@ DenoiseLight denoise_settled<F : IDenoiseTexels, O : IDenoiseLights>(F filtered,
 
 // A pixel's young mean, its light's mean and squares' mean in `moments`, steadied by its neighbours and by the last view.
 DenoiseLight denoise_begun<N : IDenoiseTexels, L : IDenoiseTexels>(N now, int2 pixel, float2 moments, L last, float2 place,
-    bool has_last)
+    bool has_last, float most = DENOISE_KEPT)
 {
     DenoiseLight o = now.light(pixel);
     DenoiseSurface surface = now.surface(pixel);
@@ -371,5 +381,5 @@ DenoiseLight denoise_begun<N : IDenoiseTexels, L : IDenoiseTexels>(N now, int2 p
         o.variance = max(o.variance, denoise_spread(now, pixel));
     if (!has_last)
         return o;
-    return denoise_joined(o, denoise_before(last, place, surface));
+    return denoise_joined(o, denoise_before(last, place, surface), most);
 }

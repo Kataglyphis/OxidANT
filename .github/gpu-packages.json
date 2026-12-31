@@ -1,0 +1,38 @@
+{
+ "_comment": "Our GPU packages, and the check that proves each on a card: third_party/ANTfrastructure/docs/gpu-hand-receipts.md",
+ "schema_version": 1,
+ "variants": {
+  "linux-nvidia-x64": {
+   "candidate": "unverified-oxidant-gpu-linux-nvidia-x64",
+   "release": "oxidant-gpu-nvidia-linux-x64",
+   "profile": "bash scripts/linux/profile-gpu-packages.sh \"$GPU_PACKAGE_DIR\" \"$GPU_PROVIDER\" crates/inference/tests/fixtures/two_cats.jpg"
+  },
+  "linux-nvidia-arm64": {"candidate": "unverified-oxidant-gpu-linux-nvidia-arm64"},
+  "linux-amd-x64": {
+   "candidate": "unverified-oxidant-gpu-linux-amd-x64",
+   "release": "oxidant-gpu-amd-linux-x64",
+   "profile": "bash scripts/linux/profile-gpu-packages.sh \"$GPU_PACKAGE_DIR\" \"$GPU_PROVIDER\" crates/inference/tests/fixtures/two_cats.jpg"
+  },
+  "windows-nvidia-x64": {
+   "candidate": "unverified-oxidant-gpu-windows-nvidia-x64",
+   "release": "oxidant-gpu-nvidia-windows-x64",
+   "layout": "zip",
+   "profile": "scripts/windows/Test-GpuPackage.ps1"
+  },
+  "windows-amd-x64": {
+   "candidate": "unverified-oxidant-gpu-windows-amd-x64",
+   "release": "oxidant-gpu-amd-windows-x64",
+   "layout": "zip",
+   "profile": "scripts/windows/Test-GpuPackage.ps1"
+  }
+ },
+ "clean-host": ["check-packaged-ort.sh --gpu {provider} --gpu-by-default", "media-check"],
+ "hub": {
+  "linux/scripts/06-packaging/ort-runtime-bundle.sh": ["ORT_AMDGPU_EP_MODULE=", "ort_assert_plugin_module()"],
+  "linux/scripts/06-packaging/stage-ort-wheel-licenses.py": ["--require-unstripped"],
+  "linux/scripts/lib/fetch-data-lock.py": ["def matches(", "def read_lock("],
+  "linux/scripts/lib/gpu-profile-env.sh": ["gpu_package_open()"],
+  "shared/python/compare_detector_parity.py": ["--pairwise"],
+  "shared/python/verify_ort_profile.py": ["--min-runs"]
+ }
+}

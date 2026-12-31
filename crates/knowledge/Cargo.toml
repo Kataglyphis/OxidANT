@@ -1,0 +1,36 @@
+[package]
+name = "kataglyphis_knowledge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+calamine = "0.41"
+cfb = "0.17"
+codepage = "0.1"
+encoding_rs = "0.8"
+mail-parser = "1.1"
+# legacy-crypto: letters that only forbid copying are encrypted too, up to PDF 1.7 with MD5 keys.
+pdf_oxide = { version = "0.3.82", default-features = false, features = ["legacy-crypto"] }
+percent-encoding = "2"
+quick-xml = "0.43"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+# The stop token, so an app stops a walk, a reading and an answer the same way.
+kataglyphis_text = { path = "../text" }
+regex = "1"
+# SQLite is compiled in: a system library may lack FTS5 or its secure-delete. blob: writes one point into a large block.
+rusqlite = { version = "0.44", features = ["blob", "bundled", "fallible_uint"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+unicode-normalization = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+# Keeps the computer awake while it reads.
+windows-sys = { version = "0.101", features = ["Win32_System_Power"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

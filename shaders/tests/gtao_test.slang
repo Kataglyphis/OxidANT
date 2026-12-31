@@ -16,6 +16,39 @@ struct TwoWalls : IGtaoTexels
     }
 };
 
+// Three values that differ, on the same walls.
+struct TwoWallsValues : IGtaoValues
+{
+    TwoWalls walls;
+
+    float3 value(int2 texel, out float nearness)
+    {
+        float2 held = walls.occlusion(texel);
+        nearness = held.y;
+        return float3(held.x, -held.x, held.x * held.x);
+    }
+};
+
+// The depths of `gtao_slope`'s case along a row through `texel`, and a gentle slope down its column.
+struct LinedDepth : IGtaoDepth
+{
+    int2 texel;
+    float2 before;
+    float center;
+    float2 after;
+
+    float depth(int2 at)
+    {
+        int2 off = at - texel;
+        float shown = off.x == 0 ? center : off.x == -1 ? before.x : off.x == -2 ? before.y : off.x == 1 ? after.x : after.y;
+        return shown + 0.002 * float(off.y);
+    }
+    float3 position(int2 at, float depth)
+    {
+        return float3(0.02 * float(at.x), -0.02 * float(at.y), -1.0) / depth;
+    }
+};
+
 // A wall up to `foot` pixels away, then a floor towards the eye, out of reach after `fade`; `girth` pixels are a body.
 struct FloorSide : IGtaoSide
 {
@@ -99,6 +132,14 @@ void gtao_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(uint(site.x));
     outputs.put(uint(site.y));
     outputs.put(gtao_slope(before, center, after, tolerance));
+    LinedDepth lined;
+    lined.texel = pixel;
+    lined.before = before;
+    lined.center = center;
+    lined.after = after;
+    outputs.put(float2(gtao_depth_slope(lined, pixel, int2(1, 0), center, tolerance),
+        gtao_depth_slope(lined, pixel, int2(0, 1), center, tolerance)));
+    outputs.put(gtao_normal(lined, pixel, center, center, lined.position(pixel, center), float3(0.0)));
     outputs.put(slice.tangent);
     outputs.put(slice.normal);
     outputs.put(gtao_falloff(length(offset), radius));
@@ -127,4 +168,15 @@ void gtao_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(nearness);
     outputs.put(gtao_same_surface(nearness, walls.nearness));
     outputs.put(gtao_upsample(walls, pixel, size / 2, nearness));
+    outputs.put(gtao_visible_way(slice.normal, raised.x));
+    outputs.put(gtao_visible_way(other, raised.y));
+    outputs.put(float2(second[0].open, second[1].open));
+    outputs.put(second[0].way);
+    outputs.put(second[1].way);
+    outputs.put(gtao_end_way(met[0], slice.normal));
+    outputs.put(gtao_end_way(first[1], other));
+    outputs.put(gtao_end_way(gtao_walked(floorSide, slice.normal, reach, shift), slice.normal));
+    TwoWallsValues values;
+    values.walls = walls;
+    outputs.put(gtao_upsample_values(values, pixel, size / 2, nearness, float3(0.0, 0.5, 0.0)));
 }

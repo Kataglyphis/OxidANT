@@ -10,7 +10,7 @@ struct MotionFrame
 // `now` and `last` are the vertex's places in clip space.
 struct MotionVarying
 {
-    float4 svPosition : SV_Position;
+    [vk::invariant] float4 svPosition : SV_Position;
     float4 now : TEXCOORD0;
     float4 last : TEXCOORD1;
 };

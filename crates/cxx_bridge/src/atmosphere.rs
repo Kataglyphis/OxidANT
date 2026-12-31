@@ -1,6 +1,8 @@
 //! The computed sky in the C++ namespace `kataglyphis::oxidant::atmosphere`: `kataglyphis_render_core::atmosphere`
 //! behind one opaque baker, which keeps its tables between frames.
 
+use glam::Vec3;
+use kataglyphis_assets::sky_table::SkyLuminance;
 use kataglyphis_render_core::atmosphere::{
     self as core, Atmosphere, SkyInputs, SKY_VIEW_HEIGHT, SKY_VIEW_WIDTH,
 };
@@ -60,6 +62,9 @@ pub mod ffi {
         fn far_air(self: &SkyBaker, distance: f32) -> FarAir;
         /// The last sky's table, four floats a texel, row by row as `sky_view.slang` reads it; empty before the first.
         fn texels(self: &SkyBaker) -> &[f32];
+        /// The cells of `sky_table.slang` for the last sky under a Sun towards +X, four floats each, face by face and row by
+        /// row: what the path tracer draws directions by. Empty before the first sky and for one without a bright part.
+        fn sky_cells(self: &SkyBaker) -> Vec<f32>;
         /// The last sky towards `dir` as the shaders read it, without the Sun's disk; for the renderers' tests.
         fn radiance(self: &SkyBaker, dir: [f32; 3], towards_sun: [f32; 3]) -> [f32; 3];
     }
@@ -119,6 +124,17 @@ impl SkyBaker {
         )
     }
 
+    pub fn sky_cells(&self) -> Vec<f32> {
+        guarded(
+            || {
+                let sky = self.sky.as_ref();
+                sky.map(|sky| cells_of(sky).into_flattened())
+                    .unwrap_or_default()
+            },
+            nothing,
+        )
+    }
+
     pub fn radiance(&self, dir: [f32; 3], towards_sun: [f32; 3]) -> [f32; 3] {
         guarded(
             || {
@@ -152,6 +168,11 @@ fn light_of(sky: &Atmosphere) -> ffi::SkyLight {
         above: above.into(),
         below: below.into(),
     }
+}
+
+/// The table holds the ground under the air already, so no other joins it.
+fn cells_of(sky: &Atmosphere) -> Vec<[f32; 4]> {
+    SkyLuminance::smooth(|dir| sky.radiance(dir, Vec3::X)).table(Vec3::ZERO)
 }
 
 fn far_air_of(air: core::FarAir) -> ffi::FarAir {
@@ -206,6 +227,28 @@ mod tests {
         );
         let size = sky_table_size();
         assert_eq!(baker.texels().len() as u32, 4 * size.width * size.height);
+    }
+
+    /// The glow around a low Sun stands out of its sky, on the side the baked maps have it.
+    #[test]
+    fn a_low_suns_glow_fills_the_path_tracers_cells() {
+        let mut baker = new_sky_baker();
+        assert!(baker.sky_cells().is_empty(), "no sky yet");
+        baker.follow(low_sun());
+        let cells = baker.sky_cells();
+        let edge = crate::skybox::sky_cells_edge() as usize;
+        assert_eq!(cells.len(), 4 * 6 * edge * edge);
+        let draws = |face: usize| -> f32 {
+            let first = 4 * face * edge * edge;
+            let cells = cells[first..first + 4 * edge * edge].iter();
+            cells.skip(2).step_by(4).sum()
+        };
+        assert!(
+            draws(0) > 3.0 * draws(1),
+            "{} towards the Sun, {} away",
+            draws(0),
+            draws(1)
+        );
     }
 
     #[test]

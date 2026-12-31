@@ -8,18 +8,10 @@ on:
         type: string
         default: default
       gpu-vendor:
-        description: GPU vendor candidates to build and profile
+        description: GPU vendor candidates to build
         type: choice
         options: [all, nvidia, amd]
         default: all
-      verify-gpu:
-        description: Profile the candidate on vendor-labelled Windows GPU runners
-        type: boolean
-        default: false
-      amd-device-index:
-        description: DXGI adapter index for the AMD DirectML GPU runner
-        type: string
-        default: '0'
   workflow_call:
     inputs:
       invocation-scope:
@@ -28,12 +20,6 @@ on:
       gpu-vendor:
         type: string
         default: all
-      verify-gpu:
-        type: boolean
-        default: false
-      amd-device-index:
-        type: string
-        default: '0'
     secrets:
       GHCR_PAT:
         required: false
@@ -48,12 +34,12 @@ jobs:
     outputs:
       repository: ${{ steps.image.outputs.repository }}
       suffix: ${{ steps.scope.outputs.suffix }}
-      matrix: ${{ steps.vendors.outputs.matrix }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
-      - name: Validate invocation scope and select GPU vendors
+      - name: Validate the invocation scope
         id: scope
         shell: pwsh
         env:
@@ -61,34 +47,26 @@ jobs:
         run: |
           python -I third_party/ANTfrastructure/shared/python/gpu_invocation_scope.py
           if ($LASTEXITCODE -ne 0) { throw 'Invalid GPU invocation scope.' }
-      - name: Select GPU vendors
-        id: vendors
+      - name: Select the GPU variants of .github/gpu-packages.json
+        id: matrix
         shell: pwsh
         env:
           GPU_VENDOR: ${{ inputs.gpu-vendor }}
         run: |
-          python -I scripts/windows/select_gpu_matrix.py
-          if ($LASTEXITCODE -ne 0) { throw 'Invalid GPU vendor selection.' }
+          python -I third_party/ANTfrastructure/shared/python/gpu_packages.py matrix $env:GPU_VENDOR --platform windows
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot select the GPU variants.' }
       - name: Check pinned GPU packaging APIs
         shell: pwsh
-        run: |
-          ./scripts/windows/Test-GpuCandidateInputs.ps1
-          if (-not (Test-Path -LiteralPath third_party/ANTfrastructure/windows/scripts/diagnostics/verify-dxgi-adapter.py -PathType Leaf)) { throw 'Pinned ANTfrastructure lacks the DXGI adapter verifier.' }
+        run: ./scripts/windows/Test-GpuCandidateInputs.ps1
       - name: Test the image preflight
         run: |
           python scripts/windows/tests/test_gpu_candidate_inputs.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/windows/tests/test_gpu_workflow.py
+          python -I scripts/windows/tests/test_gpu_detector_parity.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python third_party/ANTfrastructure/windows/scripts/tests/test_dxgi_adapter.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Test the optional detector parity gate
-        if: ${{ inputs.verify-gpu }}
-        shell: pwsh
-        run: |
-          python -I scripts/windows/tests/test_gpu_detector_parity.py
-          if ($LASTEXITCODE -ne 0) { throw 'Windows detector parity fixture failed' }
-      - name: Test GPU launcher and architecture guards
+      - name: Test GPU launcher, architecture guards and package check
         shell: pwsh
         run: |
           Import-Module (Resolve-Path -LiteralPath 'third_party/ANTfrastructure/windows/scripts/modules/WindowsCi.ModuleBootstrap.psm1').Path -ErrorAction Stop
@@ -96,8 +74,8 @@ jobs:
           $pester = (Select-String -LiteralPath 'third_party/ANTfrastructure/linux/scripts/01-core/versions.env' -Pattern '^PESTER_VERSION=(\S+)').Matches[0].Groups[1].Value
           $null = Install-PinnedPowerShellModule -Name Pester -Version $pester -SkipPublisherCheck
           Import-Module Pester -RequiredVersion $pester -ErrorAction Stop
-          $result = Invoke-Pester -Path @('scripts/windows/tests/GpuCandidateArch.Tests.ps1', 'scripts/windows/tests/DirectMLLauncher.Tests.ps1') -PassThru
-          if ($result.FailedCount -ne 0 -or $result.FailedContainersCount -ne 0 -or $result.PassedCount -ne 8) { throw 'GPU candidate fixture failed or did not run all cases.' }
+          $result = Invoke-Pester -Path @('GpuCandidateArch', 'DirectMLLauncher', 'GpuPackage').ForEach({ "scripts/windows/tests/$_.Tests.ps1" }) -PassThru
+          if ($result.FailedCount -ne 0 -or $result.FailedContainersCount -ne 0 -or $result.PassedCount -ne 20) { throw 'GPU candidate fixture failed or did not run all cases.' }
       - name: Read the registry prefix
         id: image
         shell: bash
@@ -111,7 +89,7 @@ jobs:
     name: Unverified ${{ matrix.provider }} candidate (${{ matrix.vendor }}, x64)
     runs-on: windows-2025
     concurrency:
-      group: windows-gpu-candidates-${{ github.ref }}-${{ github.workflow }}-${{ needs.preflight.outputs.suffix }}-${{ matrix.vendor }}
+      group: oxidant-windows-gpu-build-${{ github.workflow }}-${{ github.ref }}-${{ matrix.variant }}${{ needs.preflight.outputs.suffix }}
       cancel-in-progress: true
     timeout-minutes: 240
     strategy:
@@ -122,7 +100,7 @@ jobs:
         id: prep
         uses: Kataglyphis/ANTfrastructure/.github/actions/prepare-windows-container-host@develop
         with:
-          image: ${{ format('{0}:{1}', needs.preflight.outputs.repository, matrix.tag) }}
+          image: ${{ format('{0}:{1}', needs.preflight.outputs.repository, matrix.image-tag) }}
           target-arch: amd64
           submodules: 'true'
           registry-password: ${{ secrets.GHCR_PAT }}
@@ -134,104 +112,31 @@ jobs:
           file-args: |
             -Vendor
             ${{ matrix.vendor }}
-      - name: CPU inference from the finished ZIP
-        shell: pwsh
-        env:
-          WORKSPACE: ${{ steps.prep.outputs.workspace }}
-          VENDOR: ${{ matrix.vendor }}
-          PROVIDER: ${{ matrix.provider }}
-          INVOCATION_SUFFIX: ${{ needs.preflight.outputs.suffix }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $zip = Join-Path $env:WORKSPACE "dist/gpu-$env:VENDOR/oxidant-$env:PROVIDER-$env:VENDOR-windows-x64-unverified.zip"
-          $stage = Join-Path $env:RUNNER_TEMP "oxidant-gpu-$env:VENDOR-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT$env:INVOCATION_SUFFIX"
-          $null = New-Item -ItemType Directory -Path $stage
-          & "$env:SystemRoot\System32\tar.exe" -xf $zip -C $stage
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot unpack the GPU candidate' }
-          $model = & (Join-Path $env:WORKSPACE 'scripts/windows/Get-ModelLockFile.ps1') -Suffix '.onnx'
-          if (-not (Test-Path -LiteralPath (Join-Path $stage "resources/models/$model") -PathType Leaf)) { throw 'Bundled model missing' }
-          if (-not (Test-Path -LiteralPath (Join-Path $stage 'lib/gstreamer-1.0') -PathType Container)) { throw 'Bundled GStreamer plugins missing' }
-          Remove-Item Env:\KATAGLYPHIS_ONNX_MODEL -ErrorAction SilentlyContinue
-          $env:KATAGLYPHIS_ORT_DEVICE = 'cpu'
-          $env:ORT_DYLIB_PATH = Join-Path $stage 'onnxruntime.dll'
-          & (Join-Path $stage "oxidant-$env:PROVIDER.cmd") onnx-check
-          if ($LASTEXITCODE -ne 0) { throw 'CPU inference from the candidate failed' }
-          & (Join-Path $stage "oxidant-$env:PROVIDER.cmd") media-check
-          if ($LASTEXITCODE -ne 0) { throw 'Bundled media pipeline from the candidate failed' }
       - name: Upload the unverified candidate
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: Kataglyphis/ANTfrastructure/.github/actions/upload-gpu-candidate@develop
         with:
-          name: unverified-oxidant-${{ matrix.provider }}-${{ matrix.vendor }}-windows-x64-attempt-${{ github.run_attempt }}${{ needs.preflight.outputs.suffix }}
-          overwrite: false
-          path: ${{ steps.prep.outputs.workspace }}/dist/gpu-${{ matrix.vendor }}/*.zip
-          if-no-files-found: error
-      # Only reached when every check above passed; release.yml collects this name.
-      - name: Name the checked package for a release
-        shell: pwsh
-        env:
-          SOURCE: ${{ steps.prep.outputs.workspace }}/dist/gpu-${{ matrix.vendor }}
-          TARGET: ${{ runner.temp }}/gpu-release-packages
-        run: |
-          $zips = @(Get-ChildItem -LiteralPath $env:SOURCE -Filter '*.zip' -File)
-          if ($zips.Count -ne 1) { throw "Expected one GPU package ZIP, found $($zips.Count)" }
-          $null = New-Item -ItemType Directory -Force -Path $env:TARGET
-          Copy-Item -LiteralPath $zips[0].FullName -Destination (Join-Path $env:TARGET 'windows-x64-gpu-${{ matrix.vendor }}.zip')
-      - name: Upload the checked GPU package
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: oxidant-gpu-${{ matrix.vendor }}-windows-x64${{ needs.preflight.outputs.suffix }}
-          overwrite: true
-          if-no-files-found: error
-          path: ${{ runner.temp }}/gpu-release-packages/*
+          name: ${{ matrix.candidate }}-attempt-${{ github.run_attempt }}${{ needs.preflight.outputs.suffix }}
+          packages: ${{ steps.prep.outputs.workspace }}/dist/gpu-${{ matrix.vendor }}/*.zip
+          gpu-platform: windows
+          gpu-vendor: ${{ matrix.vendor }}
+          gpu-arch: ${{ matrix.arch }}
+          package-layout: ${{ matrix.layout }}
 
-  gpu-profile:
-    if: ${{ !cancelled() && inputs.verify-gpu && needs.preflight.result == 'success' }}
+  # Its receipt and the one from the owner's machine let a release take the package.
+  clean-host:
+    name: CPU inference on a clean Windows (${{ matrix.vendor }})
     needs: [preflight, candidate]
+    # One vendor's failed build does not stop the other.
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.candidate.result == 'success' || needs.candidate.result == 'failure') }}
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.preflight.outputs.matrix) }}
-    runs-on: [self-hosted, Windows, X64, '${{ matrix.runner }}']
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: true
-      - uses: Kataglyphis/ANTfrastructure/.github/actions/setup-pinned-python@develop
-        with:
-          versions-env: third_party/ANTfrastructure/linux/scripts/01-core/versions.env
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: unverified-oxidant-${{ matrix.provider }}-${{ matrix.vendor }}-windows-x64-attempt-${{ github.run_attempt }}${{ needs.preflight.outputs.suffix }}
-          path: ${{ runner.temp }}/oxidant-gpu-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.vendor }}${{ needs.preflight.outputs.suffix }}
-      - name: Require model operators on the selected GPU provider
-        shell: pwsh
-        env:
-          PROVIDER: ${{ matrix.provider }}
-          DIRECTML_INDEX: ${{ inputs.amd-device-index }}
-          CANDIDATE_DIR: ${{ runner.temp }}/oxidant-gpu-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.vendor }}${{ needs.preflight.outputs.suffix }}
-          INVOCATION_SUFFIX: ${{ needs.preflight.outputs.suffix }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $zips = @(Get-ChildItem -LiteralPath $env:CANDIDATE_DIR -Filter '*.zip' -File)
-          if ($zips.Count -ne 1) { throw "Expected one GPU candidate ZIP, found $($zips.Count)" }
-          $stage = Join-Path $env:RUNNER_TEMP "oxidant-gpu-profile-$env:PROVIDER-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT$env:INVOCATION_SUFFIX"
-          $null = New-Item -ItemType Directory -Path $stage
-          & "$env:SystemRoot\System32\tar.exe" -xf $zips[0].FullName -C $stage
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot unpack the GPU candidate' }
-          $model = & scripts/windows/Get-ModelLockFile.ps1 -Suffix '.onnx'
-          if (-not (Test-Path -LiteralPath (Join-Path $stage "resources/models/$model") -PathType Leaf)) { throw 'Bundled model missing' }
-          if (-not (Test-Path -LiteralPath (Join-Path $stage 'onnxruntime.dll') -PathType Leaf)) { throw 'Bundled ONNX Runtime missing' }
-          Remove-Item Env:\KATAGLYPHIS_ONNX_MODEL, Env:\KATAGLYPHIS_ORT_DEVICE, Env:\KATAGLYPHIS_ONNX_BACKEND, Env:\ORT_DYLIB_PATH -ErrorAction SilentlyContinue
-          if ($env:PROVIDER -eq 'directml') {
-            python third_party/ANTfrastructure/windows/scripts/diagnostics/verify-dxgi-adapter.py --vendor amd --index $env:DIRECTML_INDEX
-            if ($LASTEXITCODE -ne 0) { throw 'The selected DirectML adapter is not a physical AMD GPU.' }
-            $env:KATAGLYPHIS_DIRECTML_DEVICE_ID = $env:DIRECTML_INDEX
-          }
-          & (Join-Path $stage "oxidant-$env:PROVIDER.cmd") onnx-check --profile (Join-Path $stage 'ort-profile')
-          if ($LASTEXITCODE -ne 0) { throw 'GPU inference or profiling failed' }
-          $profiles = @(Get-ChildItem -LiteralPath $stage -Filter 'ort-profile*.json' -File)
-          if ($profiles.Count -ne 1) { throw "Expected one ORT profile, found $($profiles.Count)" }
-          python -I third_party/ANTfrastructure/shared/python/verify_ort_profile.py $profiles[0].FullName --device $env:PROVIDER
-          if ($LASTEXITCODE -ne 0) { throw 'No model operator ran on the requested GPU provider' }
-          python -I scripts/windows/check_gpu_detector_parity.py $stage --device $env:PROVIDER --directml-index $env:DIRECTML_INDEX
-          if ($LASTEXITCODE -ne 0) { throw 'Windows ZIP detector parity or per-run GPU profiling failed' }
+    uses: Kataglyphis/ANTfrastructure/.github/workflows/windows-clean-host.yml@develop
+    with:
+      artifact: ${{ matrix.candidate }}-attempt-${{ github.run_attempt }}${{ needs.preflight.outputs.suffix }}
+      package-layout: ${{ matrix.layout }}
+      gpu-vendor: ${{ matrix.vendor }}
+      check-script: scripts/windows/Test-GpuPackage.ps1

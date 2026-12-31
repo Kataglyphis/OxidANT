@@ -171,8 +171,8 @@ def same_light(a: Real, b: Real, variance: Real) -> Real:
     return exp(-Real(abs((a - b).v)) / (REACH * sqrt(variance) + 1e-5))
 
 
-def joined(now: Light, before: Light) -> Light:
-    kept = rmin(before.samples, KEPT) * saturate(1.0 - now.samples / FORGOTTEN)
+def joined(now: Light, before: Light, most: float = KEPT) -> Light:
+    kept = rmin(before.samples, most) * saturate(1.0 - now.samples / FORGOTTEN)
     if kept.v == 0.0:
         visit("nothing left of the views before")
     share = now.samples / rmax(now.samples + kept, 1.0)
@@ -279,7 +279,7 @@ def settled(found: Wall, own: Wall, x: int, y: int) -> Light:
     return replace(o, light=o.light + (mine.light - o.light) * sure)
 
 
-def begun(now: Wall, x: int, y: int, moments: Vec, last: Wall, at_place: Vec, has_last: bool) -> Light:
+def begun(now: Wall, x: int, y: int, moments: Vec, last: Wall, at_place: Vec, has_last: bool, most: float = KEPT) -> Light:
     o, here = now.light(x, y), now.surface(x, y)
     if not here.hit:
         return o
@@ -290,7 +290,7 @@ def begun(now: Wall, x: int, y: int, moments: Vec, last: Wall, at_place: Vec, ha
     if not has_last:
         visit("no last view")
         return o
-    return joined(o, before(last, at_place, here))
+    return joined(o, before(last, at_place, here), most)
 
 
 def octahedral(normal: Vec, samples: Real) -> Vec:

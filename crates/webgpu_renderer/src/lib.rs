@@ -26,11 +26,8 @@ pub use render::overlay::Overlay;
 pub use render::texture_stream::{TextureResidency, TextureStreaming};
 pub use render::tonemap::TonemapPass;
 pub use scene::camera::OrbitCamera;
+pub use scene::clustering::simplify_primitive;
 pub use scene::controller::OrbitController;
-pub use scene::lod::{
-    build_lod_chain, build_lod_chain_with, select_lod, select_lod_by_distance, simplify_primitive,
-    Lod, Simplifier,
-};
 pub use scene::qem::simplify_primitive_qem;
 pub use scene::viewport::SceneViewport;
 pub use scene::{CpuMaterial, CpuPrimitive, CpuScene, CpuTexture};

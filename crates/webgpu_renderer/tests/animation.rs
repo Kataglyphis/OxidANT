@@ -252,12 +252,13 @@ fn moving_parts_stored_posed() -> CpuScene {
     load_gltf_slice(gltf.to_string().as_bytes()).expect("the posed twin loads")
 }
 
-/// Every frame the renderer draws, as `feature_matrix.rs` lists them.
-const MODES: [(RasterPath, RenderMode); 4] = [
-    (RasterPath::Forward, RenderMode::Raster),
-    (RasterPath::Deferred, RenderMode::Raster),
-    (RasterPath::Forward, RenderMode::RayTraced),
-    (RasterPath::Forward, RenderMode::PathTraced),
+/// Every frame the renderer draws, as `feature_matrix.rs` lists them, and whether rays find the raster's sun shadows.
+const MODES: [(RasterPath, RenderMode, bool); 5] = [
+    (RasterPath::Forward, RenderMode::Raster, false),
+    (RasterPath::Deferred, RenderMode::Raster, false),
+    (RasterPath::Deferred, RenderMode::Raster, true),
+    (RasterPath::Forward, RenderMode::RayTraced, false),
+    (RasterPath::Forward, RenderMode::PathTraced, false),
 ];
 
 /// A renderer over `scene` with its traced copy built, without the passes that spread one pixel over others.
@@ -277,11 +278,11 @@ fn drawn_plainly(gpu: &GpuContext, scene: &CpuScene) -> ForwardRenderer {
 }
 
 /// The radiance of one frame in `mode`, summed over the channels; a path-traced one starts its mean over, so equal
-/// scenes trace equal samples.
+/// scenes trace equal samples. So do the traced shadows, after a frame without them.
 fn radiance(
     gpu: &GpuContext,
     renderer: &mut ForwardRenderer,
-    (path, mode): (RasterPath, RenderMode),
+    (path, mode, traced_shadows): (RasterPath, RenderMode, bool),
 ) -> Vec<f32> {
     renderer.raster_path = path;
     renderer.render_mode = mode;
@@ -294,10 +295,19 @@ fn radiance(
         target: Vec3::new(0.0, 0.3, 0.0),
         ..OrbitCamera::default()
     };
-    renderer
-        .render_to_pixels(gpu, 160, 120, &camera)
-        .expect("renders");
+    let picks = if traced_shadows {
+        &[false, true][..]
+    } else {
+        &[false]
+    };
+    for &pick in picks {
+        renderer.traced_occlusion.shadows = pick;
+        renderer
+            .render_to_pixels(gpu, 160, 120, &camera)
+            .expect("renders");
+    }
     assert_eq!(renderer.drawn_mode(), mode, "the frame drew another mode");
+    assert_eq!(renderer.traced_shares().sun, traced_shadows);
     let hdr = renderer.read_hdr_target(gpu).expect("reads back");
     hdr.as_chunks::<4>()
         .0
@@ -337,27 +347,43 @@ fn an_animated_scene_draws_as_the_file_stored_at_that_pose_in_every_mode() {
     }
 }
 
-/// The twin draws every copy as a node and a mesh of its own. A loader without the extension draws one tree of six.
-/// BeschleunigerBallett's golden of the same name holds its engine to it.
-#[test]
-fn an_instanced_scene_draws_as_its_copies_in_every_mode() {
-    let Some(gpu) = GpuContext::headless_or_skip() else {
-        return;
+/// The instanced fixture, the same without the extension and its twin of copies. `solid` takes the glass out of each.
+fn instanced_ignored_and_copied(gpu: &GpuContext, solid: bool) -> [ForwardRenderer; 3] {
+    let read = |name: &str| {
+        let text = std::fs::read_to_string(asset(name)).expect("the fixture reads");
+        match solid {
+            true => text.replace("\"BLEND\"", "\"OPAQUE\""),
+            false => text,
+        }
     };
-    let text = std::fs::read_to_string(asset("instanced_props.gltf")).expect("the fixture reads");
-    let instanced = load_gltf_slice(text.as_bytes()).expect("the fixture loads");
-    let mut plain: serde_json::Value = serde_json::from_str(&text).expect("the fixture is JSON");
+    let instanced = read("instanced_props.gltf");
+    let mut plain: serde_json::Value =
+        serde_json::from_str(&instanced).expect("the fixture is JSON");
     for node in plain["nodes"].as_array_mut().expect("it has nodes") {
         if let Some(extensions) = node.get_mut("extensions").and_then(|e| e.as_object_mut()) {
             extensions.remove("EXT_mesh_gpu_instancing");
         }
     }
-    let ignored = load_gltf_slice(plain.to_string().as_bytes()).expect("the plain twin loads");
-    let copied = load_gltf(asset("copied_props.gltf")).expect("the twin loads");
-    let [mut instanced, mut ignored, mut copied] =
-        [instanced, ignored, copied].map(|scene| drawn_plainly(&gpu, &scene));
-    for mode in MODES {
-        for time in [0.0, 1.0] {
+    [instanced, plain.to_string(), read("copied_props.gltf")].map(|text| {
+        let scene = load_gltf_slice(text.as_bytes()).expect("the fixture loads");
+        drawn_plainly(gpu, &scene)
+    })
+}
+
+/// The twin draws every copy as a node and a mesh of its own. A loader without the extension draws one tree of six.
+/// BeschleunigerBallett's golden of the same name holds its engine to it. The path tracer gets no glass: which rays pass
+/// a pane hangs on its mesh's number, so the twins' noise differs there though their means agree.
+#[test]
+fn an_instanced_scene_draws_as_its_copies_in_every_mode() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    for solid in [false, true] {
+        let [mut instanced, mut ignored, mut copied] = instanced_ignored_and_copied(&gpu, solid);
+        let modes = MODES
+            .iter()
+            .filter(|(_, mode, _)| (*mode == RenderMode::PathTraced) == solid);
+        for (&mode, time) in modes.flat_map(|mode| [(mode, 0.0), (mode, 1.0)]) {
             let at = |renderer: &mut ForwardRenderer| {
                 renderer.set_animation_time(time);
                 radiance(&gpu, renderer, mode)

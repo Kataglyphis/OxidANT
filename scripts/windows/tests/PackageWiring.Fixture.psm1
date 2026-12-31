@@ -5,9 +5,9 @@ Import-Module (Join-Path $PSScriptRoot '..\..\..\third_party\ANTfrastructure\win
   -Function ConvertTo-TestScriptAst, Get-TestAstCommands, Get-TestCommandArguments, Get-TestAstAssignment -ErrorAction Stop
 
 function Get-PackageBinding {
-  param($Ast, [string]$Name, [string]$Contains = '')
-  $calls = @(Get-TestAstCommands -Ast $Ast -Name $Name | Where-Object { $_.Extent.Text.Contains($Contains) })
-  if ($calls.Count -ne 1) { throw "Expected one $Name call containing '$Contains'" }
+  param($Ast, [string]$Name)
+  $calls = @(Get-TestAstCommands -Ast $Ast -Name $Name)
+  if ($calls.Count -ne 1) { throw "Expected one $Name call" }
   return Get-TestCommandArguments -Command $calls[0]
 }
 
@@ -31,11 +31,7 @@ function Assert-PackageGuard {
     }
     return
   }
-  $generator = Get-PackageBinding -Ast $ast -Name 'Invoke-BuildExternal' -Contains '$licenseGenerator'
-  if ($generator.File -ne "'cmake'" -or -not $generator.Parameters.Contains('-DLICENSE_INPUT=$projectLicense') -or
-      -not $generator.Parameters.Contains('-DLICENSE_OUTPUT=$licenseRtf')) { throw 'MSI must generate RTF from the project license' }
-  $package = Get-PackageBinding -Ast $ast -Name 'Invoke-MsiPackage'
-  if ($package.LicenseFile -ne '$licenseRtf') { throw 'MSI must install the generated RTF' }
+  if ((Get-PackageBinding -Ast $ast -Name 'Invoke-MsiPackage').LicenseFile -ne '$projectLicense') { throw 'MSI must install the project license' }
 }
 
 # The repository XML file's first element of that local name, with that Id when one is given, whatever its namespace.

@@ -16,6 +16,8 @@ from shader_vector_format import (
     ports,
 )
 
+GRID = ("across", "up", "along", "extent_cell")
+
 
 def unit(x: float, y: float, z: float) -> list[float]:
     length = math.sqrt(x * x + y * y + z * z)
@@ -41,6 +43,7 @@ def evaluate_sky_visibility(i: Values) -> dict[str, list[float]]:
         "sky_shares": flat(sv.sky_shares(base, grid[0], grid[1], n, sv.abs_(n.y), roughness)),
         "sky_seen.diffuse": flat(diffuse),
         "sky_seen.mirror": flat(mirror),
+        **{f"sky_grid.{name}": list(i[name]) for name in GRID},
     }
 
 
@@ -79,5 +82,6 @@ MODULES = [
         "base:4 across:4 up:4 along:4 extent_cell:4 position:3 n:3 v:3 roughness"), [
         out("sky_all_seen.diffuse", 3, SMOOTH), out("sky_all_seen.mirror", 3, SMOOTH), out("sky_mean_height", 1, SMOOTH),
         out("sky_shares", 3, SMOOTH), out("sky_seen.diffuse", 3, CHAINED), out("sky_seen.mirror", 3, CHAINED),
+        *(out(f"sky_grid.{name}", 4, SMOOTH) for name in GRID),
     ], evaluate_sky_visibility, sky_visibility_cases(), {"no grid", "near rim", "far rim"}),
 ]

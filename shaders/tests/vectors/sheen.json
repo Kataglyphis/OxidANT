@@ -1,0 +1,37 @@
+{
+  "about": "Inputs, f64 references and tolerances for tests/sheen_test.slang, which runs every public function of common/sheen.slang once per case. OxidANT's crates/webgpu_renderer/tests/shader_vectors.rs and BeschleunigerBallett's C++ runner check it. The kernel reads two u32 header words (input words per case, output words per case), then each case's inputs in `inputs` order, one 32-bit word per component (an f32 as its IEEE bits, a u32 or i32 as the integer), and writes each case's outputs the same way in `outputs` order. An f32 output passes when |gpu - ref| <= abs + rel * |ref| in every component; a u32 or i32 output must be equal. Written by scripts/generate-shader-vectors.py from an f64 model of the module: edit that.",
+  "module": "common/sheen.slang",
+  "kernel": "tests/sheen_test.slang",
+  "entry": "sheen_test_main",
+  "inputs": [
+    {"name": "n", "type": "f32", "width": 3},
+    {"name": "v", "type": "f32", "width": 3},
+    {"name": "l", "type": "f32", "width": 3},
+    {"name": "cosine", "type": "f32", "width": 1},
+    {"name": "roughness", "type": "f32", "width": 1}
+  ],
+  "outputs": [
+    {"name": "sheen_distribution", "type": "f32", "width": 1, "abs": 1e-05, "rel": 0.0001},
+    {"name": "sheen_hiding", "type": "f32", "width": 1, "abs": 1e-05, "rel": 0.0001},
+    {"name": "sheen_lobe", "type": "f32", "width": 1, "abs": 1e-05, "rel": 0.0001},
+    {"name": "sheen_energy", "type": "f32", "width": 1, "abs": 0.0075, "rel": 0.0}
+  ],
+  "cases": [
+    {"name": "velvet from the side", "inputs": {"n": [0.0, 1.0, 0.0], "v": [0.8479983, 0.42399916, 0.31799936], "l": [-0.51214755, 0.38411063, 0.76822126], "cosine": [0.4], "roughness": [0.5]}, "outputs": {"sheen_distribution": [0.673798340674], "sheen_hiding": [1.92898531731], "sheen_lobe": [0.0516025006477], "sheen_energy": [0.246849839094]}},
+    {"name": "a felt's wide lobe, seen head on", "inputs": {"n": [0.0, 1.0, 0.0], "v": [0.8479983, 0.42399916, 0.31799936], "l": [-0.51214755, 0.38411063, 0.76822126], "cosine": [1.0], "roughness": [1.0]}, "outputs": {"sheen_distribution": [0.000150987632994], "sheen_hiding": [3.0907588608e-07], "sheen_lobe": [0.0757463266508], "sheen_energy": [0.16376707982]}},
+    {"name": "a felt's wide lobe at the horizon", "inputs": {"n": [0.0, 1.0, 0.0], "v": [0.8479983, 0.42399916, 0.31799936], "l": [-0.51214755, 0.38411063, 0.76822126], "cosine": [0.02], "roughness": [1.0]}, "outputs": {"sheen_distribution": [0.477369313479], "sheen_hiding": [31.0862058103], "sheen_lobe": [0.0757463266508], "sheen_energy": [0.915354414657]}},
+    {"name": "a satin rim at a grazing angle", "inputs": {"n": [0.0, 1.0, 0.0], "v": [0.9932686, 0.059596114, 0.09932686], "l": [-0.51214755, 0.38411063, 0.76822126], "cosine": [0.05], "roughness": [0.3]}, "outputs": {"sheen_distribution": [2.05788057738], "sheen_hiding": [27.2752065158], "sheen_lobe": [0.119268146076], "sheen_energy": [0.706557880065]}},
+    {"name": "the smoothest lobe drawn, at its rim", "inputs": {"n": [0.0, 1.0, 0.0], "v": [0.8479983, 0.42399916, 0.31799936], "l": [0.97475463, 0.054153036, -0.21661215], "cosine": [0.025], "roughness": [0.07]}, "outputs": {"sheen_distribution": [30.7718346725], "sheen_hiding": [65.3040824691], "sheen_lobe": [0.00065214773047], "sheen_energy": [1.79659073495]}},
+    {"name": "the smoothest lobe drawn, off its rim", "inputs": {"n": [0.0, 1.0, 0.0], "v": [0.8479983, 0.42399916, 0.31799936], "l": [-0.51214755, 0.38411063, 0.76822126], "cosine": [0.3], "roughness": [0.07]}, "outputs": {"sheen_distribution": [0.00216974814797], "sheen_hiding": [4.76650991538], "sheen_lobe": [1.93803698692e-18], "sheen_energy": [0.00542451247625]}},
+    {"name": "a view along the normal", "inputs": {"n": [0.0, 1.0, 0.0], "v": [0.0, 1.0, 0.0], "l": [-0.51214755, 0.38411063, 0.76822126], "cosine": [0.98], "roughness": [0.5]}, "outputs": {"sheen_distribution": [0.00149747962431], "sheen_hiding": [0.0359345673449], "sheen_lobe": [0.0074379057008], "sheen_energy": [0.0310489538976]}},
+    {"name": "a light below the surface", "inputs": {"n": [0.0, 1.0, 0.0], "v": [0.8479983, 0.42399916, 0.31799936], "l": [0.48666427, -0.8111071, 0.32444283], "cosine": [0.4], "roughness": [0.5]}, "outputs": {"sheen_distribution": [0.673798340674], "sheen_hiding": [1.92898531731], "sheen_lobe": [0.0], "sheen_energy": [0.246849839094]}},
+    {"name": "a view past the horizon keeps the floor", "inputs": {"n": [0.0, 1.0, 0.0], "v": [0.993808, -0.0496904, 0.0993808], "l": [-0.51214755, 0.38411063, 0.76822126], "cosine": [0.15], "roughness": [0.8]}, "outputs": {"sheen_distribution": [0.556998095204], "sheen_hiding": [4.22767810902], "sheen_lobe": [0.139812971356], "sheen_energy": [0.615145281868]}},
+    {"name": "seeded sheen 0", "inputs": {"n": [-0.10968482, 0.5024867, 0.8575992], "v": [-0.17757596, -0.3351989, 0.9252613], "l": [0.17541423, 0.9532245, -0.24615636], "cosine": [0.18914057], "roughness": [0.8881564]}, "outputs": {"sheen_distribution": [0.508201200406], "sheen_hiding": [2.97114116143], "sheen_lobe": [0.00892975785783], "sheen_energy": [0.590467642623]}},
+    {"name": "seeded sheen 1", "inputs": {"n": [0.045596834, -0.01475624, 0.99885094], "v": [0.7899752, 0.05424863, 0.61073416], "l": [0.389352, -0.8816569, 0.2666198], "cosine": [0.7754107], "roughness": [0.9241849]}, "outputs": {"sheen_distribution": [0.294599313142], "sheen_hiding": [0.224836318526], "sheen_lobe": [0.0515951323661], "sheen_energy": [0.223710276121]}},
+    {"name": "seeded sheen 2", "inputs": {"n": [-0.6387881, 0.10938209, 0.76156765], "v": [-0.9418496, 0.19135892, -0.2762265], "l": [0.33546785, -0.70409167, 0.62587243], "cosine": [0.12458314], "roughness": [0.65139157]}, "outputs": {"sheen_distribution": [0.680735814807], "sheen_hiding": [6.32850632481], "sheen_lobe": [0.0305843270554], "sheen_energy": [0.58782729033]}},
+    {"name": "seeded sheen 3", "inputs": {"n": [0.81752086, -0.34472314, 0.46133024], "v": [0.90264183, -0.19712144, 0.38259757], "l": [0.28460434, -0.90193, 0.32484263], "cosine": [0.8959556], "roughness": [0.4955124]}, "outputs": {"sheen_distribution": [0.0354525915121], "sheen_hiding": [0.197954446637], "sheen_lobe": [0.00129353436101], "sheen_energy": [0.0483221169078]}},
+    {"name": "seeded sheen 4", "inputs": {"n": [-0.32189992, -0.6610294, -0.6778057], "v": [-0.71374863, -0.64805067, -0.26569372], "l": [-0.7580139, 0.24718952, -0.60358286], "cosine": [0.42809352], "roughness": [0.26105294]}, "outputs": {"sheen_distribution": [0.600905982375], "sheen_hiding": [2.56719900762], "sheen_lobe": [0.000431437464845], "sheen_energy": [0.0993723086134]}},
+    {"name": "seeded sheen 5", "inputs": {"n": [-0.38811925, -0.53775376, -0.74845463], "v": [-0.9593768, -0.09097908, -0.26705608], "l": [0.06083002, 0.25325543, -0.96548504], "cosine": [0.91348857], "roughness": [0.729422]}, "outputs": {"sheen_distribution": [0.113908618089], "sheen_hiding": [0.0985801085912], "sheen_lobe": [0.045744154009], "sheen_energy": [0.121067928643]}},
+    {"name": "seeded sheen 6", "inputs": {"n": [0.06778575, -0.9960647, -0.0570974], "v": [-0.14594252, -0.780021, -0.60849655], "l": [-0.13193446, -0.5383478, -0.83233106], "cosine": [0.79217595], "roughness": [0.51862776]}, "outputs": {"sheen_distribution": [0.145117632901], "sheen_hiding": [0.406391971311], "sheen_lobe": [0.0338633839472], "sheen_energy": [0.0835238809792]}}
+  ]
+}

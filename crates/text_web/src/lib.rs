@@ -29,7 +29,7 @@ use std::io;
 
 use serde::Serialize;
 use serde_json::Value;
-use tokenizers::Tokenizer;
+use tokenizers::{DecodeOptions, EncodeOptions, Tokenizer};
 use wasm_bindgen::prelude::*;
 
 pub mod chat;
@@ -193,6 +193,14 @@ pub fn parse_messages(messages_json: &str) -> Result<Value, TextWebError> {
 }
 
 // No wasm_bindgen under rustdoc: its impls of the doc(hidden) describe traits link anchors no page has.
+/// `text`'s ids without the post-processor's special tokens.
+fn ids_of(tokenizer: &Tokenizer, text: &str) -> tokenizers::Result<Vec<u32>> {
+    let encodings = tokenizer
+        .encode(text, &EncodeOptions::no_specials())
+        .wait()?;
+    Ok(encodings.iter().flat_map(|e| e.ids()).copied().collect())
+}
+
 /// A model directory's tokenizer and its chat template.
 #[cfg_attr(not(doc), wasm_bindgen)]
 pub struct ChatTokenizer {
@@ -205,7 +213,7 @@ impl ChatTokenizer {
     /// From the bytes of `tokenizer.json` and the chat template's text (`chat_template.jinja`).
     #[cfg_attr(not(doc), wasm_bindgen(constructor))]
     pub fn new(tokenizer_json: &[u8], chat_template: &str) -> Result<ChatTokenizer, TextWebError> {
-        let tokenizer = Tokenizer::from_bytes(tokenizer_json)
+        let tokenizer = tokenizers::from_bytes(tokenizer_json)
             .map_err(|e| TextWebError::Tokenizer(e.to_string()))?;
         // Parsed once here, so a broken template is refused at load and not at the first message.
         environment()
@@ -271,16 +279,16 @@ impl ChatTokenizer {
 
     /// One text's token ids, without special tokens.
     pub fn encode(&self, text: &str) -> Result<Vec<u32>, TextWebError> {
-        self.tokenizer
-            .encode(text, false)
-            .map(|encoding| encoding.get_ids().to_vec())
-            .map_err(|e| TextWebError::Tokenizer(e.to_string()))
+        ids_of(&self.tokenizer, text).map_err(|e| TextWebError::Tokenizer(e.to_string()))
     }
 
     /// The ids as text; `skip_special` drops special tokens such as the end token, as GenAI's decode does.
     pub fn decode(&self, ids: &[u32], skip_special: bool) -> Result<String, TextWebError> {
         self.tokenizer
-            .decode(ids, skip_special)
+            .decode(
+                ids,
+                &DecodeOptions::default().with_skip_special_tokens(skip_special),
+            )
             .map_err(|e| TextWebError::Tokenizer(e.to_string()))
     }
 }

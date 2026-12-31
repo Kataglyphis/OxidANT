@@ -66,6 +66,8 @@ web-sys = { version = "0.3", features = [
     "Headers",
     "ReadableStream",
     "ReadableStreamDefaultReader",
+    # A scene's saved views.
+    "Storage",
     # `(pointer: coarse)`: a finger sizes the editor for touch.
     "MediaQueryList",
 ] }

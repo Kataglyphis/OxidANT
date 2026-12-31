@@ -45,6 +45,19 @@ t_assert_contains "$(cat "${work}/out")" $'ARG=-p\nARG=oxidant\nARG=--file\nARG=
 t_assert_no_grep "${work}/out" "crates/observant"
 t_assert_contains "$(cat "${work}/out")" "mutants session missed: 1"
 
+# cargo-mutants skips a --file that names nothing, so a moved source would leave its group without a word.
+t_case "every group names files that exist, and arrival every part of the status"
+for group in network arrival camera media capture session; do
+    suite_run env PATH="${with_tool}" bash "${script}" "${group}" "${work}/mut"
+    while IFS= read -r file; do
+        t_assert_eq "${file}" "$(cd "${KATAGLYPHIS_REPO_ROOT}" && ls "${file}")"
+    done < <(sed -n 's/^ARG=\(.*\.rs\)$/\1/p' "${work}/out")
+done
+suite_run env PATH="${with_tool}" bash "${script}" arrival "${work}/mut"
+for part in "${KATAGLYPHIS_REPO_ROOT}"/crates/observant/src/status/*.rs; do
+    t_assert_contains "$(cat "${work}/out")" "ARG=crates/observant/src/status/${part##*/}"
+done
+
 t_case "missed or timed-out mutants are a score, not a failed run"
 suite_run env PATH="${with_tool}" FAKE_CARGO_RC=2 bash "${script}" network "${work}/mut"
 t_assert_eq 0 "$(cat "${work}/rc")"

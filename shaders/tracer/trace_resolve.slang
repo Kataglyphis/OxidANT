@@ -1,5 +1,6 @@
 import denoise;
 import fullscreen;
+import hdr_safe;
 
 // Copies the traced modes' accumulation into the HDR target, so bloom, exposure and the tonemap run as after raster, and its depth into the depth target.
 
@@ -48,7 +49,7 @@ ResolveOut fs_denoised(FullscreenVsOut In)
     float4 traced = resolveAccumulation[index];
     float3 albedo = resolveAccumulation[index + resolveParams.size.x * resolveParams.size.y].rgb;
     ResolveOut o;
-    o.colour = float4(denoise_shown(traced, albedo, denoise_unpack_light(resolveLight[index]).light), 1.0);
+    o.colour = float4(hdr_safe(denoise_shown(traced, albedo, denoise_unpack_light(resolveLight[index]).light)), 1.0);
     o.depth = traced.a;
     return o;
 }

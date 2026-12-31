@@ -36,6 +36,35 @@ float gtao_slope(float2 before, float center, float2 after, float tolerance)
     return ahead < behind ? after.x - center : center - before.x;
 }
 
+// The depth around a pixel; each pass reads its own.
+interface IGtaoDepth
+{
+    // GTAO_NO_TEXEL outside the image.
+    float depth(int2 texel);
+    // Where the texel's centre lies at `depth`.
+    float3 position(int2 texel, float depth);
+};
+
+float gtao_depth_slope<T : IGtaoDepth>(T texels, int2 texel, int2 step, float depth, float tolerance)
+{
+    float2 before = float2(texels.depth(texel - step), texels.depth(texel - 2 * step));
+    float2 after = float2(texels.depth(texel + step), texels.depth(texel + 2 * step));
+    return gtao_slope(before, depth, after, tolerance);
+}
+
+// The unit normal, towards `eye`, of the surface that the texel shows at `p`, from the neighbours that lie on it.
+float3 gtao_normal<T : IGtaoDepth>(T texels, int2 texel, float depth, float nearness, float3 p, float3 eye)
+{
+    int2 right = int2(1, 0);
+    int2 down = int2(0, 1);
+    float tolerance = GTAO_SURFACE_TOLERANCE * nearness;
+    float3 across = texels.position(texel + right, depth + gtao_depth_slope(texels, texel, right, depth, tolerance)) - p;
+    float3 along = texels.position(texel + down, depth + gtao_depth_slope(texels, texel, down, depth, tolerance)) - p;
+    float3 n = normalize(cross(across, along));
+    // Whichever way the target's rows run.
+    return dot(n, p - eye) > 0.0 ? -n : n;
+}
+
 // A plane through the view vector. Its other side is the same slice with `normal.y` turned round.
 struct GtaoSlice
 {
@@ -95,6 +124,16 @@ float gtao_visible(float2 normal, float horizon)
     return 0.5 * (normal.x * (1.0 - h * h) + normal.y * gtao_arc(h));
 }
 
+// gtao_visible's light times where each part of it comes from, in the slice's plane: x to the eye, y along the tangent.
+float2 gtao_visible_way(float2 normal, float horizon)
+{
+    float h = clamp(horizon, -1.0, 1.0);
+    float across = sqrt(1.0 - h * h);
+    float mixed = across * across * across;
+    float cubed = h * h * h;
+    return float2(normal.x * (1.0 - cubed) + normal.y * mixed, normal.x * mixed + normal.y * (2.0 - 3.0 * h + cubed)) / 3.0;
+}
+
 // A walk along one side of a slice, away from the point.
 struct GtaoWalk
 {
@@ -104,13 +143,17 @@ struct GtaoWalk
     float hidden; // the light lost so far: none on a flat surface, however its slice turns
     float2 fronts; // the last two samples' cosines to the eye
     float2 unders; // and their bodies' shares
+    float open;     // the cosine to the eye down to which `left` reaches
+    float2 way;     // gtao_visible_way of the light lost so far
 };
 
 GtaoWalk gtao_walk(float2 normal)
 {
     GtaoWalk walk;
     walk.raised = 0.0;
-    walk.left = gtao_visible(normal, gtao_horizon(normal, 0.0));
+    walk.open = gtao_horizon(normal, 0.0);
+    walk.way = float2(0.0);
+    walk.left = gtao_visible(normal, walk.open);
     walk.share = 1.0;
     walk.hidden = 0.0;
     walk.fronts = float2(-1.0);
@@ -133,9 +176,15 @@ GtaoWalk gtao_step(GtaoWalk walk, float2 normal, float4 rise)
     float counted = min(0.5 * (max(walk.share, rise.y) + rise.y), 2.0 * rise.y);
     float over = gtao_left(next, normal, -1.0);
     // Three samples in a row before the point meet a body, which goes on behind what the image shows of it, not a wire.
-    next.left = gtao_left(next, normal, min(rise.z, min(walk.fronts.x, walk.fronts.y)));
+    float front = min(rise.z, min(walk.fronts.x, walk.fronts.y));
+    next.left = gtao_left(next, normal, front);
     float under = max(rise.w, max(walk.unders.x, walk.unders.y));
     next.hidden += (walk.left - over) * counted + (over - next.left) * under;
+    float risen = max(walk.open, gtao_horizon(normal, next.raised));
+    next.open = max(risen, front);
+    float2 over_way = gtao_visible_way(normal, risen);
+    next.way += (gtao_visible_way(normal, walk.open) - over_way) * counted
+        + (over_way - gtao_visible_way(normal, next.open)) * under;
     next.fronts = float2(rise.z, walk.fronts.x);
     next.unders = float2(rise.w, walk.unders.x);
     return next;
@@ -147,6 +196,15 @@ float gtao_end(GtaoWalk walk, float2 normal)
     float two = gtao_left(walk, normal, min(walk.fronts.x, walk.fronts.y));
     float one = gtao_left(walk, normal, walk.fronts.x);
     return walk.hidden + (walk.left - two) * max(walk.unders.x, walk.unders.y) + 0.5 * (two - one) * walk.unders.x;
+}
+
+// gtao_visible_way of what gtao_end tells.
+float2 gtao_end_way(GtaoWalk walk, float2 normal)
+{
+    float2 two = gtao_visible_way(normal, max(walk.open, min(walk.fronts.x, walk.fronts.y)));
+    float2 one = gtao_visible_way(normal, max(walk.open, walk.fronts.x));
+    return walk.way + (gtao_visible_way(normal, walk.open) - two) * max(walk.unders.x, walk.unders.y)
+        + 0.5 * (two - one) * walk.unders.x;
 }
 
 // Whether a sample raises the horizon but counts so much less than the last that what lies between them matters.
@@ -162,8 +220,8 @@ interface IGtaoSide
     float4 rise(float distance);
 };
 
-// The light a side loses within `reach` pixels; where a sample leaps, the next ones halve the gap: a wall's foot.
-float gtao_side<T : IGtaoSide>(T side, float2 normal, float reach, float shift)
+// The walk over `reach` pixels of a side; where a sample leaps, the next ones halve the gap: a wall's foot.
+GtaoWalk gtao_walked<T : IGtaoSide>(T side, float2 normal, float reach, float shift)
 {
     GtaoWalk walk = gtao_walk(normal);
     // The walk has come to `at`; the sample `ahead`, at `beyond`, is not in it yet. The first is the point itself.
@@ -196,7 +254,13 @@ float gtao_side<T : IGtaoSide>(T side, float2 normal, float reach, float shift)
             beyond = distance;
         }
     }
-    return gtao_end(gtao_step(walk, normal, ahead), normal);
+    return gtao_step(walk, normal, ahead);
+}
+
+// The light a side loses within `reach` pixels.
+float gtao_side<T : IGtaoSide>(T side, float2 normal, float reach, float shift)
+{
+    return gtao_end(gtao_walked(side, normal, reach, shift), normal);
 }
 
 // A pixel's turn of its slice (x) and shift of its steps (y), in [0, 1): a blur over any 4x4 pixels averages all 16.
@@ -226,6 +290,41 @@ float gtao_same_surface(float nearness, float expected)
     return 1.0 / (1.0 + strayed * strayed);
 }
 
+// What a lit pass brings up from half size.
+interface IGtaoValues
+{
+    // The value at texel, and the nearness of the surface it was taken on.
+    float3 value(int2 texel, out float nearness);
+};
+
+// A full-size pixel's value from the texels on its own surface; one on none of theirs, as a wire, takes `open`.
+float3 gtao_upsample_values<T : IGtaoValues>(T texels, int2 pixel, int2 halfSize, float nearness, float3 open)
+{
+    int2 base = (pixel - 1) >> 1;
+    float2 f = 0.5 * float2((pixel - 1) & 1);
+    float3 total = float3(0.0);
+    float weights = 0.0;
+    float2 range = float2(GTAO_NO_TEXEL, 0.0);
+    for (int i = 0; i < 4; i++)
+    {
+        int2 corner = int2(i & 1, i >> 1);
+        int2 at = clamp(base + corner, int2(0), halfSize - 1);
+        float surface;
+        float3 value = texels.value(at, surface);
+        float2 axis = lerp(1.0 - f, f, float2(corner));
+        float weight = axis.x * axis.y * gtao_same_surface(surface, nearness);
+        total += weight * value;
+        weights += weight;
+        // Past the image's edge no texel tells how far the surface goes on.
+        float2 reach = any(at != base + corner) ? float2(0.0, GTAO_NO_TEXEL) : float2(surface);
+        range = float2(min(range.x, reach.x), max(range.y, reach.y));
+    }
+    // A multisampled pixel's depth may lie half a pixel's slope off its texel's.
+    float slack = 0.5 * (range.y - range.x);
+    float met = gtao_same_surface(clamp(nearness, range.x - slack, range.y + slack), nearness);
+    return lerp(open, total / weights, met);
+}
+
 // A lit pass's own half-size target behind the upsample.
 interface IGtaoTexels
 {
@@ -233,29 +332,22 @@ interface IGtaoTexels
     float2 occlusion(int2 texel);
 };
 
-// A full-size pixel's occlusion from the texels on its own surface; one on none of theirs, as a wire, keeps its light.
+struct GtaoOcclusionValues<T : IGtaoTexels> : IGtaoValues
+{
+    T texels;
+
+    float3 value(int2 texel, out float nearness)
+    {
+        float2 held = texels.occlusion(texel);
+        nearness = held.y;
+        return float3(held.x, 0.0, 0.0);
+    }
+};
+
+// A full-size pixel's occlusion; where no texel lies on its surface, it keeps its light.
 float gtao_upsample<T : IGtaoTexels>(T texels, int2 pixel, int2 halfSize, float nearness)
 {
-    int2 base = (pixel - 1) >> 1;
-    float2 f = 0.5 * float2((pixel - 1) & 1);
-    float total = 0.0;
-    float weights = 0.0;
-    float2 range = float2(GTAO_NO_TEXEL, 0.0);
-    for (int i = 0; i < 4; i++)
-    {
-        int2 corner = int2(i & 1, i >> 1);
-        int2 at = clamp(base + corner, int2(0), halfSize - 1);
-        float2 texel = texels.occlusion(at);
-        float2 axis = lerp(1.0 - f, f, float2(corner));
-        float weight = axis.x * axis.y * gtao_same_surface(texel.y, nearness);
-        total += weight * texel.x;
-        weights += weight;
-        // Past the image's edge no texel tells how far the surface goes on.
-        float2 reach = any(at != base + corner) ? float2(0.0, GTAO_NO_TEXEL) : texel.yy;
-        range = float2(min(range.x, reach.x), max(range.y, reach.y));
-    }
-    // A multisampled pixel's depth may lie half a pixel's slope off its texel's.
-    float slack = 0.5 * (range.y - range.x);
-    float met = gtao_same_surface(clamp(nearness, range.x - slack, range.y + slack), nearness);
-    return lerp(1.0, total / weights, met);
+    GtaoOcclusionValues<T> values;
+    values.texels = texels;
+    return gtao_upsample_values(values, pixel, halfSize, nearness, float3(1.0, 0.0, 0.0)).x;
 }

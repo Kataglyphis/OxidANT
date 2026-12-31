@@ -1,15 +1,22 @@
-//! The Camera tab: the lens, the fly speed and the frame button, then the CONTROLS list from the one key table.
+//! The Camera tab: the lens, the fly speed and the frame button, the saved views, then the CONTROLS list from the one key
+//! table.
 
 use std::ops::RangeInclusive;
 
 use egui::{vec2, Align, Button, Layout, Ui};
+use kataglyphis_render_core::views::ViewMode;
 
+use super::super::menu_bar::RENDER_MODES;
 use super::super::{EditorAction, EditorContext, KEY_BINDINGS};
+use crate::render::forward::RasterPath;
+use crate::render::tracer::RenderMode;
 use crate::scene::camera::OrbitCamera;
 use crate::scene::fly::SPEED_RANGE;
+use crate::ui::icons::StudioIcon;
 use crate::ui::theme;
 use crate::ui::widgets::{
-    frame_height, keycap, keycap_size, muted_wrapped, property_row, section_header, FillSlider,
+    enabled_ui, frame_height, keycap, keycap_size, list_row, muted_wrapped, property_row,
+    section_header, FillSlider, RowSpec, RowTrailing,
 };
 
 /// The C++ table's cell padding on both sides of the column edge.
@@ -38,8 +45,63 @@ pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>, actions: &mut Vec<Ed
     if frame.clicked() {
         actions.push(EditorAction::FrameScene);
     }
+    section_header(ui, "VIEWS", None);
+    views(ui, cx, actions);
     section_header(ui, "CONTROLS", None);
     controls(ui, cx);
+}
+
+/// The scene's saved views, a click away each, then the buttons that save one and fly through them.
+fn views(ui: &mut Ui, cx: &EditorContext<'_>, actions: &mut Vec<EditorAction>) {
+    for (row, view) in cx.scene.views.iter().enumerate() {
+        let spec = RowSpec {
+            icon: Some(StudioIcon::Camera),
+            name: &view.name,
+            detail: view.mode.map_or("", mode_label),
+            trailing: RowTrailing::Action("Remove"),
+            tooltip: Some("Show this view: its camera, sun and render mode"),
+            ..RowSpec::default()
+        };
+        let clicked = list_row(ui, &spec);
+        if clicked.trailing_clicked {
+            actions.push(EditorAction::RemoveView(row));
+        } else if clicked.clicked {
+            actions.push(EditorAction::ShowView(row));
+        }
+    }
+    ui.columns_const(|[left, right]| {
+        let size = vec2(left.available_width(), frame_height(left));
+        let save = left
+            .add_sized(size, Button::new("Save this view"))
+            .on_hover_text("The camera, the sun and the render mode as they are now");
+        if save.clicked() {
+            actions.push(EditorAction::SaveView);
+        }
+        let label = if cx.scene.flying {
+            "Stop"
+        } else {
+            "Fly through"
+        };
+        enabled_ui(right, cx.scene.views.len() > 1, |ui| {
+            let fly = ui
+                .add_sized(size, Button::new(label))
+                .on_hover_text("From view to view in their order; moving the camera ends it")
+                .on_disabled_hover_text("A flight needs two saved views");
+            if fly.clicked() {
+                actions.push(EditorAction::ToggleFlight);
+            }
+        });
+    });
+}
+
+/// The mode as the Renderer tab names it.
+fn mode_label(mode: ViewMode) -> &'static str {
+    match mode {
+        ViewMode::Forward => RasterPath::Forward.label(),
+        ViewMode::Deferred => RasterPath::Deferred.label(),
+        ViewMode::RayTraced => RENDER_MODES[RenderMode::RayTraced.index()],
+        ViewMode::PathTraced => RENDER_MODES[RenderMode::PathTraced.index()],
+    }
 }
 
 /// The field of view as in C++, then the clip planes the C++ editor does not show.

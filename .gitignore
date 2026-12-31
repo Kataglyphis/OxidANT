@@ -125,9 +125,16 @@ flake.lock
 /resources/models/*
 !/resources/models/models.lock
 !/resources/models/llm.lock
+!/resources/models/speech.lock
 # The viewer's scenes and the web demo's sky: resources/scenes/scenes.lock names them, fetch-models.sh --scenes unpacks them beside it.
 /resources/scenes/*
 !/resources/scenes/scenes.lock
+# The labelled detection photos: crates/inference/tests/frames/frames.lock names their archive, fetch-models.sh --frames unpacks it beside it.
+/crates/inference/tests/frames/*
+!/crates/inference/tests/frames/frames.lock
+# The larger detector, fetched on request: detector-m.lock names it, fetch-models.sh --detector-m puts it beside the lock.
+/crates/inference/models/*
+!/crates/inference/models/detector-m.lock
 *.gif
 *.webp
 !images/Rust.webp

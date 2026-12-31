@@ -561,9 +561,9 @@ fn denoise_mean_variance_0( moments_2 : vec2<f32>,  samples_1 : f32) -> f32
     return max(moments_2.y - _S46 * _S46, 0.0f) / max(samples_1, 1.0f);
 }
 
-fn denoise_joined_0( now_1 : DenoiseLight_0,  before_0 : DenoiseLight_0) -> DenoiseLight_0
+fn denoise_joined_0( now_1 : DenoiseLight_0,  before_0 : DenoiseLight_0,  most_0 : f32) -> DenoiseLight_0
 {
-    var _S47 : f32 = now_1.samples_0 + min(before_0.samples_0, 64.0f) * saturate(1.0f - now_1.samples_0 / 512.0f);
+    var _S47 : f32 = now_1.samples_0 + min(before_0.samples_0, most_0) * saturate(1.0f - now_1.samples_0 / 512.0f);
     var share_0 : f32 = now_1.samples_0 / max(_S47, 1.0f);
     var o_10 : DenoiseLight_0;
     o_10.light_0 = mix(before_0.light_0, now_1.light_0, vec3<f32>(share_0));
@@ -573,7 +573,7 @@ fn denoise_joined_0( now_1 : DenoiseLight_0,  before_0 : DenoiseLight_0) -> Deno
     return o_10;
 }
 
-fn denoise_begun_0( pixel_15 : vec2<i32>,  moments_3 : vec2<f32>,  place_1 : vec2<f32>,  has_last_0 : bool) -> DenoiseLight_0
+fn denoise_begun_0( pixel_15 : vec2<i32>,  moments_3 : vec2<f32>,  place_1 : vec2<f32>,  has_last_0 : bool,  most_1 : f32) -> DenoiseLight_0
 {
     var o_11 : DenoiseLight_0 = TracedTexels_light_0(pixel_15);
     var _S49 : DenoiseSurface_0 = TracedTexels_surface_0(pixel_15);
@@ -590,7 +590,7 @@ fn denoise_begun_0( pixel_15 : vec2<i32>,  moments_3 : vec2<f32>,  place_1 : vec
     {
         return o_11;
     }
-    return denoise_joined_0(o_11, denoise_before_0(place_1, _S49));
+    return denoise_joined_0(o_11, denoise_before_0(place_1, _S49), most_1);
 }
 
 fn fullscreen_ndc_to_uv_0( ndc_1 : vec2<f32>) -> vec2<f32>
@@ -669,7 +669,7 @@ fn cs_join(@builtin(global_invocation_id) id_0 : vec3<u32>)
     var index_2 : u32 = texel_index_0(_S59);
     var pixels_0 : u32 = denoiseFrame_0.size_0.x * denoiseFrame_0.size_0.y;
     var _S60 : DenoiseSurface_0 = TracedTexels_surface_0(_S59);
-    var _S61 : DenoiseLight_0 = denoise_begun_0(_S59, vec2<f32>(denoiseTraced_0[index_2 + u32(2) * pixels_0].w, denoiseTraced_0[index_2 + pixels_0].w), denoise_place_0(mat4x4<f32>(denoiseFrame_0.last_world_to_clip_0.data_0[i32(0)][i32(0)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(1)][i32(0)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(2)][i32(0)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(3)][i32(0)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(0)][i32(1)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(1)][i32(1)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(2)][i32(1)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(3)][i32(1)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(0)][i32(2)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(1)][i32(2)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(2)][i32(2)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(3)][i32(2)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(0)][i32(3)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(1)][i32(3)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(2)][i32(3)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(3)][i32(3)]), _S60.position_0, vec2<f32>(denoiseFrame_0.size_0.xy)), (denoiseFrame_0.last_0.x) != u32(0));
+    var _S61 : DenoiseLight_0 = denoise_begun_0(_S59, vec2<f32>(denoiseTraced_0[index_2 + u32(2) * pixels_0].w, denoiseTraced_0[index_2 + pixels_0].w), denoise_place_0(mat4x4<f32>(denoiseFrame_0.last_world_to_clip_0.data_0[i32(0)][i32(0)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(1)][i32(0)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(2)][i32(0)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(3)][i32(0)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(0)][i32(1)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(1)][i32(1)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(2)][i32(1)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(3)][i32(1)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(0)][i32(2)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(1)][i32(2)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(2)][i32(2)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(3)][i32(2)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(0)][i32(3)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(1)][i32(3)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(2)][i32(3)], denoiseFrame_0.last_world_to_clip_0.data_0[i32(3)][i32(3)]), _S60.position_0, vec2<f32>(denoiseFrame_0.size_0.xy)), (denoiseFrame_0.last_0.x) != u32(0), 64.0f);
     var packed_0 : vec2<u32> = denoise_pack_light_0(_S61);
     denoiseTo_0[index_2] = packed_0;
     denoiseNext_0[index_2] = vec4<u32>(packed_0, denoise_pack_normal_0(_S60.normal_0, _S61.samples_0), (bitcast<u32>((denoiseTraced_0[index_2].w))));

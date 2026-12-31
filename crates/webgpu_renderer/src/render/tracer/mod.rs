@@ -4,6 +4,7 @@
 pub mod build;
 pub mod debug;
 pub mod deform;
+mod emitters;
 pub mod geometry;
 pub mod gpu;
 pub mod job;

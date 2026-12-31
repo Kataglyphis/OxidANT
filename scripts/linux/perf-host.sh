@@ -6,8 +6,6 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${REPO_ROOT}"
 CLI="target/release/kataglyphis_cli"
 LLM_MODEL="resources/models/smollm2-perf"
-PROMPT="Tell a short story about two cats on a sofa."
-TOKENS=48
 
 setup() {
   # shellcheck source=/dev/null
@@ -26,24 +24,34 @@ setup() {
   env "${lto[@]}" cargo build --locked --release -p kataglyphis_cli
 }
 
-text() {
+# Sets chat, the CLI call with the family's load: third_party/ANTfrastructure/docs/fleet-health.md, "The shared load".
+shared_chat() {
   # shellcheck source=/dev/null
   source "${REPO_ROOT}/scripts/linux/lib/antfrastructure.sh"
   antfrastructure_source linux/scripts/lib/perf-text.sh
-  perf_text_median 5 "${CLI}" chat --model-dir "${LLM_MODEL}" --prompt "${PROMPT}" --max-new-tokens "${TOKENS}"
+  perf_text_contract
+  chat=("${CLI}" chat --model-dir "${LLM_MODEL}" --prompt "${PERF_TEXT_PROMPT}" --max-new-tokens "${PERF_TEXT_TOKENS}")
 }
 
-# A five-turn chat in one process, the median of three: turn 5's first token stays near turn 1's while the generator continues.
+text() {
+  local chat
+  shared_chat
+  perf_text_median "${PERF_TEXT_REPLIES}" "${chat[@]}"
+}
+
+# The whole chat in one process, the median of a few: turn 5's first token stays near turn 1's while the generator continues.
 text_turns() {
-  local figures
-  figures="$(for _ in 1 2 3; do
-    "${CLI}" chat --model-dir "${LLM_MODEL}" --prompt "${PROMPT}" --max-new-tokens "${TOKENS}" \
-      --then "Give the grey cat a name." --then "What does the black cat do when the grey one sleeps?" \
-      --then "Where do they go when it rains?" --then "End the story in one sentence." 2>&1 >/dev/null |
-      sed -nE 's/^[0-9]+ tokens, ([0-9.]+) ms to the first, .*$/\1/p' | sed -n '1p;5p' | paste -sd' ' -
+  local chat question run last middle figures
+  shared_chat
+  for question in "${PERF_TEXT_FOLLOW_UPS[@]}"; do chat+=(--then "${question}"); done
+  last="$((${#PERF_TEXT_FOLLOW_UPS[@]} + 1))p" middle="$(((PERF_TEXT_CHATS + 1) / 2))p"
+  figures="$(for ((run = 0; run < PERF_TEXT_CHATS; run++)); do
+    "${chat[@]}" 2>&1 >/dev/null |
+      sed -nE 's/^[0-9]+ tokens, ([0-9.]+) ms to the first, .*$/\1/p' | sed -n "1p;${last}" | paste -sd' ' -
   done)"
   printf '{"turn1_ttft_ms": %s, "turn5_ttft_ms": %s}\n' \
-    "$(cut -d' ' -f1 <<< "${figures}" | sort -g | sed -n 2p)" "$(cut -d' ' -f2 <<< "${figures}" | sort -g | sed -n 2p)"
+    "$(cut -d' ' -f1 <<< "${figures}" | sort -g | sed -n "${middle}")" \
+    "$(cut -sd' ' -f2 <<< "${figures}" | sort -g | sed -n "${middle}")"
 }
 
 case "${1:-}" in

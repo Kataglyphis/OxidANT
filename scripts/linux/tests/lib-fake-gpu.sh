@@ -65,7 +65,19 @@ fake_gpu_bundle_tree() {
     printf runtime > "$1/lib/libonnxruntime.so"
 }
 
-# fake_gpu_write_launcher PATH: the common launcher start, then stdin; the bundle rewrite needs the literal shebang and here=.
+# fake_gpu_stage_launcher BUNDLE [DEVICE]: the package's own launcher around the fake program, with a stand-in readelf and loader for the hub's script.
+fake_gpu_stage_launcher() {
+    local tools="${work}/launcher-tools"
+    if [[ ! -d ${tools} ]]; then
+        mkdir -p "${tools}"
+        printf '#!/bin/sh\necho "ld.so (Stand-in GLIBC) stable release version 2.43."\n' > "${tools}/ld-linux-x86-64.so.2"
+        printf '#!/bin/sh\n[ "$1" != -l ] || echo "[Requesting program interpreter: %s]"\n' "${tools}/ld-linux-x86-64.so.2" > "${tools}/readelf"
+        chmod +x "${tools}"/*
+    fi
+    PATH="${tools}:${PATH}" stage_launcher "$1" oxidant "${2:-}" > /dev/null
+}
+
+# fake_gpu_write_launcher PATH: the common start of a fake program or launcher, then stdin.
 fake_gpu_write_launcher() {
     {
         cat <<'HEAD'

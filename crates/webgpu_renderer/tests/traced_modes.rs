@@ -963,18 +963,26 @@ fn shadowed(baseline: &[u8], with_card: &[u8], keep: f32) -> usize {
         .count()
 }
 
-/// C++ `MaskCardDiscardsCutoutTexelsInRaytracing` and `PathTracedMaskCardShowsItsCutout`, at the shadow: the cut half lets the sun through.
+/// C++ `MaskCardDiscardsCutoutTexelsInRaytracing`, `PathTracedMaskCardShowsItsCutout` and `MaskCardCastsItsCutoutIntoTracedShadows`,
+/// at the shadow: the cut half lets the sun through.
 #[test]
-fn a_mask_cutout_lets_the_sun_through_in_both_traced_modes() {
+fn a_mask_cutout_lets_the_sun_through_wherever_rays_find_the_shadow() {
     let [plane, opaque] = card_over_plane(AlphaMode::Opaque);
     let [_, masked] = card_over_plane(AlphaMode::Mask(0.5));
     let render = |scene: &CpuScene, mode: RenderMode| -> Option<Vec<u8>> {
         let mut rig = Rig::new(scene, 96, above_the_plane())?;
         rig.renderer.light_dir_ambient = LOW_SUN;
+        rig.renderer.raster_path = RasterPath::Deferred;
+        rig.renderer.traced_occlusion.shadows = true;
+        rig.renderer.shadows.strength = 1.0;
         Some(rig.frames(mode, 4))
     };
     // The path tracer's sky fills a shadow in, so there the sun's loss alone marks it.
-    for (mode, keep) in [(RenderMode::RayTraced, 0.5), (RenderMode::PathTraced, 0.85)] {
+    for (mode, keep) in [
+        (RenderMode::Raster, 0.5),
+        (RenderMode::RayTraced, 0.5),
+        (RenderMode::PathTraced, 0.85),
+    ] {
         let Some(baseline) = render(&plane, mode) else {
             return;
         };
@@ -993,6 +1001,9 @@ fn a_mask_cutout_lets_the_sun_through_in_both_traced_modes() {
     }
 }
 
+/// The deferred path with the shadows that rays find.
+const BY_RAYS: &str = "deferred, by rays";
+
 /// BLEND casts the opaque card's whole shadow in every mode (owner 2026-11-19); the C++ golden is
 /// `BlendSlabCastsAnOpaqueShadowInEveryMode`. The bound's 10 % below is room for traced noise; lavapipe matched exactly.
 #[test]
@@ -1002,6 +1013,7 @@ fn a_blend_card_casts_the_opaque_shadow_in_every_mode() {
     let modes = [
         ("forward", RenderMode::Raster, RasterPath::Forward, 0.5),
         ("deferred", RenderMode::Raster, RasterPath::Deferred, 0.5),
+        (BY_RAYS, RenderMode::Raster, RasterPath::Deferred, 0.5),
         (
             "ray traced",
             RenderMode::RayTraced,
@@ -1022,6 +1034,7 @@ fn a_blend_card_casts_the_opaque_shadow_in_every_mode() {
             // The whole sun leaves a raster shadow, as a traced shadow ray takes it.
             rig.renderer.shadows.strength = 1.0;
             rig.renderer.raster_path = path;
+            rig.renderer.traced_occlusion.shadows = name == BY_RAYS;
             Some(rig.frames(mode, 4))
         };
         let Some(baseline) = render(&plane) else {
@@ -1221,6 +1234,7 @@ fn traced_frames_skip_the_raster_passes_and_time_their_own() {
             "GBuffer",
             "DeferredLighting",
             "Ssao",
+            "TracedOcclusion",
             "OcclusionCull",
         ] {
             assert!(
@@ -1368,6 +1382,49 @@ fn the_traced_scene_follows_a_skin() {
 }
 
 /// `source` with `old` replaced, which must occur: the generated WGSL's names move when the Slang does.
+/// A plain scene has kernels of its own, which leave out what it lacks: they must draw what the full ones do.
+#[test]
+fn the_small_kernels_draw_a_plain_scene_as_the_full_ones() {
+    let Some(mut rig) = Rig::new(&asset("cube_on_plane.gltf"), 64, above_the_plane()) else {
+        return;
+    };
+    rig.renderer.light_dir_ambient = LOW_SUN;
+    let shipped = ShaderSources::shipped();
+    let kernels = [
+        ("fn cs_ray_trace(", "fn cs_ray_trace_solid("),
+        ("fn cs_path_trace(", "fn cs_path_trace_plain("),
+    ];
+    let swapped = kernels
+        .iter()
+        .fold(shipped.traced.to_owned(), |wgsl, (full, small)| {
+            let parked = edited(&wgsl, small, "fn parked(");
+            edited(&edited(&parked, full, small), "fn parked(", full)
+        });
+    let pictures = |rig: &mut Rig| {
+        [RenderMode::RayTraced, RenderMode::PathTraced].map(|mode| {
+            rig.renderer.reset_accumulation();
+            rig.frames(mode, 2);
+            rig.hdr()
+        })
+    };
+    let small = pictures(&mut rig);
+    let sources = ShaderSources {
+        traced: &swapped,
+        ..shipped
+    };
+    rig.renderer
+        .reload_shaders(&rig.gpu, &sources)
+        .expect("only names moved");
+    let full = pictures(&mut rig);
+    for (mode, (small, full)) in ["ray", "path"].iter().zip(small.iter().zip(&full)) {
+        let (worst, mean) = hdr_difference(small, full);
+        println!(
+            "{mode} traced, the small against the full kernel: mean {mean:.6}, worst {worst:.6}"
+        );
+        assert!(mean < 1e-4, "{mode} traced: the pictures are {mean} apart");
+    }
+}
+
 fn edited(source: &str, old: &str, new: &str) -> String {
     let edited = source.replace(old, new);
     assert_ne!(
@@ -1387,8 +1444,9 @@ fn a_shader_reload_rebuilds_the_traced_kernels_or_keeps_them() {
     };
     let shipped = ShaderSources::shipped();
     let before = rig.frames(RenderMode::RayTraced, 1);
-    assert!(
-        !rig.renderer.traced_kernel_compiled(RenderMode::PathTraced),
+    assert_eq!(
+        rig.renderer.traced_kernel_compiled(RenderMode::PathTraced),
+        [false; 2],
         "the path kernel compiles on its first frame"
     );
     let no_path = edited(
@@ -1429,7 +1487,10 @@ fn a_shader_reload_rebuilds_the_traced_kernels_or_keeps_them() {
     rig.renderer
         .reload_shaders(&rig.gpu, &reload)
         .expect("a valid kernel must reload");
-    assert!(rig.renderer.traced_kernel_compiled(RenderMode::PathTraced));
+    assert_eq!(
+        rig.renderer.traced_kernel_compiled(RenderMode::PathTraced),
+        [true; 2]
+    );
     rig.frames(RenderMode::RayTraced, 1);
     let centre = rig.hdr()[(16 * 32 + 16) as usize];
     assert_eq!(&centre[..3], &[0.25; 3], "the edited kernel did not draw");

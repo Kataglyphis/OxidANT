@@ -14,6 +14,7 @@ if (-not $env:KATAGLYPHIS_REQUIRE_MODEL) { $env:KATAGLYPHIS_REQUIRE_MODEL = '1' 
 # The image carries the chain GenAI, so the text suites, the schema refusal included, must load it rather than skip.
 if (-not $env:KATAGLYPHIS_REQUIRE_GENAI) { $env:KATAGLYPHIS_REQUIRE_GENAI = '1' }
 & (Join-Path $PSScriptRoot 'Get-Models.ps1')
+& (Join-Path $PSScriptRoot 'Get-Models.ps1') -Frames
 # Outside resources\, which Build-Windows.ps1 bundles; with -dml, since the text contract replays that export too.
 $llmModels = Join-Path $repoRoot 'target\llm-models'
 & (Join-Path $PSScriptRoot 'Get-Models.ps1') -Lock (Join-Path $repoRoot 'resources\models\llm.lock') -Destination $llmModels -Extract -IncludeDirectML
@@ -41,16 +42,20 @@ if ($executables.Count -ne $expected) {
   throw "Expected $expected WebGPU renderer test executables (the lib, one per tests\*.rs, one per test example); cargo reported $($executables.Count)."
 }
 
-# The hub's Invoke-StagedTests.ps1 reads this manifest on the host, as it reads the arm64 lane's on windows-11-arm.
+# Invoke-HostTests.ps1 splits this manifest by driver on the host, and the hub's Invoke-StagedTests.ps1 runs both halves.
 $hostTestsDir = Join-Path $repoRoot 'target\host-tests'
 if (Test-Path -LiteralPath $hostTestsDir) { Remove-Item -LiteralPath $hostTestsDir -Recurse -Force }
 $null = New-Item -ItemType Directory -Force -Path $hostTestsDir
 $entries = foreach ($exe in $executables) {
+  # Beside the manifest, so this folder alone takes the tests to other runners (windows-x64.yml).
+  Copy-Item -LiteralPath $exe -Destination $hostTestsDir
   [pscustomobject][ordered]@{
-    exe = [System.IO.Path]::GetRelativePath($hostTestsDir, $exe)
+    exe = Split-Path -Leaf $exe
     kind = 'cargo'
     args = @('--nocapture')
     skip_pattern = '^SKIP: no GPU adapter'
+    # WARP and its shader converter fault now and then; a second crash is this repository's to explain (docs/ci.md).
+    rerun_on_fault = @('d3d10warp.dll', 'dxilconv.dll')
   }
 }
 ConvertTo-Json -InputObject @($entries) -Depth 4 | Set-Content -LiteralPath (Join-Path $hostTestsDir 'tests.json') -Encoding utf8NoBOM

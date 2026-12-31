@@ -11,6 +11,7 @@ use crate::files::{self, decode_base64};
 use crate::image_decode::decode_rgba8;
 use crate::instancing;
 use crate::ktx2_loader::load_ktx2;
+use crate::material_layers;
 use crate::meshopt;
 use crate::scene::CpuTexture;
 
@@ -73,8 +74,8 @@ pub(crate) struct Parsed {
 }
 
 /// `gltf::Gltf::from_slice`, except that it accepts `KHR_texture_basisu` and `EXT_texture_webp` as required and as a
-/// texture's only source, and `KHR_mesh_quantization`, `EXT_mesh_gpu_instancing`, `EXT_meshopt_compression` and
-/// `KHR_meshopt_compression` as required.
+/// texture's only source, and `KHR_mesh_quantization`, `EXT_mesh_gpu_instancing`, `EXT_meshopt_compression`,
+/// `KHR_meshopt_compression` and [`material_layers`]' extensions as required.
 pub(crate) fn parse(bytes: &[u8]) -> anyhow::Result<Parsed> {
     let (mut root, blob) = read_json(bytes)?;
     let image_count = root.images.len();
@@ -107,6 +108,7 @@ pub(crate) fn parse(bytes: &[u8]) -> anyhow::Result<Parsed> {
                 meshopt::KHR_EXTENSION,
             ]
             .contains(&name.as_str())
+            && !material_layers::EXTENSIONS.contains(&name.as_str())
     });
     if !root.extensions_used.iter().any(|name| name == QUANTIZATION) {
         normalize_core_tex_coords(&mut root);

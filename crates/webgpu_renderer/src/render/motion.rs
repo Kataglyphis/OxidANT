@@ -12,7 +12,7 @@ use crate::render::buffer_desc;
 use crate::render::forward::{DEPTH_FORMAT, NEARER_OR_LEVEL};
 use crate::render::gpu_timing::PassScope;
 use crate::render::pipeline_desc;
-use crate::scene::Vertex;
+use crate::scene::{BaseVertex, Vertex};
 
 /// NDC offsets: a half keeps a thousandth of a pixel for a motion of a pixel.
 pub const MOTION_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
@@ -89,7 +89,7 @@ pub struct Moves {
     matrices: Vec<Mat4>,
     draws: Vec<Move>,
     /// The last frame's vertices of every morphed primitive, end to end.
-    vertices: Vec<Vertex>,
+    vertices: Vec<BaseVertex>,
 }
 
 struct Move {
@@ -127,7 +127,7 @@ impl Moves {
             },
             morphed: morphed.map(|vertices| {
                 let start = self.vertices.len();
-                self.vertices.extend(vertices);
+                self.vertices.extend(vertices.iter().map(BaseVertex::from));
                 start
             }),
         });
@@ -144,46 +144,38 @@ impl Moves {
     }
 }
 
-/// One moved primitive's geometry as the frame draws it: vertices, indices and how many of those.
-pub type Geometry<'a> = (&'a wgpu::Buffer, &'a wgpu::Buffer, u32);
+/// One moved primitive's geometry as the frame draws it.
+pub struct Geometry<'a> {
+    /// [`BaseVertex`]es.
+    pub vertices: &'a wgpu::Buffer,
+    pub indices: &'a wgpu::Buffer,
+    pub index_count: u32,
+    /// [`MotionPass::skin_group`] over its joints.
+    pub skin: &'a wgpu::BindGroup,
+}
 
 /// Builds the pipeline of `motion.wgsl`; a shader reload builds it inside its error scope.
 fn motion_pipeline(
     device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
+    [frame, skin]: [&wgpu::BindGroupLayout; 2],
     wgsl: &str,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("motion_shader"),
         source: wgpu::ShaderSource::Wgsl(wgsl.into()),
     });
-    let layout = pipeline_desc::single_layout(device, "motion_pipeline_layout", layout);
-    let attribute = |shader_location, format, offset: usize| wgpu::VertexAttribute {
-        format,
-        offset: offset as wgpu::BufferAddress,
-        shader_location,
+    let layout = pipeline_desc::layout_of(device, "motion_pipeline_layout", [frame, skin]);
+    let position = |shader_location| {
+        [wgpu::VertexAttribute {
+            format: wgpu::VertexFormat::Float32x3,
+            offset: offset_of!(BaseVertex, position) as wgpu::BufferAddress,
+            shader_location,
+        }]
     };
-    let now = [
-        attribute(
-            0,
-            wgpu::VertexFormat::Float32x3,
-            offset_of!(Vertex, position),
-        ),
-        attribute(1, wgpu::VertexFormat::Float32x4, offset_of!(Vertex, joints)),
-        attribute(
-            2,
-            wgpu::VertexFormat::Float32x4,
-            offset_of!(Vertex, weights),
-        ),
-    ];
-    let last = [attribute(
-        3,
-        wgpu::VertexFormat::Float32x3,
-        offset_of!(Vertex, position),
-    )];
+    let [now, last] = [0, 1].map(position);
     let buffer = |attributes| {
         Some(wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<Vertex>() as wgpu::BufferAddress,
+            array_stride: std::mem::size_of::<BaseVertex>() as wgpu::BufferAddress,
             step_mode: wgpu::VertexStepMode::Vertex,
             attributes,
         })
@@ -221,6 +213,8 @@ fn motion_pipeline(
 pub struct MotionPass {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
+    /// Group 1, a primitive's joints by vertex index.
+    skin_layout: wgpu::BindGroupLayout,
     frame: wgpu::Buffer,
     matrices: Grown,
     draws: Grown,
@@ -253,10 +247,20 @@ impl MotionPass {
                 ),
             ],
         });
+        let skin_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("motion_skin_layout"),
+            entries: &[bind_layout::storage_buffer(
+                0,
+                wgpu::ShaderStages::VERTEX,
+                true,
+            )],
+        });
         let size = std::mem::size_of::<MotionFrame>() as wgpu::BufferAddress;
+        let wgsl = include_str!("../shaders/motion.wgsl");
         Self {
-            pipeline: motion_pipeline(device, &layout, include_str!("../shaders/motion.wgsl")),
+            pipeline: motion_pipeline(device, [&layout, &skin_layout], wgsl),
             layout,
+            skin_layout,
             frame: buffer_desc::uniform(device, "motion_frame", size),
             matrices: Grown::new("motion_matrices", wgpu::BufferUsages::STORAGE),
             draws: Grown::new("motion_draws", wgpu::BufferUsages::UNIFORM),
@@ -266,10 +270,22 @@ impl MotionPass {
         }
     }
 
-    /// The pipeline `wgsl` builds against this pass's layout, for [`Self::replace_pipeline`].
+    /// Group 1 over a primitive's `SkinVertex`es, bound for each draw.
+    pub fn skin_group(&self, device: &wgpu::Device, vertices: &wgpu::Buffer) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("motion_skin_group"),
+            layout: &self.skin_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: vertices.as_entire_binding(),
+            }],
+        })
+    }
+
+    /// The pipeline `wgsl` builds against this pass's layouts, for [`Self::replace_pipeline`].
     #[cfg(not(target_arch = "wasm32"))]
     pub fn compile(&self, device: &wgpu::Device, wgsl: &str) -> wgpu::RenderPipeline {
-        motion_pipeline(device, &self.layout, wgsl)
+        motion_pipeline(device, [&self.layout, &self.skin_layout], wgsl)
     }
 
     /// Swaps in a reload's pipeline.
@@ -392,21 +408,22 @@ impl MotionPass {
         };
         pass.set_pipeline(&self.pipeline);
         for (index, moved) in self.moves.draws.iter().enumerate() {
-            let Some((vertices, indices, count)) = geometry(moved.primitive) else {
+            let Some(drawn) = geometry(moved.primitive) else {
                 continue;
             };
             pass.set_bind_group(0, bind_group, &[(index * DRAW_STRIDE) as u32]);
-            pass.set_vertex_buffer(0, vertices.slice(..));
+            pass.set_bind_group(1, drawn.skin, &[]);
+            pass.set_vertex_buffer(0, drawn.vertices.slice(..));
             let last = moved.morphed.zip(self.vertices.buffer.as_ref());
             pass.set_vertex_buffer(
                 1,
-                last.map_or(vertices.slice(..), |(start, buffer)| {
-                    let start = start * std::mem::size_of::<Vertex>();
+                last.map_or(drawn.vertices.slice(..), |(start, buffer)| {
+                    let start = start * std::mem::size_of::<BaseVertex>();
                     buffer.slice(start as wgpu::BufferAddress..)
                 }),
             );
-            pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..count, 0, 0..moved.instances);
+            pass.set_index_buffer(drawn.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..drawn.index_count, 0, 0..moved.instances);
         }
     }
 }

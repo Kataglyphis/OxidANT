@@ -1,0 +1,306 @@
+# Your own files
+
+`crates/knowledge` (`kataglyphis_knowledge`) answers questions about folders the user names. It reads the files once into
+an index on this computer, finds the passages that fit a question and lets a model on this computer answer from them.
+Linux and Windows.
+
+## The program
+
+```bash
+cargo build --locked --profile knowledge -p kataglyphis_knowledge_cli
+target/knowledge/knowledge add /path/to/folder --name Papers   # prints the source's number
+target/knowledge/knowledge look                                # counts the files, opens none
+target/knowledge/knowledge approve 1
+target/knowledge/knowledge read                                # hours for a large folder; Ctrl+C stops it cleanly
+target/knowledge/knowledge ask "When does the lease end?" --base-url http://127.0.0.1:11434 --model qwen3:4b
+target/knowledge/knowledge ask "When does the lease end?" --find   # the passages only, no model
+target/knowledge/knowledge measure questions.jsonl             # how often a question finds its file
+```
+
+- `--profile knowledge` is `release` with `panic = "unwind"`. `read` refuses a build that aborts on a panic.
+- `--index DIR` names the index. The default is `%LOCALAPPDATA%\Kataglyphis\knowledge`, on Linux
+  `$XDG_DATA_HOME/kataglyphis/knowledge`. It must lie on a local disk: SQLite's shared files do not work over a network.
+- `add --skip F` hides a folder below the source, `--apart F` marks one with masses of files. `look` proposes such
+  folders from 10,000 documents on, and `approve 1 --apart-proposed` accepts them.
+- `look` and `read` again take in what changed.
+- The Windows lane for arm64 leaves the program in its artifact, in `knowledge\` (`Build-Windows.ps1 -KnowledgeProgram`).
+
+## Search by meaning
+
+The search for words does not find "Vertragsende" when the question says "Wann endet der Vertrag?". A second model on this
+computer closes that gap. It gives each stretch of a passage a point, and stretches that say the same lie near each other.
+
+```bash
+ollama pull bge-m3
+target/knowledge/knowledge --meaning bge-m3 understand    # after `read`; days for a large index, goes on where it was
+target/knowledge/knowledge --meaning bge-m3 ask "When does the lease end?" --find
+```
+
+- Without `--meaning` the search knows words only. With it, the search says when it had to do without: the model is off,
+  takes longer than ten seconds, or has understood nothing yet.
+- `understand` takes papers before the library. While it runs, `look` and `read` are refused, and a question may wait for the
+  model it works with.
+- A stretch has at most 1,200 letters and ends with a sentence where one ends nearby. A page that only its meaning found is
+  shown from its nearest stretch on, every other page around the question's words.
+- When the server fails, `understand` asks again four times in 75 seconds. Then it stops and says why. The next
+  `understand` goes on there.
+- A passage that the model refuses while it still answers for other texts is skipped. `status` counts such passages by their
+  reason, and `understand --again` tries them once more. After 50 in a row `understand` stops: that model does not fit.
+- The index keeps what its points depend on: the model's name and its digest in Ollama, the words before a question and
+  before a passage, the nearness that counts as a hit and the length of a stretch. After a change of one of them, `ollama
+  pull` of a newer version included, a search knows words only and says so. `understand --again` then makes all points new.
+  It erases the old ones in one step, which needs as much free space for a while as they take.
+- `bge-m3` takes a text as it is. `embeddinggemma`, `mxbai-embed-large`, `nomic-embed-text`, `qwen3-embedding` and
+  `snowflake-arctic-embed2` get the words their documentation asks for (`PREFIXES` in `crates/knowledge/src/local.rs`).
+- `--meaning-url` names the server, `http://127.0.0.1:11434` when absent. Like the model that answers, it must be on this computer.
+- A point goes when its text goes.
+
+## A folder or a network drive on a Windows PC
+
+1. Put `knowledge.exe` into a folder on the PC's own disk. The index goes to `%LOCALAPPDATA%`, also for files on a network drive.
+2. Name the folder: `.\knowledge.exe add D:\Papers --name Papers`, or `.\knowledge.exe add \\SERVER\Share --name Share`.
+   Prefer the `\\SERVER\Share` form: a drive letter exists only in the session that connected it.
+3. `.\knowledge.exe look` counts the files and opens none. Read the counts and the proposed mass folders.
+4. `.\knowledge.exe approve 1 --apart-proposed`, then `.\knowledge.exe read`. The PC stays awake meanwhile. Ctrl+C stops it,
+   and the next `read` goes on.
+5. `.\knowledge.exe status` shows what was read, what waits and why files failed.
+
+An SSH session does not see the network drives of the person who is signed in. `Start-KnowledgeTask.ps1`, beside the
+program in the artifact, runs a command in that person's session, without a window and without a time limit:
+
+```powershell
+.\Start-KnowledgeTask.ps1 look
+.\Start-KnowledgeTask.ps1 read                       # Stop-ScheduledTask KataglyphisKnowledge ends it; the next start goes on
+.\Start-KnowledgeTask.ps1 '--meaning' bge-m3 understand
+Get-Content .\knowledge-task.log -Tail 3             # the output of the last command; it may name files
+```
+
+## Measuring the search
+
+`knowledge measure` asks the questions of a file and tells how often the search finds the right file. The same questions
+asked twice compare two versions, two settings, or words with meaning.
+
+```bash
+target/knowledge/knowledge measure questions.jsonl --write 100 --base-url http://127.0.0.1:11434 --model qwen3:4b
+target/knowledge/knowledge measure questions.jsonl --save words.json
+target/knowledge/knowledge --meaning bge-m3 measure questions.jsonl --against words.json
+```
+
+### The questions
+
+One a line as JSON. A person writes them by hand, or `--write` has a model write them:
+
+```json
+{"question": "When does the lease end?", "files": ["Papers: Flat/lease.pdf"], "answer": "30 June 2027"}
+{"question": "And who signed it?", "before": "When does the lease end?", "files": ["Papers: Flat/lease.pdf"], "kind": "follow-up"}
+{"question": "Which car did we buy in 1950?", "kind": "no answer"}
+```
+
+- `files` are names as `ask --find` shows them, without the page. Each of them is right, and so is every file with the same
+  content.
+- `answer` is optional: words that stand in the right passage one after the other.
+- `kind` is `fact` when absent, else `by name`, `by date`, `follow-up` or `no answer`. `by` is `person` or `model`.
+- The file quotes yours, so it stays on this computer. In the folder of a source the search would find the questions
+  themselves; the program refuses it there.
+
+The model gets files that were read, one of each folder before the second of any:
+
+1. It writes a question from a passage, judges whether the question names what it is about, and copies the words that answer.
+   Words that are not in the passage are left out.
+2. Every fourth question is `by name`: there it sees only the file's name. Dates, follow-ups and questions without an answer
+   need a person.
+
+- `--seed` draws other files. All questions are written before the first search, so no result can choose them.
+- A small model writes vague questions. Read the file, and delete the lines nobody would ask.
+
+### The result
+
+- For each kind it prints how often the right file came first, among the five places a user sees and among fifty, and how
+  often its excerpt holds the answer. For `no answer` it counts the questions that showed nothing.
+- It prints numbers only. `--save` keeps them for each question, and of the question itself only an id.
+- `--against` counts the questions won, lost and unchanged. `p` is the exact two-sided sign test: how often chance alone would
+  part won and lost this far. Below 0.05 the difference counts, which takes at least six won and none lost. "Among the five"
+  decides. A line that was changed is another question.
+- `--details FILE` writes each question with its place, now and in the earlier result, and the files it found into a local
+  file. At its end stand the questions that were left out because the index holds none of their files.
+- `--judge` asks the model after each miss whether another passage answers the question. When that model fails, the
+  measurement is kept without its verdicts.
+- When the model for meaning fails, a measurement ends: a search by words alone would mix two things.
+
+### Other rankings
+
+`--ranking names=off,damping=60` measures other weights of the three lists a search merges. No other command knows it.
+
+| Setting | Values, the default first |
+| --- | --- |
+| `words`, `meaning`, `names` | `1`, the weight of the list; `off` leaves it out |
+| `named` | `1`, how many files of each list, papers and library, get in by their name |
+| `damping` | `10`, any number above 0: the place n of a list, counted from 0, is worth its weight / (10 + n) |
+
+`meaning=off` is the search by words and names, `words=off,names=off` the search by meaning alone. A saved result names every
+setting. One that says `default` is older: there names and passages took turns.
+
+### First figures
+
+Measured on 2026-12-28 with a 9B model on a Snapdragon X, on an index of about 1,000 texts, by the script this command
+replaces. Its questions were not kept, so nothing can be compared with them:
+
+| Questions | Right file among five | First place | Misses another passage answers | Declined | Time |
+| --- | --- | --- | --- | --- | --- |
+| 20 | 15 | 13 | 4 of 5, as the model judges it | 34 | 40 min |
+
+A run before it with a 4B model and vaguer questions had 12 of 20. Three of its misses shared hardly a word with their page.
+
+### Why the names are a third list
+
+Measured with `--against` on 7,167 passages of a private folder. A model on that computer wrote the questions, those of set 2
+after the candidates were fixed. Right file first / among the five / answer in its excerpt:
+
+| Questions | Names and passages take turns | A third list of two files | Of one file, the default |
+| --- | --- | --- | --- |
+| Set 1, 100 | 65 / 85 / 50 | 68 / 89 / 54 | 69 / 89 / 55 |
+| Set 1 in other words, 75 | 51 / 56 / 43 | 50 / 58 / 46 | 50 / 59 / 47 |
+| Set 2, 100 | 58 / 80 / 46 | 60 / 82 / 50 | 63 / 82 / 51 |
+| Set 2 in other words, 75 | 36 / 45 / 32 | 36 / 50 / 36 | 36 / 50 / 36 |
+
+- A list of two files against turns, in the last row: the right file stood higher 11 times and never lower (p = 0.001).
+- One file against two, all rows: the right file stood higher 21 times and lower 5 times, and it came among the five 4 times
+  more and 3 times less. Of the 50 files asked for by name 29 came first, against 26, and 37 among the five, against 39.
+- `names=2` with one file put 86, 56, 80 and 45 right files among the five. With two files, `names=0.5` found in set 2 only 14 of
+  25 files asked for by name, against 18. Names in the free places alone, a merge per document and one score per word were
+  better nowhere.
+- The search by meaning, measured while the names took turns, pays when a question uses other words than its file: 56
+  against 51 among the five in set 1, 45 against 37 in set 2. There the place was better 24 times and worse 8 times (p = 0.007).
+
+## What is read
+
+| Kind | Files | State after reading |
+| --- | --- | --- |
+| Text | PDF, HTML, plain text and code | `read` |
+| Office | `docx`, `doc`, `dot`, `odt`, `rtf`; `xlsx`, `xlsb`, `xls`, `ods`; `pptx`, `ppt`, `pps`, `odp` | `read` |
+| Mail, books | `eml`, `msg`, `mbox`; `epub` | `read` |
+| Scan | A PDF page with a picture and fewer than 50 letters | the page is noted; a PDF of such pages is a `scan` |
+| Later | Photos, sound, film | found by name, never opened |
+| Refused | Files with a password or copy protection, files over 256 MB | `locked`, `too_large` |
+| Not read | Archives and everything else | `unsupported` |
+
+- One content is stored once, however many files hold it.
+- Once a version can read a format, `look` takes in what the index held as `unsupported`; the files need no change.
+- Word is read from version 6 on, PowerPoint from 97 on. Older files are an `error`.
+- A small file that would fill the memory is an `error` too: an `xlsb` that repeats a name millions of times, 100,000 slides.
+- An attachment is found by its name. Its text is read only where it is saved as a file of its own.
+
+## Rules
+
+- **The folders are never written.** Every access goes through the trait `Files`, which can only list and open.
+- **Only a model on this computer is asked.** `LocalModel` is the only model type `ask` takes. It accepts a loopback address
+  or the model in this process. `Endpoint::local_only` then ignores proxies and redirects, and a model Ollama runs in
+  its cloud is refused. A local server is trusted beyond that, not proven.
+- **The model answers without thinking first.** Ollama gets `reasoning_effort: none`, llama-server its template's switch.
+  `Endpoint::request_extra` wins over both.
+- **An unplugged share deletes nothing.** A walk that misses more than a fifth of the files, or all of them, keeps them and says so.
+- **Text from a file is data.** It is fenced in the prompt, its bracketed numbers are rewritten and a passage that gives
+  orders to the model is withheld and named.
+- **A number in an answer was offered to the model.** Others are removed. That the passage supports the sentence is not
+  checked, so show the source beside the answer.
+- **Nothing of a file goes into a log**: not its name, not its text.
+- **Nothing that can carry code is opened in its program.** `may_open` says no to web pages and to every format that takes
+  macros under its usual name, such as `doc`, `xls`, `odt` and `rtf`. Their text is shown all the same.
+
+## For a host
+
+OmniAccelerANT reaches the index through `src/api/knowledge.rs`; `src/knowledge_host/` does the work. A program in Rust
+takes the crate itself, as `crates/knowledge_cli` does. In the order a page needs them:
+
+1. `knowledge_open(dir, meaning)`. `knowledge_default_dir()` is the folder of the program `knowledge`, so both share one index.
+2. `knowledge_add_source`, then `knowledge_look`. Afterwards `knowledge_sources` holds the counts by kind and state, and
+   `knowledge_folders` the parts a user may leave out.
+3. `knowledge_approve(id, skip, apart)`, then `knowledge_read`. After a restart of the app `knowledge_read` alone goes on.
+4. `knowledge_ask`: the sources, then the answer in pieces. `knowledge_page` shows the text behind a source, and refuses once
+   the file was read anew.
+
+`knowledge_look`, `knowledge_read` and `knowledge_understand` start a job and return. `knowledge_watch` streams it from its
+present state to its end, also for a page that is opened later. The functions that are synchronous in Dart return at once,
+`knowledge_ask` too; all others run on a worker thread.
+
+| What happens | What the page gets |
+| --- | --- |
+| A question during a reading | The answer; the reading stands aside meanwhile |
+| A second question | The first one ends as `Cancelled` |
+| A stop right after a question | It ends as `Cancelled`, and no model is loaded |
+| A page goes away during an answer | Call `knowledge_ask_stop`. Without it the answer ends at its next word, and a reading waits until then |
+| A second job | `JobRunning`; only a `Tidy`, which erases what was taken out, makes room by itself |
+| Another program has a job in this index | The job ends as `Failed` with `IndexBusy`; questions and settings work |
+| A folder goes away | `FolderMissing` with the source's number, once every other source is read. It is tried again every minute. A pause shows as `Paused`, with the source still in `missing` |
+| A source is renamed or a part left out during a reading | The reading goes on with the new settings |
+| The same during a look | The look ends as `Failed` with `SourceChanged`: start it again |
+| Two changes of one source at once | Both count |
+| The app ends | What was read is kept, except the last seconds. The files that were open have one of their three attempts less |
+| Three files hang at once | `Stuck`. Nothing ends such a thread, so it costs a processor until the app starts again |
+
+- A folder added during a long reading: `knowledge_stop`, wait for the end of `knowledge_watch`, look, then read again.
+- `left_waiting` counts the files that could not be read this time, such as one still being written. A later look and reading
+  take them.
+- What was taken out but not erased before the app ended is erased by a `Tidy` right after the next `knowledge_open`.
+- Before the app exits, call `knowledge_stop` and wait for the end of `knowledge_watch`. Then no file loses an attempt.
+- A file that crashes the process ends the app: it has no parent that starts it again, as `knowledge read` has.
+- Sources come within three seconds. When the model for meaning needs more than one, a first list by words alone comes with
+  `preliminary` set, and the final list replaces it: the numbers in the answer mean the last list. Only a large index that
+  is not in memory yet can take longer ([figures](#how-the-right-page-is-found)).
+- The model is a `TextSource`: `model_dir` in this process, or a server on this computer. `knowledge_model` tells before the
+  first question whether it would be refused, and gives a silent server ten seconds.
+- A failure is a kind, the number of a source and the model's own kind. It holds no name and no text, so it may be logged.
+- An excerpt and a page are text of a stranger: show them as plain text. Open a file only when `knowledge_file` says `may_open`,
+  else show its folder.
+- On Windows the computer stays awake while a job works, not while it rests.
+- A host with a logger keeps `kataglyphis_knowledge::LOG_TALKERS` off. They write parts of documents into it.
+- The web, Android and macOS have no index: each call fails as `Unsupported`.
+
+## How a file that breaks its reader is contained
+
+- Each file has a thread. A panic or ten seconds without a finished page costs that file; a slow one gets a second try alone.
+- The files being read stand in `in_progress` beside the index. What stands there at a start ended the program; after three times it is an error.
+- `knowledge read` starts its reader again after a crash.
+- A file that will not open stays `waiting`. After three in a row the source is given up until its folder can be listed again.
+
+## How the right page is found
+
+- Two lists, *papers* (at most 40 pages, outside mass folders) and *library*, take turns over five places. In one list a
+  contract drowns in manuals that say "contract" on every page.
+- With `--meaning`, each list also ranks its passages by their nearness to the question. Each list picks its own nearest
+  passages, and only among files a search may show.
+- Each list also takes the best page of the one file whose name or folder fits best.
+- Words, meaning and names count the same ([why](#why-the-names-are-a-third-list)). A page high in two of them comes first.
+- That page moves every other page of its list down by one place at most, however many files share a fitting name. The first two
+  papers and the first page of the library, as they would be without the names, stay among the five.
+- With `--meaning` a page that words and meaning both find counts twice. Three such papers push out a file that only its name
+  finds. It is then listed below the five, and the model does not see its text.
+- A word is searched with its endings, with `ss` and `ß`, with and without umlauts; an amount and a date in every common
+  spelling (`crates/knowledge/src/words.rs`).
+- In the library a word on more than a twentieth of the pages is left out, but never the two rarest.
+
+A search by meaning compares one bit per number first, for all passages, and then the 300 nearest points of each list with one
+byte per number.
+
+`a_search_among_three_million_passages` measures the speed. On 2026-12-29, with 3 million passages, 9 million points and
+800,000 file names in 21 GB, on a desktop PC (16 cores, NVMe drive, in WSL), words and meaning together took:
+
+| The index | A new question | The same one again |
+| --- | --- | --- |
+| Partly in memory | 0.5 to 1.6 s, once 4.6 s | 0.1 to 0.3 s |
+| Not in memory, as after a start of the computer | 9 and 23 s | 0.1 to 0.2 s |
+
+- The drive was busy with other work, so the second row is an upper bound.
+- The texts and points were made by chance, and a scripted model gave the question's point at once. A real one adds its time.
+- No smaller computer was measured yet.
+
+The constants stand at the top of `crates/knowledge/src/query.rs` and `crates/knowledge/src/store.rs`.
+
+## Tests
+
+`cargo test -p kataglyphis_knowledge -p kataglyphis_knowledge_cli`, and `cargo test -p oxidant --lib knowledge_host` for the
+bridge. The names say what breaks:
+`the_contract_stands_among_five_thousand_manual_pages`, `a_file_that_kills_the_program_is_given_up_and_its_neighbours_are_not`,
+`a_forgotten_word_is_in_no_byte_of_the_files`, `an_app_that_ends_in_the_middle_goes_on_where_it_was`,
+`a_model_writes_the_questions_and_the_program_prints_numbers_only`,
+`the_sign_test_is_exact_and_two_sided`.

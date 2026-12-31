@@ -272,7 +272,7 @@ pub(super) fn append_primitive(
     let base = build.positions.len() as u32;
     let pose = transform.map(Pose::new);
     append_vertices(build, vertices, pose.as_ref());
-    let masked = if table.masked(material) {
+    let masked = if table.lets_rays_through(material) {
         TRIANGLE_MASKED
     } else {
         0

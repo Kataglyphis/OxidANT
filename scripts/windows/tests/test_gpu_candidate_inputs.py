@@ -29,6 +29,11 @@ CHAIN_ORT = (
 )
 ONEDNN = (
     "dnnl.dll",
+    "licenses/third-party/onednn/LICENSE",
+    "licenses/third-party/onednn/THIRD-PARTY-PROGRAMS",
+)
+# The chain's own copy of those texts, which the hub wants beside the provider.
+CHAIN_ONEDNN_TEXTS = (
     "licenses/onednn/LICENSE",
     "licenses/onednn/THIRD-PARTY-PROGRAMS",
 )
@@ -104,7 +109,7 @@ class GpuPreflight(unittest.TestCase):
         self.lib.mkdir()
         for number, name in enumerate((*CHAIN_ORT, "dnnl.dll")):
             (self.bin / name).write_bytes(pe(0x8664, number))
-        for name in ONEDNN[1:]:
+        for name in CHAIN_ONEDNN_TEXTS:
             path = self.root / "onnx" / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("oneDNN fixture text", encoding="utf-8")
@@ -470,11 +475,11 @@ class GpuPreflight(unittest.TestCase):
             "licenses/onnxruntime/LICENSE": b"fixture license",
             "licenses/onnxruntime/ThirdPartyNotices.txt": b"fixture license",
             CRATE_TEXT: b"crate license",
+            **dict.fromkeys(ONEDNN[1:], b"oneDNN fixture text"),
         }
-        for name in (*CHAIN_ORT, *ONEDNN):
+        for name in (*CHAIN_ORT, "dnnl.dll"):
             if provider == "cuda" or name != "onnxruntime_providers_cuda.dll":
-                location = self.root / "onnx" if "/" in name else self.bin
-                files[name] = (location / name).read_bytes()
+                files[name] = (self.bin / name).read_bytes()
         for name, content in files.items():
             path = bundle / name
             path.parent.mkdir(parents=True, exist_ok=True)
