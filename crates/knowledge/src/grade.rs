@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use crate::doubt::Why;
 use crate::words::{fold, month, tokens};
 use crate::{Question, QuestionKind};
 
@@ -54,6 +55,9 @@ impl fmt::Display for Miss {
 pub struct Graded {
     /// Empty for a right answer.
     pub miss: Option<Miss>,
+    /// Why the program doubts it, whether it is right or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doubt: Option<Why>,
     /// Until the sources stood on the page, the first word, and the last one; the first is empty when no word came.
     pub sources_millis: u64,
     pub words_millis: Option<u64>,

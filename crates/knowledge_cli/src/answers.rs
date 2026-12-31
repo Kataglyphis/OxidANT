@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use kataglyphis_knowledge::{Expected, Graded, Measured, Miss, Question};
+use kataglyphis_knowledge::{
+    Expected, Graded, Measured, Miss, Question, QuestionKind, Unsure, Why,
+};
 
 /// Sources have to stand on the page by then, and the answer by its limit.
 const SOURCES_MILLIS: u64 = 3_000;
@@ -31,6 +33,23 @@ fn row(name: &str, replies: &[&Graded]) -> String {
     text + "\n"
 }
 
+/// How many right answers were doubted, and how many wrong ones. That nothing answers a question is no doubt.
+fn doubts(measured: &Measured) -> String {
+    let outcomes = measured.outcomes.iter();
+    let with_answer = outcomes.filter(|outcome| outcome.kind != QuestionKind::NoAnswer);
+    let replies = with_answer.filter_map(|outcome| outcome.reply.as_ref());
+    let (right, wrong): (Vec<_>, Vec<_>) = replies.partition(|reply| reply.miss.is_none());
+    let doubted = |replies: &[&Graded]| {
+        let doubted = replies.iter().filter(|reply| reply.doubt.is_some());
+        format!("{} of {}", doubted.count(), replies.len())
+    };
+    format!(
+        "in doubt: {} right answers, {} wrong ones\n",
+        doubted(&right),
+        doubted(&wrong)
+    )
+}
+
 /// The lines about the answers; none when no model was asked.
 pub fn summary(measured: &Measured) -> String {
     let outcomes = measured.outcomes.iter();
@@ -55,6 +74,7 @@ pub fn summary(measured: &Measured) -> String {
     for (miss, count) in misses {
         let _ = writeln!(text, "wrong, {miss}: {count}");
     }
+    text += &doubts(measured);
     let sources: Vec<u64> = all.iter().map(|reply| reply.sources_millis).collect();
     let answers = all.iter().map(|reply| reply.millis).collect();
     for (name, limit, taken) in [
@@ -71,6 +91,25 @@ pub fn summary(measured: &Measured) -> String {
         }
     }
     text
+}
+
+/// Why an answer is not certain, for a line of its own.
+fn reason(why: Why) -> &'static str {
+    match why {
+        Why::SaysSo => "it says so itself",
+        Why::NotInSources => "it states what no source holds",
+        Why::FromOrders => "it comes from an order to a model",
+        Why::OtherFits => "another place fits the question better",
+    }
+}
+
+/// What to read under an answer that is not certain.
+pub fn not_certain(unsure: &Unsure) -> String {
+    let mut text = format!("NOT CERTAIN, {}", reason(unsure.why));
+    if !unsure.missing.is_empty() {
+        let _ = write!(text, ": {}", unsure.missing.join(", "));
+    }
+    format!("{text}\n{}", unsure.text)
 }
 
 /// How the details begin about one answer.
@@ -92,6 +131,9 @@ pub fn detail(question: &Question, reply: &Graded, answer: &str) -> String {
     let said = answer.trim().replace('\n', "\n           ");
     let said = if said.is_empty() { "(nothing)" } else { &said };
     let _ = writeln!(text, "    said   {said}");
+    if let Some(why) = reply.doubt {
+        let _ = writeln!(text, "    doubt  {}", reason(why));
+    }
     let _ = writeln!(
         text,
         "    took   {}, {} tokens read, {} written",
