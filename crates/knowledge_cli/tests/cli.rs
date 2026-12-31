@@ -544,7 +544,9 @@ fn reading(dir: &Path) -> std::process::Child {
 /// Kills the program that `parent` started.
 fn kill_reader_of(parent: u32) {
     let mut system = sysinfo::System::new().unwrap();
-    system.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    // Only who started whom: with all the rest a busy PC takes longer than the reading does.
+    let only_parents = sysinfo::ProcessRefreshKind::nothing();
+    system.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, only_parents);
     let parent = Some(sysinfo::Pid::from_u32(parent));
     // Linux lists the parent's own threads as its children too.
     let readers = system.processes().values();
