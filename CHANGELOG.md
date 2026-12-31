@@ -18,8 +18,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `Answered::evidence`, and `KnowledgeEvent.evidence` for the app: the lines of each source an answer comes from, by rules and
   without a model ([how](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/knowledge.md#the-line-behind-an-answer-and-the-doubt)).
 - `Answered::unsure` and `KnowledgeEvent.unsure`: that an answer is not certain, why, and the files that fit best, with a text
-  that replaces the guess. Of 581 right recorded answers 18 are doubted, of 234 wrong or partly wrong ones 105; in 70 of these the
-  model itself had said that it found nothing.
+  that replaces the guess. A number, a date or a person ("Herr Falk") that no source names is one reason. On 76 new questions
+  2 of 149 right answers are doubted and 24 of 60 wrong or partly wrong ones; in 14 of these the model itself had said that it
+  found nothing.
+- `knowledge ask` prints those lines under the answer, or `NOT CERTAIN` with the reason. `knowledge measure --answers` counts how
+  many right and how many wrong answers are in doubt.
 - The older fields keep their meaning, and an app that reads only those shows what it showed before.
 
 ### Fixed (2026-12-31, erasing keeps nobody waiting)

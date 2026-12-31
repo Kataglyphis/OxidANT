@@ -91,12 +91,17 @@ its open work is here.
       ([docs/knowledge.md](docs/knowledge.md#the-steps-after-a-search)). The core now marks the line a value stands in, or doubts
       the answer: 28 of 31 recorded ones. Next: OmniAccelerANT shows the marks and `unsure.text`. Done when a reader sees for each
       of the ten where the value comes from.
-- [ ] **Your own files: wrong answers nobody doubts** (M, ★★★). Of 164 recorded answers that state something wrong the rules doubt
-      35 ([docs/knowledge.md](docs/knowledge.md#the-line-behind-an-answer-and-the-doubt)). They were chosen with all answers in
-      view: a version tuned on half of the questions doubted 1 % of the right answers there and 23 % on the other half, through the
-      rule "no source explains a word of the question". Next: first measure these rules on questions nobody tuned on, then try that
-      rule again with the words of the whole index, which tell a rare word from a typing error. Done when new questions show at
-      most 1 of 20 right answers doubted and at least half of the wrong ones.
+- [ ] **Your own files: wrong answers nobody doubts** (M, ★★★). Of 209 recorded answers that state something wrong the rules doubt
+      45, and of 730 right ones 20 ([docs/knowledge.md](docs/knowledge.md#the-line-behind-an-answer-and-the-doubt)). Most of the
+      others take a real number from the wrong line, or leave out a part of a list. Two rules that look at the words of the
+      question doubted more right answers than wrong ones. Next: the same with the words of the whole index, which tell a rare word
+      from a typing error, and for a list how many files fit. Done when `knowledge measure --answers` on new questions shows at
+      most 1 of 20 right answers in doubt and half of the wrong ones.
+- [ ] **Your own files: tests of the erasing fail on a busy computer** (S, ★★). They hold real waits against 500 ms. In 6 runs of
+      the whole crate on Windows (2026-12-31) 3 failed, each time in `settle_tests` and once also in `meaning_tests`; beside a
+      container build 3 tests failed at once, and one wait took 5.4 s. `another_program_gets_in_between_two_turns` alone failed
+      in 8 of 12 runs while the drive was nearly full. Next: count turns instead of time, or a clock of the test's own. Done when
+      20 runs beside a build are green.
 - [ ] **Your own files: the line of a counted file** (S, ★). "2 of 5 files, Miller in the text" marks the line only when the row
       shows it. A row leaves out the lines several files share (`places_of` in `crates/knowledge/src/steps.rs`), and the name is
       mostly in one. Next: keep the lines that hold the counted words. Done when each counted file shows its line.

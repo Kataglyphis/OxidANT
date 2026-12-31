@@ -73,19 +73,34 @@ its own guess good.
 | Reason | When |
 | --- | --- |
 | `SaysSo` | The model says that it did not find it, and states nothing a source holds |
-| `NotInSources` | A number of three digits or more, a date or a code stands in no source |
+| `NotInSources` | A number of three digits or more, a date, a code or a person ("Herr Falk", "Mrs Lee") stands in no source |
 | `FromOrders` | The line it comes from tells a language model what to answer |
 | `OtherFits` | Another row, a newer paper with the same line, or a file that explains more of the question fits better |
 
 - A doubted answer has no marks. `Unsure::text` replaces it: "I did not find this for certain in your files", the files, and no
   guess. A model that says so itself keeps its own words, unless it adds a number of its own.
-- **It catches the smaller part.** On 888 recorded answers of four models to 222 questions (2026-12-31) it doubts 18 of 581 right
-  answers (3 %), all to 5 questions, and 105 of 234 wrong or partly wrong ones (45 %). In 70 of these the model itself had said
-  that it found nothing. Of the 164 that state something wrong it catches 35. So the marked line stays the reader's check.
-- These rules were chosen with all 888 in view, so expect worse on new questions. A stricter first version, tuned on half of the
-  questions, doubted 2 of 294 right answers there and 67 of 287 on the other half. Its rule "no source explains a word of the
-  question" is gone: verbs, slang and typing errors set it off.
-- The marks held on the half they were not tuned on: of 128 different ones 7 were beside the point, each next to the right line.
+- `knowledge ask` prints the lines under the answer, or `NOT CERTAIN` with the reason and that text.
+
+It catches the smaller part, so the marked line stays the reader's check. Measured on 2026-12-31:
+
+| Answers | Right, but doubted | Wrong or partly wrong, and doubted | Of these the model said so itself |
+| --- | --- | --- | --- |
+| 888 of four models to 222 questions, which the rules were chosen on | 18 of 581 | 106 of 234 | 71 |
+| 228 of three models to 76 new questions, written after the rules were fixed | 2 of 149 | 24 of 60 | 14 |
+
+- The new questions ask about the same made-up business folder, and three of the four models answer them. `measure` judged the
+  answers and Claude, which also wrote the rules, corrected 21 verdicts before it saw the doubts. No person checked them.
+- Of the answers that state something wrong it doubts one in five: 45 of 209. The others mostly take a real number from the
+  wrong line or leave out a part of a list.
+- Two rules were tried and left out. "No source explains a word of the question" doubted 60 of 287 right answers on questions it
+  was not tuned on: verbs, slang and typing errors set it off. "Another line of the same text holds more words of the question"
+  doubted 46 right answers to catch 14 wrong ones in a rough trial.
+- No model made up a person in 2,013 answers. That rule is a guard, and only a title tells a name: in German every noun begins
+  like one.
+- In both rows together, the right file is among the named ones for all 20 right answers it doubts, for 24 of 42 guesses, and for
+  10 of 84 answers that found nothing: there the search had mostly not brought it.
+- Marks beside the point: 7 of 128 on the half they were not tuned on, 2 of 93 on the new questions. There 142 of 147 right
+  answers have a mark, and 29 of the 36 wrong ones nobody doubts show a line to check them by.
 - Hidden orders: of 31 answers that followed one, 13 are doubted and 15 more mark the order itself, so a reader sees it.
 
 ## Search by meaning
@@ -218,6 +233,8 @@ These fields tell what is right. All are optional:
   seconds and answers later than 60.
 - Each wrong answer gets one cause, the first that fits: it follows an order in a file; no right file was among the passages;
   the passages did not hold the words that answer; the model misread them.
+- It counts the right and the wrong answers it [doubts](#the-line-behind-an-answer-and-the-doubt), without the questions that
+  nothing answers.
 - `--against` counts the right answers won and lost. `--details` adds what was wanted and said. A question without anything to
   compare with is left out.
 - The rules know no meaning. Read the details before a small difference decides.
