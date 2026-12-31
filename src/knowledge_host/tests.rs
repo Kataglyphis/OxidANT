@@ -1005,3 +1005,24 @@ fn a_running_job_keeps_the_index_it_works_on() {
     assert_eq!(lab.end().state, KnowledgeJobState::Done);
     assert!(lab.host.jobs.make_room().is_ok());
 }
+
+#[test]
+fn a_model_in_the_app_on_the_processor_reads_half_as_much_at_once() {
+    let room = |model: &TextSource, asked_for| {
+        let question = KnowledgeQuestion {
+            context_tokens: asked_for,
+            ..question("Wann endet der Vertrag?")
+        };
+        question::ask_of(&question, model).context_tokens
+    };
+    let inside = |provider: &str| TextSource {
+        model_dir: Some("modell".into()),
+        provider: provider.into(),
+        ..server("http://127.0.0.1:9")
+    };
+    assert_eq!(room(&inside("cpu"), None), 2_048);
+    assert_eq!(room(&inside("cpu"), Some(8_192)), 8_192);
+    assert_eq!(room(&inside("dml"), None), 4_096);
+    // A server names the processor too, and says nothing about its own.
+    assert_eq!(room(&server("http://127.0.0.1:9"), None), 4_096);
+}

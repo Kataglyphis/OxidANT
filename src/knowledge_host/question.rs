@@ -28,8 +28,17 @@ const LOOK_AGAIN: Duration = Duration::from_millis(50);
 /// Gets the events of an answer; `false` when nobody listens any more.
 pub(crate) type Listener = Box<dyn Fn(KnowledgeEvent) -> bool + Send + Sync>;
 
-fn ask_of(question: &KnowledgeQuestion) -> Ask {
+/// A small model on the processor reads half the text in half the time, and had as many of 165 questions right with it.
+const ROOM_ON_THE_PROCESSOR: u32 = 2_048;
+
+pub(super) fn ask_of(question: &KnowledgeQuestion, model: &TextSource) -> Ask {
     let defaults = Ask::default();
+    let on_the_processor = model.model_dir.is_some() && model.provider == "cpu";
+    let room = if on_the_processor {
+        ROOM_ON_THE_PROCESSOR
+    } else {
+        defaults.context_tokens
+    };
     Ask {
         question: question.question.clone(),
         before: question.before.as_ref().map(|turn| Turn {
@@ -42,7 +51,7 @@ fn ask_of(question: &KnowledgeQuestion) -> Ask {
             KnowledgeLanguage::German => Language::German,
             KnowledgeLanguage::English => Language::English,
         },
-        context_tokens: question.context_tokens.unwrap_or(defaults.context_tokens),
+        context_tokens: question.context_tokens.unwrap_or(room),
         max_new_tokens: question.max_new_tokens.unwrap_or(defaults.max_new_tokens),
         // From here on, so that the loading of a model is in it.
         until: Instant::now().checked_add(ANSWER_TIME),
@@ -106,7 +115,7 @@ impl Host {
                     cancel.cancel();
                 }
             };
-            let ask = ask_of(&question);
+            let ask = ask_of(&question, &model);
             let last = guarded(|| Ok(self.last_word(&ask, &model, &cancel, &mut emit)));
             emit(last.unwrap_or_else(flat::failed));
         });

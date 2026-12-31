@@ -416,6 +416,9 @@ present state to its end, also for a page that is opened later. The functions th
   `knowledge_watch` shows one that follows a job only when it fails, and until then how that job ended.
 - Before the app exits, call `knowledge_stop` and wait for the end of `knowledge_watch`. Then no file loses an attempt.
 - A file that crashes the process ends the app: it has no parent that starts it again, as `knowledge read` has.
+- A model that runs in the app on the processor gets at most 2,048 tokens at once, any other 4,096. With long sources the
+  first word of Qwen3-0.6B comes after about 4 seconds instead of 6 to 9, and 109 of 165 questions were right with both
+  (2026-12-31).
 - Sources come within three seconds. When the model for meaning needs more than one, a first list by words alone comes with
   `preliminary` set, and the final list replaces it: the numbers in the answer mean the last list. Only a large index that
   is not in memory yet can take longer ([figures](#how-the-right-page-is-found)).

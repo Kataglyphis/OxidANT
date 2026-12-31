@@ -63,10 +63,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - A count and a reading say that they are done before the erasing begins. `Knowledge::look` erases nothing any more: a program
   in Rust calls `settle` after it.
 
+### Changed (2026-12-31, less to read for a model on the processor)
+
+- A model that runs in the app on the processor reads at most 2,048 tokens at once, so that the first word comes in about half
+  the time. `KnowledgeQuestion.context_tokens` still decides when it is set.
+
 ### Fixed (2026-12-31, source numbers in round brackets)
 
 - `(Quelle 1)` and `(Source 1)` in an answer become the source number `[1]`. Such a note in a document counts for nothing, also
   with signs in it that nobody sees or with wide brackets.
+- After a question without an answer the model no longer gets an empty message, but the sentence that there was none.
 
 ### Added (2026-12-31, steps after a search)
 

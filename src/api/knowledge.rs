@@ -379,7 +379,7 @@ pub struct KnowledgeQuestion {
     /// For a question that goes on: "And when does it end?".
     pub before: Option<KnowledgeTurn>,
     pub language: KnowledgeLanguage,
-    /// What the model can hold, the answer included; 4096 when empty.
+    /// What the model can hold, the answer included. When empty: 2048 for a model in the app on the processor, else 4096.
     pub context_tokens: Option<u32>,
     /// 300 when empty.
     pub max_new_tokens: Option<u32>,

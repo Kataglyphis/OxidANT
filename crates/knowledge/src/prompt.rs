@@ -347,13 +347,20 @@ pub(crate) fn ask_for_words(said: &str, ask: &Ask, found: &Found) -> [ChatMessag
     ]
 }
 
-fn turn_messages(turn: &Turn) -> [ChatMessage; 2] {
+fn turn_messages(turn: &Turn, german: bool) -> [ChatMessage; 2] {
     let short = |text: &str| text.chars().take(TURN_CHARS).collect::<String>();
     // Its numbers belonged to other sources.
-    let answer = CITATION_SHAPES.replace_all(&turn.answer, "");
+    let mut answer = neutralize(&short(&CITATION_SHAPES.replace_all(&turn.answer, "")));
+    // Some servers refuse an empty message, and a model may go on with it.
+    if answer.trim().is_empty() {
+        answer = match german {
+            true => "Darauf gab es keine Antwort.".into(),
+            false => "There was no answer to that.".into(),
+        };
+    }
     [
         ChatMessage::user(neutralize(&short(&turn.question))),
-        ChatMessage::new("assistant", neutralize(&short(&answer))),
+        ChatMessage::new("assistant", answer),
     ]
 }
 
@@ -390,7 +397,7 @@ fn messages(ask: &Ask, found: &Found, sources: &str, german: bool) -> Vec<ChatMe
     let mut messages = vec![ChatMessage::new("system", rules)];
     // The old answer would be read as a source; where the steps know the question before, that is enough.
     let turn = ask.before.iter().filter(|_| found.aim.linked.is_none());
-    messages.extend(turn.flat_map(turn_messages));
+    messages.extend(turn.flat_map(|turn| turn_messages(turn, german)));
     messages.push(ChatMessage::user(format!(
         "{}\n\n{word}: {question}{}",
         fence(sources),
@@ -744,6 +751,29 @@ mod tests {
             fit(&ask(&prose.repeat(20)), &found, None),
             Err(KnowledgeError::NothingFits)
         );
+    }
+
+    #[test]
+    fn a_question_before_without_an_answer_leaves_no_empty_message() {
+        let found = found(vec![place("x.pdf", "Der Vertrag endet am 3. Mai.")]);
+        for (question, said) in [
+            ("Wann endet der Vertrag?", "Darauf gab es keine Antwort."),
+            (
+                "When does the contract end?",
+                "There was no answer to that.",
+            ),
+        ] {
+            let ask = Ask {
+                before: Some(Turn {
+                    question: question.into(),
+                    answer: " [1]".into(),
+                    ..Turn::default()
+                }),
+                ..ask(question)
+            };
+            let messages = fit(&ask, &found, None).unwrap().messages;
+            assert_eq!(messages[2].content, said);
+        }
     }
 
     #[test]
