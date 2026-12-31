@@ -485,7 +485,7 @@ The Linux lanes' *Run benchmarks* step (`ci-container-steps.sh bench`) fetches t
 `[[bench]]` targets: `cargo bench --workspace --locked --bench '*'`, since `--benches` also runs every library's
 unit tests. It runs in the *Benchmarks* job, on its own runner with its own sccache key (`<arch>-bench`). The
 bench profile builds every dependency with `panic=unwind`, unlike the release build's `abort`, and the build
-job's 1.5 GB cache evicted those entries. The hub's `bench-history` action then puts the table in the run's
+job's cache evicted those entries. The hub's `bench-history` action then puts the table in the run's
 summary, each mean against the median of the default branch's last 20 runs on that arch. Its keys are
 `criterion-x64` and `criterion-arm64` (artifacts `bench-history-criterion-<arch>`, kept 90 days). More than
 25 % slower warns. A gated mean that doubles fails the lane once 3 earlier runs exist, and such a run is

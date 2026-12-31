@@ -43,6 +43,8 @@ env:
   # Full debug info and incremental caches filled the disk (run 51123040261).
   CONTAINER_ENV: >-
     -e CARGO_TERM_COLOR=always -e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_DEV_DEBUG=line-tables-only
+  # One build job compiles 1213 crates, about 2 GB; at 1500M only the last 935 stayed and no run had a hit (run 53008328870).
+  CARGO_CACHE_SIZE: 2500M
 
 jobs:
   build:
@@ -85,6 +87,7 @@ jobs:
         uses: ./.github/actions/cargo-cache
         with:
           key: ${{ inputs.arch }}-cargo
+          size: ${{ env.CARGO_CACHE_SIZE }}
 
       # Each container step below reproduces by hand as `bash scripts/linux/ci-container-steps.sh <step>` in the family image.
 
@@ -290,6 +293,7 @@ jobs:
         uses: ./.github/actions/cargo-cache
         with:
           key: ${{ inputs.arch }}-cargo
+          size: ${{ env.CARGO_CACHE_SIZE }}
 
       - name: Run coverage
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
@@ -307,7 +311,7 @@ jobs:
             tarpaulin-report.html
             cobertura.xml
 
-  # Its own runner and sccache: the bench profile builds dependencies with panic=unwind, which the build job's 1.5 GB cache always evicted.
+  # Its own runner and sccache: the bench profile builds dependencies with panic=unwind, which the build job's cache always evicted.
   bench:
     name: Benchmarks (${{ inputs.arch }})
     if: inputs.full
