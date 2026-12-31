@@ -5,7 +5,6 @@ use std::ops::Range;
 
 use crate::answer::{AnswerFilter, Ask};
 use crate::carry::{Source, Spot};
-use crate::days;
 use crate::doubt::{declining, Case, Doubt, Why};
 use crate::evidence::{lines_with, shown, Evidence};
 use crate::prompt::{day, orders, today};
@@ -30,16 +29,6 @@ pub struct Unsure {
 fn source(place: &Place) -> Source {
     let out: Vec<Range<usize>> = orders(&place.text);
     Source::of(&place.file.path.replace('/', " / "), &place.text, &out)
-}
-
-/// The day a place is about, for an order in time.
-fn day_of(place: &Place) -> [u32; 3] {
-    let path = &place.file.path;
-    let name = path.rsplit('/').next().unwrap_or(path);
-    let written = days::in_name(name).or_else(|| days::in_text(&place.text));
-    written
-        .unwrap_or_else(|| days::Day::of_time(place.file.mtime_ns))
-        .last()
 }
 
 fn evidence(places: &[Place], sources: &[Source], spots: &[Spot]) -> Vec<Evidence> {
@@ -72,10 +61,8 @@ pub(crate) fn check(
     let case = Case {
         question: &ask.question,
         before: before.unwrap_or_default(),
-        need: found.aim.need,
         told: days_told.join(" "),
         sources: places.iter().map(source).collect(),
-        days: places.iter().map(day_of).collect(),
     };
     let (spots, doubt) = case.judge(answer);
     match doubt {
@@ -96,8 +83,7 @@ pub(crate) fn check(
 /// `own` is what the answer itself says of not finding it.
 fn unsure(ask: &Ask, found: &Found, places: &[Place], own: &str, doubt: Doubt) -> Unsure {
     let mut files = HashSet::new();
-    let ranking = doubt.rival.into_iter().chain(0..places.len());
-    let best: Vec<usize> = ranking
+    let best: Vec<usize> = (0..places.len())
         .filter(|at| files.insert(places[*at].file.id))
         .take(BEST_FILES)
         .collect();

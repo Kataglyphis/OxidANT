@@ -99,7 +99,6 @@ fn reason(why: Why) -> &'static str {
         Why::SaysSo => "it says so itself",
         Why::NotInSources => "it states what no source holds",
         Why::FromOrders => "it comes from an order to a model",
-        Why::OtherFits => "another place fits the question better",
     }
 }
 

@@ -26,7 +26,6 @@ mod digits;
 mod doubt;
 #[cfg(test)]
 mod doubt_tests;
-mod elsewhere;
 mod error;
 mod evidence;
 #[cfg(test)]
@@ -69,7 +68,6 @@ mod reach_tests;
 mod read;
 #[cfg(test)]
 mod read_tests;
-mod rows;
 #[cfg(test)]
 mod scale_tests;
 mod settle;

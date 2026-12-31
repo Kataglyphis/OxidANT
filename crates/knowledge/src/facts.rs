@@ -278,6 +278,9 @@ pub(crate) fn facts(text: &str) -> Vec<Fact> {
             let cells = found.as_str().split(|c: char| !c.is_ascii_digit());
             values.extend(cells.map(number));
         }
+        // Behind a count or the number of a name: "2 689,00 €" of two tents, "Corvex 14 949,00 EUR".
+        let behind = found.as_str().split_once(' ');
+        values.extend(behind.map(|(_, amount)| number(amount)));
         values.extend(long_number(found.as_str()));
         facts.push(Fact {
             range: found.range(),
@@ -328,18 +331,6 @@ fn small_number(word: &str) -> Option<&'static str> {
 }
 
 impl Value {
-    /// The year it names.
-    pub(crate) fn year(&self) -> Option<u32> {
-        match self {
-            Self::Day { year, .. } => *year,
-            Self::Month { year, .. } => Some(*year),
-            Self::Number { whole, fraction } if whole.len() == 4 && fraction.is_empty() => {
-                read(whole).filter(|year| (1900..=2100).contains(year))
-            }
-            _ => None,
-        }
-    }
-
     /// Whether `self`, said in an answer, is what `other` says in a source.
     pub(crate) fn is(&self, other: &Self) -> bool {
         match (self, other) {
@@ -361,7 +352,7 @@ impl Value {
                     month: other_month,
                     ..
                 },
-            ) => Some(*year) == *other_year && month == other_month,
+            ) => month == other_month && other_year.is_none_or(|other| other == *year),
             (
                 Self::Number { whole, fraction },
                 Self::Number {

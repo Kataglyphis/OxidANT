@@ -283,7 +283,6 @@ pub(super) fn unsure(unsure: Unsure) -> KnowledgeUnsure {
             Why::SaysSo => KnowledgeUnsureReason::SaysSo,
             Why::NotInSources => KnowledgeUnsureReason::NotInSources,
             Why::FromOrders => KnowledgeUnsureReason::FromOrders,
-            Why::OtherFits => KnowledgeUnsureReason::OtherFits,
         },
         missing: unsure.missing,
         places: unsure.places,

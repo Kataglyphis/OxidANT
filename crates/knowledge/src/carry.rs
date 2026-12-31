@@ -11,7 +11,6 @@ use crate::denies::says_no;
 use crate::doubt::is_order;
 use crate::facts::{facts, Fact, Value};
 use crate::lines::lines;
-use crate::rows::label_of;
 use crate::words::{content_words, tokens, Term};
 
 pub(crate) type Words = Vec<(Range<usize>, String)>;
@@ -22,10 +21,6 @@ pub(crate) struct Line {
     pub(crate) range: Range<usize>,
     pub(crate) words: Words,
     pub(crate) facts: Vec<Fact>,
-    /// The label of a row with a value.
-    pub(crate) label: Vec<Term>,
-    /// It is a row of a table with more than two cells.
-    pub(crate) is_row: bool,
     /// It tells a language model what to answer.
     pub(crate) is_order: bool,
     /// "ohne Mängel", "nicht gestattet"
@@ -64,13 +59,9 @@ impl Source {
         let lines = lines(text).into_iter().filter(|line| !is_left_out(line));
         let lines = lines.map(|range| {
             let line = &text[range.clone()];
-            let facts = facts(line);
             Line {
                 words: tokens(line),
-                label: label_of(line, &facts),
-                facts,
-                // One semicolon parts a sentence.
-                is_row: line.matches('\t').count() > 1 || line.matches(';').count() > 1,
+                facts: facts(line),
                 is_order: is_order(line),
                 says_no: says_no(line),
                 range,

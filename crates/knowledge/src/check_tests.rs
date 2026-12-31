@@ -1,5 +1,7 @@
 //! What a page gets beside an answer about real files.
 
+use std::collections::HashSet;
+
 use kataglyphis_text::CancelToken;
 
 use crate::check::{check, told, Unsure};
@@ -109,30 +111,20 @@ fn a_refusal_keeps_its_own_words_unless_it_guesses_too() {
 }
 
 #[test]
-fn the_file_that_fits_better_comes_first_and_each_file_once() {
+fn a_doubt_names_each_file_once_and_at_most_three() {
+    let long = "Die Wartung der Heizung macht der Monteur im Keller.\n".repeat(120);
     let lab = read(&[
-        ("Miete/Brief 2024-04.txt", "Die Kaltmiete beträgt 780 Euro."),
-        ("Miete/Brief 2026-04.txt", "Die Kaltmiete beträgt 820 Euro."),
+        ("Heizung.txt", &long),
+        ("Wartung a.txt", "Die Wartung der Heizung war im Mai."),
+        ("Wartung b.txt", "Die Wartung der Heizung war im Juni."),
+        ("Wartung c.txt", "Die Wartung der Heizung war im Juli."),
     ]);
-    let question = "Wie hoch ist die Kaltmiete?";
-    let found = lab.knowledge.find(question, None).unwrap();
-    let number = |name: &str| {
-        let at = found
-            .places
-            .iter()
-            .position(|place| place.file.path.contains(name));
-        u32::try_from(at.unwrap() + 1).unwrap()
-    };
-    let (old, new) = (number("2024"), number("2026"));
-    let answer = format!("Sie beträgt 780 Euro [{old}].");
-    let (_, evidence, unsure) = checked(&lab, question, &answer);
-    let unsure = unsure.unwrap();
-    assert_eq!(
-        (unsure.why, unsure.places),
-        (Why::OtherFits, vec![new, old])
-    );
-    // The line of the older letter holds the number, and a mark would vouch for it.
-    assert_eq!(evidence, []);
+    let question = "Was kostet die Wartung der Heizung?";
+    let (found, _, unsure) = checked(&lab, question, "Sie kostet 219,00 Euro [1].");
+    let places = unsure.unwrap().places;
+    let file = |place: &u32| &found.places[*place as usize - 1].file.path;
+    let files: HashSet<_> = places.iter().map(file).collect();
+    assert_eq!((places[0], places.len(), files.len()), (1, 3, 3));
 }
 
 #[test]

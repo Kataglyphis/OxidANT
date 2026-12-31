@@ -7,6 +7,7 @@ use regex::Regex;
 
 use crate::carry::{holds, Source, Statement};
 use crate::cues::Said;
+use crate::doubt::declines;
 use crate::words::{content_words, Term};
 
 // The patterns are fixed; the tests below compile them.
@@ -31,6 +32,12 @@ static NO: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
+static REASON: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(
+        r"(?i),?\s(?:as|since|because|according to|da|weil|denn|wie|laut|gemäß|car|comme|selon|puisque)\s",
+    )
+});
+
 pub(crate) fn says_no(text: &str) -> bool {
     NO.is_match(text)
 }
@@ -45,9 +52,17 @@ fn is_of_the_matter(text: &str) -> bool {
     says_no(text) && !is_of_papers(text)
 }
 
+/// "Smoking is not allowed" of "Smoking is not allowed, as the house rules state"; all of `text` when its reason is that
+/// nothing was found.
+fn without_reason(text: &str) -> &str {
+    let reason = REASON.find(text).map(|found| text.split_at(found.start()));
+    let told = reason.filter(|(_, reason)| !declines(reason));
+    told.map_or(text, |(told, _)| told)
+}
+
 /// Whether a line of a source says no to the same thing as `statement`.
 pub(crate) fn is_denied_too(statement: &Statement, sources: &[Source]) -> bool {
-    if !is_of_the_matter(&statement.text) {
+    if !is_of_the_matter(without_reason(&statement.text)) {
         return false;
     }
     let said = Said::of(&statement.text);

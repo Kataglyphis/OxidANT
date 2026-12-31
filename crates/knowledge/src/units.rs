@@ -29,7 +29,7 @@ static TIME: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// Whether `behind`, the text behind a number, begins with a unit of money or of size: "1950 Euro" is no year.
-pub(crate) fn is_amount(behind: &str) -> bool {
+fn is_amount(behind: &str) -> bool {
     AMOUNT.is_match(behind)
 }
 
@@ -59,6 +59,23 @@ pub(crate) fn measured(fact: &Fact, text: &str) -> Option<Fact> {
     }
     let range = fact.range.clone();
     Some(Fact { range, values })
+}
+
+/// An amount in cents.
+fn cents(fact: &Fact) -> Option<u64> {
+    match &fact.values[0] {
+        Value::Number { whole, fraction } if fraction.len() <= 2 => {
+            format!("0{whole}{fraction:0<2}").parse().ok()
+        }
+        _ => None,
+    }
+}
+
+/// Whether `fact` is the sum of `parts`: "417,00 € (365,00 € und 52,00 €)".
+pub(crate) fn is_sum(fact: &Fact, parts: &[&Fact]) -> bool {
+    let mut parts = parts.iter();
+    let sum = parts.try_fold(0u64, |sum, part| sum.checked_add(cents(part)?));
+    sum.is_some() && sum == cents(fact)
 }
 
 #[cfg(test)]

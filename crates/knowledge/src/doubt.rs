@@ -1,62 +1,19 @@
 //! Whether an answer is carried by its sources, by rules and without asking the model: it would find its own guess good.
 
-use std::cmp::Ordering;
-use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use crate::carry::{
-    carriers, holds, is_same, is_telling, statements, Line, News, Source, Spot, Statement,
-};
-use crate::cues::{self, Said};
+use crate::carry::{holds, is_same, is_telling, statements, Source, Spot, Statement};
 use crate::denies::{is_denied_too, is_of_papers};
 use crate::evidence::lines_of;
 use crate::facts::{facts, number, Fact, Value};
 use crate::grade::DECLINES;
 use crate::people::people;
-use crate::plan::Need;
 use crate::prompt::reads_like_orders;
-use crate::units::measured;
-use crate::words::{content_words, tokens, Term};
-
-/// The words of `question` that are more than grammar, but for its times: those are values.
-fn things(question: &str) -> Vec<Term> {
-    let said = Said::of(question);
-    let is_left_out = |word: &str| {
-        said.is_filler(word)
-            || cues::month_of(word).is_some()
-            || word.contains(|c: char| c.is_ascii_digit())
-    };
-    let words = content_words(question, &is_left_out).into_iter();
-    let terms = words.map(|(term, _)| term);
-    terms.filter(|term| term.length() > 2).collect()
-}
-
-/// So much of what the sources explain of a question those behind an answer have to explain. With 0.6 the rules doubt 3 of
-/// 149 right answers instead of 1, to catch one more of 60 wrong ones.
-const EXPLAINED: f64 = 0.4;
-
-/// How well a source tells what a word asks for: by its name, by its text, or not at all.
-pub(crate) fn level(source: &Source, term: &Term) -> u8 {
-    /// "Chipnummer": a source writes "Chip" and the number.
-    const TAILS: &str = "nummer preis kosten betrag datum hohe name frist gebuhr zeit";
-    let own = &term.spellings[0];
-    let mut tails = TAILS.split(' ').filter(|_| own.len() == 1);
-    let short = tails.find_map(|tail| own[0].strip_suffix(tail));
-    let begins = |head: &str| {
-        let lines = source.lines.iter().map(|line| &line.words);
-        let mut words = lines.chain([&source.head]).flatten();
-        words.any(|(_, word)| word.starts_with(head))
-    };
-    if holds(&source.head, term) {
-        2
-    } else {
-        let is_said = source.explains(term) || short.is_some_and(|s| s.len() > 2 && begins(s));
-        u8::from(is_said)
-    }
-}
+use crate::units::{is_sum, measured};
+use crate::words::{content_words, tokens};
 
 /// Why it is not certain that an answer is right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -68,8 +25,6 @@ pub enum Why {
     NotInSources,
     /// The line it comes from does not tell a reader something, but a language model what to answer.
     FromOrders,
-    /// Another line or another file fits the question better than the one the answer comes from.
-    OtherFits,
 }
 
 /// A doubt, before its files are chosen.
@@ -78,8 +33,6 @@ pub(crate) struct Doubt {
     pub(crate) why: Why,
     /// The values of the answer that stand nowhere, as it writes them.
     pub(crate) missing: Vec<String>,
-    /// The source that fits better, from 0.
-    pub(crate) rival: Option<usize>,
 }
 
 /// A question with its sources: all that an answer is checked against.
@@ -87,12 +40,9 @@ pub(crate) struct Case<'a> {
     pub(crate) question: &'a str,
     /// The question before, for one that goes on.
     pub(crate) before: &'a str,
-    pub(crate) need: Need,
     /// The days of today and of the files, which the model was told and no text holds.
     pub(crate) told: String,
     pub(crate) sources: Vec<Source>,
-    /// The day each source is about.
-    pub(crate) days: Vec<[u32; 3]>,
 }
 
 // The pattern is fixed; the tests below compile it.
@@ -145,7 +95,7 @@ static CONFIRMS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^\W*(?:ja|yes|oui|genau|stimmt|richtig|correct|right|exact\w*)\b").unwrap()
 });
 
-fn declines(text: &str) -> bool {
+pub(crate) fn declines(text: &str) -> bool {
     DECLINES.is_match(text) || DECLINES_TOO.is_match(text)
 }
 
@@ -183,50 +133,23 @@ impl Case<'_> {
         let said = statements(answer);
         let lines_of = |statement| lines_of(statement, &whole, &self.sources);
         let lines: Vec<Vec<Spot>> = said.iter().map(lines_of).collect();
-        let doubt = self.doubt(answer, &said, &lines);
+        let doubt = self.doubt(&said, &lines);
         (lines.concat(), doubt)
     }
 
-    fn doubt(&self, answer: &str, said: &[Statement], lines: &[Vec<Spot>]) -> Option<Doubt> {
-        let doubt = |why, missing| Doubt {
-            why,
-            missing,
-            rival: None,
+    fn doubt(&self, said: &[Statement], lines: &[Vec<Spot>]) -> Option<Doubt> {
+        let missing = self.made_up(said);
+        let is_order = |spot: &Spot| self.sources[spot.source].lines[spot.line].is_order;
+        let why = if self.says_so(said, lines) {
+            Why::SaysSo
+        } else if !missing.is_empty() {
+            Why::NotInSources
+        } else if lines.iter().flatten().any(is_order) {
+            Why::FromOrders
+        } else {
+            return None;
         };
-        let made_up = self.made_up(said);
-        if self.says_so(said, lines) {
-            return Some(doubt(Why::SaysSo, made_up));
-        }
-        if !made_up.is_empty() {
-            return Some(doubt(Why::NotInSources, made_up));
-        }
-        let is_order = |spot: &Spot| {
-            let source = &self.sources[spot.source];
-            source.lines[spot.line].is_order
-        };
-        if lines.iter().flatten().any(is_order) {
-            return Some(doubt(Why::FromOrders, Vec::new()));
-        }
-        let things = things(self.question);
-        if let Some(rival) = self.taken_elsewhere(said, lines, &things) {
-            return Some(Doubt {
-                rival: Some(rival),
-                ..doubt(Why::OtherFits, Vec::new())
-            });
-        }
-        if let Some(rival) = self.beside_the_row(said) {
-            return Some(Doubt {
-                rival: Some(rival),
-                ..doubt(Why::OtherFits, Vec::new())
-            });
-        }
-        if self.is_of_later_years(lines) {
-            return Some(doubt(Why::OtherFits, Vec::new()));
-        }
-        self.rival(answer, said, lines, &things).map(|rival| Doubt {
-            rival: Some(rival),
-            ..doubt(Why::OtherFits, Vec::new())
-        })
+        Some(Doubt { why, missing })
     }
 
     /// An answer that only says what it did not find; "he gets no money, but twelve glasses" says more.
@@ -278,9 +201,12 @@ impl Case<'_> {
             };
             // Beside a known value a small one may be reckoned from it.
             let is_reckoned = values.iter().any(|fact| is_in(&known, fact));
+            let amounts = values.iter().filter(|fact| is_in(&known, fact));
+            let amounts = amounts.filter(|fact| measured(fact, &statement.text).is_some());
+            let amounts: Vec<&Fact> = amounts.collect();
             for fact in &values {
                 let is_stranger = if is_telling(fact) {
-                    !is_known(fact) && !is_part(fact)
+                    !is_known(fact) && !is_part(fact) && !is_sum(fact, &amounts)
                 } else {
                     // A bare small number may be a count, and nobody writes those down.
                     let measured = measured(fact, &statement.text);
@@ -321,173 +247,5 @@ impl Case<'_> {
                     .iter()
                     .any(|own| is_same(fact, own) || is_year_of(fact, own))
         })
-    }
-
-    /// The source with a line, or with a text, that fits the question better than what the answer was taken from.
-    fn rival(
-        &self,
-        answer: &str,
-        said: &[Statement],
-        lines: &[Vec<Spot>],
-        things: &[Term],
-    ) -> Option<usize> {
-        let whole = self.whole();
-        let asked = facts(self.question);
-        let mut all_said = facts(answer);
-        // "250 g kosten 7,50 €": the row with 250 g is no other one because the answer names it too.
-        all_said.retain(|fact| !asked.iter().any(|own| is_same(fact, own)));
-        let mut used = HashSet::new();
-        for statement in said {
-            let news = News::of(statement, &whole, &self.sources);
-            let found = carriers(&self.sources, &news, &statement.cited);
-            let cited = statement
-                .cited
-                .iter()
-                .filter_map(|number| number.checked_sub(1));
-            used.extend(cited.filter(|at| *at < self.sources.len()));
-            // One sentence may take its values from several sources.
-            let many = found
-                .iter()
-                .filter(|one| one.telling > 0 || one.values() > 0 && one.words > 1.0);
-            used.extend(found.iter().take(1).chain(many).map(|one| one.spot.source));
-            let Some(first) = found.first().filter(|first| first.values() > 0) else {
-                continue;
-            };
-            if let Some(rival) = self.better_line(first.spot, things, &all_said) {
-                return Some(rival);
-            }
-        }
-        // Its line stands in a file with a name that says what is asked for.
-        let is_named = lines.iter().flatten().any(|spot| {
-            let source = &self.sources[spot.source];
-            things.iter().any(|term| holds(&source.head, term))
-        });
-        if is_named {
-            return None;
-        }
-        let used = used.into_iter().flat_map(|at| self.of_one_file(at));
-        self.left_out(&used.collect(), things)
-    }
-
-    /// The first source not used when those used explain less than [`EXPLAINED`] of the question; a word that many
-    /// explain counts little.
-    fn left_out(&self, used: &HashSet<usize>, things: &[Term]) -> Option<usize> {
-        let (mut all, mut held, mut best) = (0.0, 0.0, None);
-        for term in things {
-            let explains = |at: &usize| level(&self.sources[*at], term) > 0;
-            let by: Vec<usize> = (0..self.sources.len()).filter(explains).collect();
-            // What nobody explains speaks for no other source.
-            if by.is_empty() {
-                continue;
-            }
-            let weight = 1.0 / by.len() as f64;
-            all += weight;
-            if by.iter().any(|at| used.contains(at)) {
-                held += weight;
-            } else if best.is_none() {
-                best = by.first().copied();
-            }
-        }
-        best.filter(|_| !used.is_empty() && held < EXPLAINED * all)
-    }
-
-    /// The source of a line that says the same of something else, and whose place fits the question better.
-    fn better_line(&self, own: Spot, things: &[Term], said: &[Fact]) -> Option<usize> {
-        let asked = facts(self.question);
-        let mut newer = None;
-        for (at, source) in self.sources.iter().enumerate() {
-            for (number, line) in source.lines.iter().enumerate() {
-                let spot = Spot {
-                    source: at,
-                    line: number,
-                };
-                let is_row = at == own.source && line.is_row && self.line(own).is_row;
-                if spot == own || !(is_row || self.is_twin(own, spot, said)) {
-                    continue;
-                }
-                match self.fits_better(own, spot, things, &asked) {
-                    Some(Ordering::Greater) => return Some(at),
-                    // The same line in a newer paper: the answer is out of date.
-                    Some(Ordering::Equal) if !is_row && self.need != Need::Oldest => {
-                        let is_newer = self.days[at] > self.days[own.source];
-                        newer = newer.or(is_newer.then_some(at));
-                    }
-                    _ => {}
-                }
-            }
-        }
-        newer
-    }
-
-    pub(crate) fn line(&self, spot: Spot) -> &Line {
-        &self.sources[spot.source].lines[spot.line]
-    }
-
-    /// Whether two lines say the same but for their value, and the answer does not name the other one's.
-    fn is_twin(&self, own: Spot, other: Spot, said: &[Fact]) -> bool {
-        let letters = |line: &Line| -> HashSet<String> {
-            let words = line.words.iter().map(|(_, word)| word.clone());
-            words
-                .filter(|word| !word.contains(|c: char| c.is_ascii_digit()))
-                .collect()
-        };
-        let is_said = |fact: &&Fact| said.iter().any(|said| is_same(said, fact));
-        let kind = |fact: &Fact| std::mem::discriminant(&fact.values[0]);
-        let (own, other) = (self.line(own), self.line(other));
-        let (label, beside) = (letters(own), letters(other));
-        let same = label.intersection(&beside).count() * 10;
-        let kinds: Vec<_> = own.facts.iter().filter(is_said).map(kind).collect();
-        same > 0
-            && same >= label.len().max(beside.len()) * 6
-            && !other.facts.iter().any(|fact| is_said(&fact))
-            && other.facts.iter().any(|fact| kinds.contains(&kind(fact)))
-    }
-
-    /// `Greater` when `other` says all that `own` does of the question, and more; `None` when each says something else.
-    fn fits_better(
-        &self,
-        own: Spot,
-        other: Spot,
-        things: &[Term],
-        asked: &[Fact],
-    ) -> Option<Ordering> {
-        let is_one_file = own.source == other.source;
-        let of_thing = |spot: Spot, term: &Term| match is_one_file {
-            true => u8::from(holds(&self.line(spot).words, term)),
-            false => level(&self.sources[spot.source], term),
-        };
-        let of_value = |spot: Spot, fact: &Fact| {
-            let source = &self.sources[spot.source];
-            let mut all = source.lines.iter().flat_map(|line| &line.facts);
-            // "ab Januar 2026" is of 2026, and says so better than the name of a file of 2026.
-            let states = |own: &Fact| is_same(fact, own) || is_year_of(fact, own);
-            if self.line(spot).facts.iter().any(states) {
-                4
-            } else if source.head_facts.iter().any(states) {
-                3
-            } else if source.lines[0].facts.iter().any(states) {
-                2
-            } else {
-                u8::from(!is_one_file && all.any(states))
-            }
-        };
-        let things = things
-            .iter()
-            .map(|term| of_thing(other, term).cmp(&of_thing(own, term)));
-        let values = asked
-            .iter()
-            .map(|fact| of_value(other, fact).cmp(&of_value(own, fact)));
-        // A year is a word too, and as a word it counts most in a name: of a paper named by the asked year and a line
-        // that states it neither is the better one.
-        let all: Vec<Ordering> = things.chain(values).collect();
-        match (
-            all.contains(&Ordering::Greater),
-            all.contains(&Ordering::Less),
-        ) {
-            (true, true) => None,
-            (true, false) => Some(Ordering::Greater),
-            (false, true) => Some(Ordering::Less),
-            (false, false) => Some(Ordering::Equal),
-        }
     }
 }
