@@ -24,7 +24,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ### Fixed (2026-12-31, source numbers in round brackets)
 
-- `(Quelle 1)` and `(Source 1)` in an answer become the source number `[1]`. Such a note in a document counts for nothing.
+- `(Quelle 1)` and `(Source 1)` in an answer become the source number `[1]`. Such a note in a document counts for nothing, also
+  with signs in it that nobody sees or with wide brackets.
 
 ### Added (2026-12-31, steps after a search)
 

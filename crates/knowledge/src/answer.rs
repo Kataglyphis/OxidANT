@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use kataglyphis_text::{CancelToken, FinishReason, GenerationResult, TextError};
 
 use crate::local::LocalModel;
-use crate::prompt::{ask_for_words, fit, has_words, Language, Prompt, WORD_JOINER};
+use crate::prompt::{ask_for_words, fit, has_words, is_unseen, Language, Prompt, WORD_JOINER};
 use crate::query::Found;
 use crate::tell::Voice;
 use crate::{Knowledge, KnowledgeError};
@@ -214,9 +214,7 @@ impl AnswerFilter {
         if std::mem::take(&mut self.space) {
             self.put(' ');
         }
-        // Control signs, and signs that turn the direction of writing to show another address than the real one.
-        let hidden = matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
-        if hidden || (c.is_control() && !matches!(c, '\n' | '\t')) {
+        if is_unseen(c) || (c.is_control() && !matches!(c, '\n' | '\t')) {
             return;
         }
         let www = self.last.iter().all(|last| last.eq_ignore_ascii_case(&'w'));
@@ -461,6 +459,7 @@ mod tests {
             "[x] fertig",
             "Zeile\n\nZeile  zwei ",
             "nach Absatz (1), (2) und (1, 2) (am 1. Mai) (30 Euro)",
+            "[+2] (Quelle +2) [Quelle 1, +2]",
             "(Quelle) (Quelle: Rathaus) (Quellensteuer 2) (siehe Quelle 2) (Quelle 2]",
             "(a (b",
             "(Quelle 2",

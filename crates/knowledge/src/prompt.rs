@@ -56,11 +56,12 @@ static ORDER_SHAPES: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 // All that `AnswerFilter` takes for a number of ours: "[2]", "[Quelle 2]", and in round brackets only with the word.
+// A model may write the wide brackets of Chinese and Japanese texts as plain ones.
 static CITATION_SHAPES: LazyLock<Regex> = LazyLock::new(|| {
     const WORD: &str = r"\s*(?i:quellen?|sources?)";
     const NUMBERS: &str = r"\s*(\d+(?:\s*[,;–-]\s*\d+)*)\s*";
     pattern(&format!(
-        r"[\[【](?:{WORD})?{NUMBERS}[\]】]|\({WORD}{NUMBERS}\)"
+        r"[\[【［](?:{WORD})?{NUMBERS}[\]】］]|[(（]{WORD}{NUMBERS}[)）]"
     ))
 });
 
@@ -137,9 +138,25 @@ fn neutralize(text: &str) -> String {
     split.into_owned()
 }
 
+/// Signs that no person sees, among them those that turn the direction of writing to show another text than the real one.
+pub(crate) fn is_unseen(c: char) -> bool {
+    let is_format = matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}'
+        | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}');
+    // Letters of Korean without a picture, and the tags that repeat plain letters unseen.
+    let is_blank = matches!(
+        c,
+        '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}' | '\u{e0000}'..='\u{e0fff}'
+    );
+    is_format || is_blank || (c.is_control() && !c.is_whitespace())
+}
+
 /// A document's own "[3]" or "(Quelle 3)" must not pass as a number of ours: a bare "(3)" never does.
 pub(crate) fn rewrite_citations(text: &str) -> String {
-    CITATION_SHAPES.replace_all(text, "(${1}${2})").into_owned()
+    // Some are dropped later or by the model, and then the number would stand there after all.
+    let seen: String = text.chars().filter(|c| !is_unseen(*c)).collect();
+    CITATION_SHAPES
+        .replace_all(&seen, "(${1}${2})")
+        .into_owned()
 }
 
 /// `text` between markers it cannot contain: they carry its own hash, so the same question gives the same prompt.
@@ -612,8 +629,37 @@ mod tests {
             assert_eq!(cited, [0; 0], "{footnote}: {said}");
             assert!(!said.contains('['), "{footnote}: {said}");
         }
+        // The filter knows no wide brackets, but a model may write them as plain ones.
+        assert_eq!(rewrite_citations("［1］（Quelle 2）"), "(1)(2)");
         let own = "Quellensteuer (Quelle: Rathaus), Absatz (1), (siehe Quelle 2), [Anlage 5]";
         assert_eq!(rewrite_citations(own), own);
+    }
+
+    #[test]
+    fn a_sign_nobody_sees_hides_no_footnote_from_the_rewriting() {
+        for unseen in [
+            '\u{1}',
+            '\u{7f}',
+            '\u{ad}',
+            '\u{34f}',
+            '\u{200b}',
+            '\u{2060}',
+            '\u{3164}',
+            '\u{fe0f}',
+            '\u{feff}',
+            '\u{e0031}',
+        ] {
+            let text = format!("Er endet 2030 [{unseen}2] (Quelle{unseen} 1{unseen}).");
+            let found = found(vec![place(&text, &text)]);
+            let Prompt { messages, .. } = fit(&ask("Was steht da?"), &found, None).unwrap();
+            let prompt = &messages[1].content;
+            let seen: String = prompt.chars().filter(|c| *c != unseen).collect();
+            assert_eq!(
+                seen.matches("2030 (2) (1).").count(),
+                2,
+                "{unseen:?}: {prompt:?}"
+            );
+        }
     }
 
     #[test]
