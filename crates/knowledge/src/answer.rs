@@ -296,7 +296,7 @@ impl Speech<'_> {
             _ => &self.text,
         };
         let checked = check(ask, found, shown, said);
-        if let Some(note) = found.unread_note(Voice::of(ask, found)) {
+        if let Some(note) = found.notes(Voice::of(ask, found)) {
             self.say(&format!("\n{note}"));
             self.end();
         }

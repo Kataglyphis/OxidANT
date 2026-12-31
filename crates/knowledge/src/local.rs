@@ -15,27 +15,66 @@ use crate::meaning::MeaningModel;
 use crate::patience::unless;
 use crate::KnowledgeError;
 
-/// The models whose documentation asks for words before a question and before a passage; `bge-m3` wants none.
-const PREFIXES: [(&str, &str, &str); 5] = [
-    (
+/// What a model for meaning asks for, by its name up to the colon.
+struct Habits {
+    name: &'static str,
+    /// The words its documentation wants before a question and before a passage.
+    question: &'static str,
+    passage: &'static str,
+    /// A stretch less near than this to the question is about something else. Each model has its own scale.
+    near_enough: f32,
+}
+
+const fn habits(
+    name: &'static str,
+    question: &'static str,
+    passage: &'static str,
+    near_enough: f32,
+) -> Habits {
+    Habits {
+        name,
+        question,
+        passage,
+        near_enough,
+    }
+}
+
+/// Measured are `bge-m3`, `embeddinggemma-2` and `qwen3-embedding`; the others keep the value for a model nobody knows.
+const KNOWN: [Habits; 7] = [
+    habits("bge-m3", "", "", 0.48),
+    habits(
+        "embeddinggemma-2",
+        "task: search result | query: ",
+        "title: none | text: ",
+        0.69,
+    ),
+    habits(
         "embeddinggemma",
         "task: search result | query: ",
         "title: none | text: ",
+        NEAR_ENOUGH,
     ),
-    (
+    habits(
         "mxbai-embed-large",
         "Represent this sentence for searching relevant passages: ",
         "",
+        NEAR_ENOUGH,
     ),
-    ("nomic-embed-text", "search_query: ", "search_document: "),
-    (
+    habits(
+        "nomic-embed-text",
+        "search_query: ",
+        "search_document: ",
+        NEAR_ENOUGH,
+    ),
+    habits(
         "qwen3-embedding",
         "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:",
         "",
+        0.35,
     ),
-    ("snowflake-arctic-embed2", "query: ", ""),
+    habits("snowflake-arctic-embed2", "query: ", "", NEAR_ENOUGH),
 ];
-/// A stretch less near than this to the question is about something else.
+const UNKNOWN: Habits = habits("", "", "", NEAR_ENOUGH);
 const NEAR_ENOUGH: f32 = 0.5;
 /// A stretch fits into an excerpt, so the one that is near is shown whole.
 const STRETCH_CHARS: usize = 1_200;
@@ -169,14 +208,14 @@ impl LocalEmbedder {
         stays_here(&self.0)?;
         let name = self.name();
         let family = name.split(':').next().unwrap_or_default();
-        let prefixes = PREFIXES.iter().find(|(known, ..)| *known == family);
-        let (_, question_prefix, passage_prefix) = prefixes.copied().unwrap_or_default();
+        let known = KNOWN.iter().find(|known| known.name == family);
+        let habits = known.unwrap_or(&UNKNOWN);
         Ok(MeaningModel {
             name: name.into(),
             digest: self.0.digest()?.unwrap_or_default(),
-            question_prefix: question_prefix.into(),
-            passage_prefix: passage_prefix.into(),
-            near_enough: NEAR_ENOUGH,
+            question_prefix: habits.question.into(),
+            passage_prefix: habits.passage.into(),
+            near_enough: habits.near_enough,
             stretch: STRETCH_CHARS,
         })
     }

@@ -1,10 +1,12 @@
 //! What a question needs beyond a search, read off the question and those before it. The text of a file and the last
 //! answer never get here, so nothing a stranger wrote decides over a step.
 
+use rusqlite::Connection;
+
 use crate::cues::{self, Said};
 use crate::days::Day;
 use crate::kinds::Kind;
-use crate::words::{content_words, tokens, Term};
+use crate::words::{content_words, tokens, widen, Term};
 use crate::KnowledgeError;
 
 /// The kind of step a question asks for.
@@ -50,6 +52,8 @@ pub(crate) struct Plan {
     pub(crate) wish: Wish,
     /// The word that says what is counted or listed; empty for "how often".
     pub(crate) asked: Option<String>,
+    /// The words that may say what the newest or the oldest is wanted of.
+    ordered: Vec<String>,
     pub(crate) years: Vec<u32>,
     pub(crate) month: Option<u32>,
     /// The question's own words for its time.
@@ -67,6 +71,8 @@ pub(crate) struct Plan {
     has_capitals: bool,
     /// It says what is not so, which no text that holds its words can tell.
     is_negated: bool,
+    /// It names someone or something by a pronoun only.
+    has_pronoun: bool,
     /// It goes on about the question before.
     pub(crate) follows: bool,
     /// Its years or its month are only those of the question before.
@@ -79,6 +85,8 @@ pub(crate) struct Plan {
     pub(crate) back: usize,
     /// The last question that stood alone, which gives a short one its meaning.
     pub(crate) base: String,
+    /// `base` before this question put its own words into it.
+    base_before: String,
     /// `base` already names what this question names: "And 2023?" became "What did we pay in 2023?".
     pub(crate) is_put_in: bool,
 }
@@ -159,6 +167,7 @@ impl Plan {
             },
             wish,
             asked: said.asked().map(Into::into),
+            ordered: said.ordered(),
             is_happening: !cues::HOW_MANY.is_match(&said.line)
                 || cues::HOW_OFTEN.is_match(&said.line),
             has_capitals: question
@@ -166,6 +175,7 @@ impl Plan {
                 .skip(1)
                 .any(|word| word.starts_with(char::is_uppercase)),
             is_negated: cues::NOT.is_match(&said.line),
+            has_pronoun: said.has_pronoun(question),
             folders: said.folders(),
             kind: said.words.iter().find_map(|word| cues::kind(word)),
             own: words.len(),
@@ -184,9 +194,14 @@ impl Plan {
         }
     }
 
-    /// Whether the question cannot stand alone: it has at most one word of its own, or begins with "and", and no file is
-    /// called by what it names.
+    /// Whether the question cannot stand alone: it names little beside a pronoun, or it has at most one word of its own or
+    /// begins with "and", and no file is called by what it names.
     fn points_back(&self, said: &Said, names: &mut Names<'_>) -> Result<bool, KnowledgeError> {
+        /// "What did he pay for the deposit": of more words a search makes something without knowing him.
+        const BESIDE_A_PRONOUN: usize = 2;
+        if self.has_pronoun && self.words.len() <= BESIDE_A_PRONOUN {
+            return Ok(true);
+        }
         if self.words.len() > 1 && !cues::GOES_ON.is_match(&said.line) {
             return Ok(false);
         }
@@ -196,6 +211,29 @@ impl Plan {
             }
         }
         Ok(true)
+    }
+
+    /// As [`widen`] does for the words of a search.
+    pub(crate) fn widen(&mut self, db: &Connection) -> rusqlite::Result<()> {
+        let mut terms: Vec<&mut Term> = self.words.iter_mut().map(|word| &mut word.term).collect();
+        widen(db, &mut terms)
+    }
+
+    /// The two questions a double one asks, split where the second asks anew, else at its last "and".
+    pub(crate) fn halves(&self) -> Vec<&str> {
+        let words = tokens(&self.base);
+        let is_joint = |word: &str| cues::TWO_THINGS.is_match(word);
+        let joints = || (1..words.len()).filter(|at| is_joint(&words[*at].1));
+        let asks = |at: &usize| {
+            words
+                .get(at + 1)
+                .is_some_and(|(_, word)| cues::ASKS.is_match(word))
+        };
+        let Some(at) = joints().find(asks).or_else(|| joints().next_back()) else {
+            return Vec::new();
+        };
+        let place = &words[at].0;
+        vec![&self.base[..place.start], &self.base[place.end..]]
     }
 
     fn has_time(&self) -> bool {
@@ -210,6 +248,14 @@ impl Plan {
     /// Whether `word` says what is counted or listed.
     pub(crate) fn is_asked(&self, word: &Word) -> bool {
         self.asked.as_deref().is_some_and(|asked| word.is(asked))
+    }
+
+    /// Whether `word` says what the files are to be: "the last bill", "all contracts".
+    pub(crate) fn is_wanted(&self, word: &Word) -> bool {
+        match self.need.is_order() {
+            true => self.ordered.iter().any(|wanted| word.is(wanted)),
+            false => self.is_asked(word),
+        }
     }
 
     /// Whether `word` stands in the question itself and not only in one before it.
@@ -283,6 +329,23 @@ impl Plan {
         (!swaps.is_empty()).then_some(whole)
     }
 
+    /// "And the crown?" where only other files know a crown: it asks of that what was asked before, so only the words that name
+    /// no thing stay of the question before.
+    pub(crate) fn of_another(mut self) -> Self {
+        let taken = self.words.split_off(self.own);
+        let asked = taken.into_iter().filter(|word| !word.is_thing);
+        self.words.extend(asked);
+        self.folders.clear();
+        if self.has_time_of_before {
+            (self.years, self.month) = (Vec::new(), None);
+        }
+        if self.needs_files() {
+            self.need = Need::Plain;
+        }
+        (self.base, self.is_put_in) = (std::mem::take(&mut self.base_before), false);
+        self
+    }
+
     /// Takes from the question before what this one leaves out.
     fn follow(
         &mut self,
@@ -295,6 +358,7 @@ impl Plan {
             self.need = before.need;
             self.wish = before.wish;
             self.asked = before.asked.clone();
+            self.ordered = before.ordered.clone();
         }
         if self.need == Need::Count && self.asked.is_none() && before.needs_files() {
             (self.asked, self.is_happening) = (before.asked.clone(), before.is_happening);
@@ -337,7 +401,8 @@ impl Plan {
         let whole = self.put_in(&before, thing, said).filter(|_| self.is_short);
         self.is_put_in = whole.is_some();
         let replaced = thing.cloned().filter(|_| self.is_put_in && self.own == 1);
-        self.base = whole.unwrap_or(before.base);
+        self.base = whole.unwrap_or_else(|| before.base.clone());
+        self.base_before = before.base;
         for word in before.words {
             // What the new word replaced is asked no more.
             if replaced.as_ref() != Some(&word) && self.words.iter().all(|w| w.term != word.term) {
@@ -575,6 +640,27 @@ mod tests {
             plan(&["Wie oft waren wir beim Zahnarzt?", "Und 2024?"]).need,
             Need::Count
         );
+    }
+
+    #[test]
+    fn a_pronoun_points_back_beside_a_word_or_two() {
+        let first = "Wann ist Herr Sommer in die Werkstatt eingezogen?";
+        let next = plan(&[first, "Wie viele Schlüssel hat er für die Haftpflicht?"]);
+        assert!(next.follows);
+        assert_eq!(next.linked(), Some(Linked::After(first.into())));
+        assert!(!plan(&[first, "Wie viele Schlüssel hat die Haftpflicht?"]).follows);
+        let long = "Hat er Schlüssel, Kaution und Miete quittiert?";
+        assert!(!plan(&[first, long]).follows);
+    }
+
+    #[test]
+    fn the_same_question_about_another_thing_keeps_only_what_was_asked() {
+        let short = plan(&["Was hat der Zahnarzt 2023 gekostet?", "Und der Rasenmäher?"]);
+        let other = short.of_another();
+        assert_eq!(written(&other), ["Rasenmäher", "gekostet"]);
+        assert!(other.years.is_empty());
+        let before = "Was hat der Zahnarzt 2023 gekostet?".into();
+        assert_eq!(other.linked(), Some(Linked::SameFor(before)));
     }
 
     #[test]

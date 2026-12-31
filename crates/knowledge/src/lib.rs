@@ -13,6 +13,7 @@ mod awake;
 mod browse;
 #[cfg(test)]
 mod browse_tests;
+mod called;
 mod carry;
 mod check;
 #[cfg(test)]
@@ -63,6 +64,8 @@ mod questions;
 mod ranking;
 #[cfg(test)]
 mod ranking_tests;
+#[cfg(test)]
+mod reach_tests;
 mod read;
 #[cfg(test)]
 mod read_tests;
@@ -89,6 +92,7 @@ mod units;
 #[cfg(test)]
 mod waiting_tests;
 mod walk;
+mod weighing;
 mod words;
 
 use std::path::{Path, PathBuf};

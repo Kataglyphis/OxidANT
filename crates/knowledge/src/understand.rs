@@ -320,7 +320,7 @@ impl Knowledge {
         }
         work.write(|tx| {
             tx.execute("DELETE FROM meaning_failed", [])?;
-            if stored(tx)?.is_some_and(|(known, _)| known != work.model) {
+            if stored(tx)?.is_some_and(|(known, _)| known.must_be(&work.model).is_err()) {
                 tx.execute_batch(
                     "DELETE FROM meaning_signs; DELETE FROM meaning; DELETE FROM meaning_model;",
                 )?;

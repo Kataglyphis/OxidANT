@@ -34,21 +34,27 @@ writes: a small one picks badly, and a text could talk any of them into a step.
 
 | The question | The step |
 | --- | --- |
-| "How many bills from 2024?" | Counts the files whose name, folder, kind and date fit. The program writes the number and the first 12 names, and asks no model |
+| "How many bills from 2024?" | Counts the files whose name, folder, kind and date fit. The program writes the number and the first 12 names, and asks no model. `Rechnungen.xlsx` may hold several bills, and a `Rechnungsbuch` is none: there the model reads. A reminder, a payslip or a table that lies among the bills is not counted |
 | "How many bills from Miller?" | No name holds "Miller", so the texts of the bills are searched. The answer says so: 2 of 5 files, "Miller" in the text |
-| "List all bills", "Which boats do we own?" | Lists up to 30 files, the oldest first. When names and texts explain every word of the question, the program writes the list. Else the model gets a line of each file |
-| "The last bill", "the oldest one", "the rent now" | Puts the three newest or oldest first |
+| "List all bills", "Which boats do we own?" | Lists up to 30 files, the oldest first. When every file is called one of the things and names and texts explain the rest, the program writes the list. Else the model gets the beginning of each file |
+| "The last bill", "the oldest one", "the rent now" | Puts the three newest or oldest first. Files called what is asked stay among themselves, for many mails speak of "the last bill". Else those count that speak of all that is asked |
 | A folder, a year, a month, "last year", "two years ago" | Searches again among those files. A folder that is only named in passing, as in "on holiday", hides nothing else |
-| "The sofa and the washing machine" | Takes the newest paper of each |
-| "And 2023?", "And a year later?", "And the crown?" | Takes from the questions before what this one leaves out. A thing only other files know is a new subject |
+| "The sofa and the washing machine" | Takes the newest paper of each, then searches with each half of the question by itself |
+| "And 2023?", "And the crown?", "What did he pay?" | Takes from the questions before what this one leaves out. A thing only other files know is a new subject |
 | Any other, and as a second step | Reads on. A first place of up to 3,600 characters is given whole, of a longer one the pages its table of contents names |
 
 - A step that finds nothing changes nothing: the first search counts.
 - A file is as old as the date in its name, else as the first date in the head of its text, else as the file itself.
 - A bill is also a `Rechnung`, a `Stromrechnung` and a `facture`: `crates/knowledge/src/kin.rs` holds about 120 things of a
-  household with their names in the three languages. It is a fixed table, so a word that is missing there finds only itself.
-- A number needs names or texts that explain every word of the question. "How many eggs" and "which bills are not paid" go to
-  the model.
+  household with their names in the three languages.
+- `everyday.txt` beside it names 730 more things, from the wheelbarrow to the deductible. Those names are looser. They count only
+  for a word that stands in no file, and no number is told by them. They are met as whole words: a `*` behind a German one lets it
+  begin a longer word, as in `Strandkorb`, and one behind a `~` is only understood, for it means something else in another
+  language. "Kind regards" is no child. A word that is missing in both tables finds only itself.
+- A number needs files that are called what is counted, and names or texts that explain every other word. "How many eggs" and
+  "which bills are not paid" go to the model.
+- When more files speak of a thing than are called so, the number or the list says it, and how many while they can be counted.
+- A number goes by names, so a file with a wrong name makes it wrong.
 - Numbers and lists say which files were not read, and why. Under a model's answer the program names unread files whose name fits.
 - Text that speaks to a model is cut from what the model gets. A file with such a text is not counted on the word of its text, and
   the answer names it.
@@ -56,7 +62,8 @@ writes: a small one picks badly, and a text could talk any of them into a step.
   receipt, Qwen3-4B followed two and Qwen3-0.6B five. So a file can still change what is said about itself.
 - The steps end after 3 seconds, the whole answer after 45. What is written by then stays. A model that was loaded late still
   gets 5 seconds. A stop ends a step at once.
-- Among 100,000 files the steps took 10 to 650 ms on a desktop PC (`steps_among_many_files_take_a_moment`, 2026-12-31).
+- Among 100,000 files the steps took 15 to 910 ms on a desktop PC (`steps_among_many_files_take_a_moment`, 2026-12-31). In an
+  index of 260,170 names and 210,868 passages 25 questions took 0.7 s on average and 3.1 s at most, the search included.
 - What no name says stays hard, such as everything that was bought in a year. So does a word that means two things, such as
   "rent" beside a `Rental car.pdf`.
 
@@ -114,9 +121,9 @@ The search for words does not find "Vertragsende" when the question says "Wann e
 computer closes that gap. It gives each stretch of a passage a point, and stretches that say the same lie near each other.
 
 ```bash
-ollama pull bge-m3
-target/knowledge/knowledge --meaning bge-m3 understand    # after `read`; days for a large index, goes on where it was
-target/knowledge/knowledge --meaning bge-m3 ask "When does the lease end?" --find
+ollama pull embeddinggemma-2:270m
+target/knowledge/knowledge --meaning embeddinggemma-2:270m understand    # after `read`; days for a large index, goes on where it was
+target/knowledge/knowledge --meaning embeddinggemma-2:270m ask "When does the lease end?" --find
 ```
 
 - Without `--meaning` the search knows words only. With it, the search says when it had to do without: the model is off,
@@ -130,11 +137,14 @@ target/knowledge/knowledge --meaning bge-m3 ask "When does the lease end?" --fin
 - A passage that the model refuses while it still answers for other texts is skipped. `status` counts such passages by their
   reason, and `understand --again` tries them once more. After 50 in a row `understand` stops: that model does not fit.
 - The index keeps what its points depend on: the model's name and its digest in Ollama, the words before a question and
-  before a passage, the nearness that counts as a hit and the length of a stretch. After a change of one of them, `ollama
-  pull` of a newer version included, a search knows words only and says so. `understand --again` then makes all points new.
-  It erases the old ones in one step, which needs as much free space for a while as they take.
-- `bge-m3` takes a text as it is. `embeddinggemma`, `mxbai-embed-large`, `nomic-embed-text`, `qwen3-embedding` and
-  `snowflake-arctic-embed2` get the words their documentation asks for (`PREFIXES` in `crates/knowledge/src/local.rs`).
+  before a passage and the length of a stretch. After a change of one of them, `ollama pull` of a newer version included, a
+  search knows words only and says so. `understand --again` then makes all points new. It erases the old ones in one step, which
+  needs as much free space for a while as they take.
+- `bge-m3` takes a text as it is. `embeddinggemma-2`, `embeddinggemma`, `mxbai-embed-large`, `nomic-embed-text`,
+  `qwen3-embedding` and `snowflake-arctic-embed2` get the words their documentation asks for. `KNOWN` in
+  `crates/knowledge/src/local.rs` holds them, and how near a hit has to be, which differs from model to model.
+- `embeddinggemma-2:270m` and `bge-m3` give [as many right answers](#words-names-and-meaning). The first is at most half the size
+  and puts the right file first more often.
 - `--meaning-url` names the server, `http://127.0.0.1:11434` when absent. Like the model that answers, it must be on this computer.
 - A point goes when its text goes.
 
@@ -299,18 +309,55 @@ RX 9070 XT. A model gives the same answers in every run:
 - A busy computer costs time: with other builds running, one of the 60 took the 0.6B model 36 seconds instead of 8.
 - What is left for the smaller model is reading: it takes a number from the wrong line, or gives a source and no value.
 
+### Words, names and meaning
+
+Measured on 2026-12-31 with Qwen3.5-4B on an RX 9070 XT. The household is the one above. The files of a rowing club and of an
+upholsterer's workshop are made up too, and are not in this repository. Right answers / right file first / among the five:
+
+| Questions | Before | Now | Now, `embeddinggemma-2:270m` | Now, `bge-m3` |
+| --- | --- | --- | --- | --- |
+| Household, 60 | 56 / 31 / 42 | 56 / 32 / 49 | 55 / 32 / 52 | 54 / 32 / 51 |
+| Household, 65 more | 58 / 31 / 50 | 61 / 42 / 57 | 61 / 43 / 58 | 60 / 42 / 55 |
+| Club, 30 | 28 / 17 / 23 | 29 / 15 / 23 | 28 / 17 / 24 | 29 / 16 / 24 |
+| Workshop, 100 | 65 / 35 / 60 | 74 / 42 / 68 | 77 / 55 / 77 | 79 / 48 / 76 |
+
+- "Before" took names and passages as two lists of equal weight. Now they count together
+  ([how](#how-the-right-page-is-found)). Of the 255 answers 17 were won and 4 lost.
+- The workshop's questions were new when "before" was measured. The rules were then made with their failures in view, so 74 is
+  more than new questions will give.
+- Before, the program itself wrote 3 wrong numbers in these 255 questions, and 6 in 26 more that lie close to those that had
+  failed. Now it wrote none. Of the 26 the model has 17 right instead of 8.
+- Another author then asked 230 questions of seven made-up archives to break it, 177 of them for a file. Before the change the right
+  file was shown for 122 of these, with it for 133, and for 146 once the faults found were mended. 44 of the 230 came after most
+  of the mends: 19 of their 37 files were shown before the change, 29 with it, and the mends moved none. Of the 281 answers the
+  mends won two and lost none.
+- The rules of `--answers` count some right answers as wrong, such as "twice" for 2. All columns have that fault.
+- No source came later than 0.1 s. The longest answer took 1.3 s, with a second model on the card 5.6 s.
+
+What the larger rules give, by leaving out one at a time, over all 281 questions:
+
+| Without | Won | Lost |
+| --- | --- | --- |
+| One order for text, name and folder | 6 | 12 |
+| Everyday names | 1 | 7 |
+| The newest of a series first | 1 | 5 |
+| Newest and lists by names and texts | 0 | 2 |
+| Each half of a double question by itself | 0 | 2 |
+
 ### Other rankings
 
-`--ranking names=off,damping=60` measures other weights of the three lists a search merges. No other command knows it.
+`--ranking names=off,damping=60` measures other weights of what a search merges. No other command knows it.
 
 | Setting | Values, the default first |
 | --- | --- |
-| `words`, `meaning`, `names` | `1`, the weight of the list; `off` leaves it out |
-| `named` | `1`, how many files of each list, papers and library, get in by their name |
+| `words`, `meaning` | `1`, the weight of the list; `off` leaves it out |
+| `names` | `1`, how much a word in a name or a folder counts beside the text; `off` looks at texts only |
+| `named` | `8`, how many files of each shelf, papers and library, get in by their name |
 | `damping` | `10`, any number above 0: the place n of a list, counted from 0, is worth its weight / (10 + n) |
 
 `meaning=off` is the search by words and names, `words=off,names=off` the search by meaning alone. A saved result names every
-setting. One that says `default` is older: there names and passages took turns.
+setting. One that says `default` is older: there names and passages took turns. One with `named=1` had the names as a list of
+their own.
 
 ### First figures
 
@@ -323,12 +370,13 @@ replaces. Its questions were not kept, so nothing can be compared with them:
 
 A run before it with a 4B model and vaguer questions had 12 of 20. Three of its misses shared hardly a word with their page.
 
-### Why the names are a third list
+### Names as a list of their own
 
-Measured with `--against` on 7,167 passages of a private folder. A model on that computer wrote the questions, those of set 2
-after the candidates were fixed. Right file first / among the five / answer in its excerpt:
+Until 2026-12-31 the names were a third list beside words and meaning. That was measured with `--against` on 7,167 passages of a
+private folder; the present order was not measured there yet. A model on that computer wrote the questions, those of set 2 after
+the candidates were fixed. Right file first / among the five / answer in its excerpt:
 
-| Questions | Names and passages take turns | A third list of two files | Of one file, the default |
+| Questions | Names and passages take turns | A third list of two files | Of one file |
 | --- | --- | --- | --- |
 | Set 1, 100 | 65 / 85 / 50 | 68 / 89 / 54 | 69 / 89 / 55 |
 | Set 1 in other words, 75 | 51 / 56 / 43 | 50 / 58 / 46 | 50 / 59 / 47 |
@@ -338,9 +386,6 @@ after the candidates were fixed. Right file first / among the five / answer in i
 - A list of two files against turns, in the last row: the right file stood higher 11 times and never lower (p = 0.001).
 - One file against two, all rows: the right file stood higher 21 times and lower 5 times, and it came among the five 4 times
   more and 3 times less. Of the 50 files asked for by name 29 came first, against 26, and 37 among the five, against 39.
-- `names=2` with one file put 86, 56, 80 and 45 right files among the five. With two files, `names=0.5` found in set 2 only 14 of
-  25 files asked for by name, against 18. Names in the free places alone, a merge per document and one score per word were
-  better nowhere.
 - The search by meaning, measured while the names took turns, pays when a question uses other words than its file: 56
   against 51 among the five in set 1, 45 against 37 in set 2. There the place was better 24 times and worse 8 times (p = 0.007).
 
@@ -481,11 +526,13 @@ hundred texts of 60 passages, with hardly a word twice, took 29 to 43 seconds on
   contract drowns in manuals that say "contract" on every page.
 - With `--meaning`, each list also ranks its passages by their nearness to the question. Each list picks its own nearest
   passages, and only among files a search may show.
-- Each list also takes the best page of the one file whose name or folder fits best.
-- Words, meaning and names count the same ([why](#why-the-names-are-a-third-list)). A page high in two of them comes first.
-- That page moves every other page of its list down by one place at most, however many files share a fitting name. The first two
-  papers and the first page of the library, as they would be without the names, stay among the five.
-- With `--meaning` a page that words and meaning both find counts twice. Three such papers push out a file that only its name
+- Each list also takes the best page of the eight files whose name or folder fits best.
+- One order holds them all (`crates/knowledge/src/weighing.rs`). A word counts on the page, in the name and in the folder, and a
+  rare word counts more than a common one. So a contract about the garage is found in the folder "Garage" too.
+- Of files that differ only by the date in their names, the newest that holds the question's words comes first, and each older one
+  counts half of the one after it. Who names no year mostly means the last, and five bills in a row leave no place for the
+  contract.
+- With `--meaning` a page that words and meaning both find counts twice. Three such papers can push out a file that only its name
   finds. It is then listed below the five, and the model does not see its text.
 - A word is searched with its endings, with `ss` and `ß`, with and without umlauts; an amount and a date in every common
   spelling (`crates/knowledge/src/words.rs`).

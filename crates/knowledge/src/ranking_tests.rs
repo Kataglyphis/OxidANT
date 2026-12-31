@@ -52,14 +52,17 @@ fn files_found_by_name_get_the_places_their_ranking_gives_them() {
         &["Bücher"],
     );
     let places = |ranking: &str| places(&lab, ranking, "Kaufvertrag");
-    let beside = ["a", "Kaufvertrag", "Bücher/c", "b", "Bücher/d"];
-    assert_eq!(places("default"), beside);
+    // Whoever calls a file "Kaufvertrag" says more by it than a page that has the word twice.
+    let first = ["Kaufvertrag", "a", "Bücher/c", "b", "Bücher/d"];
+    assert_eq!(places("default"), first);
     let without = ["a", "b", "Bücher/c", "Bücher/d"];
     assert_eq!(places("names=off"), without);
-    let first = ["Kaufvertrag", "a", "Bücher/c", "b", "Bücher/d"];
-    assert_eq!(places("names=1.5"), first);
+    let beside = ["a", "Kaufvertrag", "Bücher/c", "b", "Bücher/d"];
+    assert_eq!(places("names=0.5"), beside);
+    // However many files get in by their name, each shows a page.
+    assert_eq!(places("named=5000"), first);
     let last = ["a", "b", "Bücher/c", "Kaufvertrag", "Bücher/d"];
-    assert_eq!(places("names=0.5"), last);
+    assert_eq!(places("names=0.25"), last);
 }
 
 #[test]
@@ -91,7 +94,9 @@ fn a_name_lifts_a_page_that_the_words_found_too() {
     let lab = read(&files, &[]);
     let places = |ranking: &str| places(&lab, ranking, "Tickets");
     assert_eq!(places("names=off"), ["Reise 1", "Reise 2", "Tickets"]);
-    assert_eq!(places("default"), ["Tickets", "Reise 1", "Reise 2"]);
+    // A page that hardly speaks of anything else stays first.
+    assert_eq!(places("default"), ["Reise 1", "Tickets", "Reise 2"]);
+    assert_eq!(places("names=2"), ["Tickets", "Reise 1", "Reise 2"]);
 }
 
 #[test]
@@ -117,14 +122,17 @@ fn files_of_one_fitting_name_leave_the_answer_among_the_five() {
         files.push(("Brief 17.txt", letter));
         let lab = read(&files, &["Bücher"]);
         let question = "Wann wirkt die Kündigung vom Stromvertrag?";
-        // Of the files with a fitting name or folder one is lifted, however many there are.
+        // It has both words on its page, and that counts more than one word in name and page, however many files have it.
         let found = places(&lab, "default", question);
-        assert_eq!(found[1], "Brief 17", "{path}{count}: {found:?}");
+        assert!(
+            found[..2].contains(&"Brief 17".into()),
+            "{path}{count}: {found:?}"
+        );
     }
 }
 
 #[test]
-fn a_fitting_name_moves_every_other_page_down_by_one() {
+fn pages_with_every_word_come_before_files_called_by_one_of_them() {
     let contract = |i| {
         let text = format!("Stromvertrag Nummer {i}. Lieferstelle Hausnummer {i}.");
         (format!("Stromvertrag {i}.txt"), text)
@@ -159,22 +167,16 @@ fn a_fitting_name_moves_every_other_page_down_by_one() {
     ];
     let files = others.iter().map(|(a, b)| (&**a, &**b)).chain(letters);
     let lab = read(&files.collect::<Vec<_>>(), &["Bücher"]);
-    let question = "Kündigung Stromvertrag";
-    let place = |ranking: &str, file: &str| {
-        let found = places(&lab, ranking, question);
-        found.iter().position(|name| name == file)
-    };
-    for file in ["Erster", "Zweiter", "Bücher/Ratgeber"] {
-        assert!(place("names=off", file) < place("default", file), "{file}");
-        assert!(place("default", file).is_some(), "{file}");
+    // One word in a name lifts no file over a page that says both.
+    let every = ["Erster", "Zweiter", "Bücher/Ratgeber"];
+    for ranking in ["default", "names=3", "names=off"] {
+        let found = places(&lab, ranking, "Kündigung Stromvertrag");
+        assert_eq!(found[..3], every, "{ranking}");
     }
-    // Two files by name push the second letter and the guide out.
-    assert_eq!(place("named=2", "Zweiter"), None);
-    assert_eq!(place("named=2", "Bücher/Ratgeber"), None);
 }
 
 #[test]
-fn books_of_a_fitting_name_take_no_place_of_a_paper() {
+fn each_shelf_takes_as_many_files_by_their_name_as_the_ranking_says() {
     let files = [
         ("Vertrag.txt", "Eine Anlage."),
         ("Bücher/Vertrag 1.txt", "Ein Blatt."),
@@ -182,9 +184,10 @@ fn books_of_a_fitting_name_take_no_place_of_a_paper() {
     ];
     let lab = read(&files, &["Bücher"]);
     let places = |ranking: &str| places(&lab, ranking, "Vertrag");
-    assert_eq!(places("default"), ["Vertrag", "Bücher/Vertrag 2"]);
-    let both = ["Vertrag", "Bücher/Vertrag 2", "Bücher/Vertrag 1"];
-    assert_eq!(places("named=2"), both);
+    assert_eq!(places("named=1"), ["Vertrag", "Bücher/Vertrag 2"]);
+    // The paper stays first, and no place is left empty while a name fits.
+    let all = ["Vertrag", "Bücher/Vertrag 2", "Bücher/Vertrag 1"];
+    assert_eq!(places("default"), all);
 }
 
 #[test]
