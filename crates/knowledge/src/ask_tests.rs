@@ -489,6 +489,22 @@ fn a_model_that_never_ends_is_ended_with_what_it_said() {
 }
 
 #[test]
+fn half_a_number_at_the_end_of_a_cut_answer_is_no_doubt() {
+    let lab = read(&[("Strom.txt", "Der Strom kostete 1.176,00 Euro.")]);
+    let of = |finish: &str| {
+        let reply = chat_stream(&["Der Strom kostete ", "1.17"], finish, 1);
+        let server = server(&[(200, reply)]);
+        let strom = question("Was kostete der Strom?");
+        let (answered, ..) = ask(&lab, &server.base_url, &strom);
+        answered.unwrap()
+    };
+    let cut = of("length");
+    assert_eq!((cut.finish, cut.unsure), (FinishReason::Length, None));
+    assert_eq!(cut.text, "Der Strom kostete 1.17");
+    assert!(of("stop").unsure.is_some());
+}
+
+#[test]
 fn a_model_that_says_nothing_until_the_end_is_an_error_and_is_asked_once() {
     let lab = read(&[("Strom.txt", "Der Stromvertrag endet am 31.12.2027.")]);
     let asked = Arc::new(AtomicUsize::new(0));

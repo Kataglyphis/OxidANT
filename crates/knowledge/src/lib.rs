@@ -20,10 +20,12 @@ mod check_tests;
 mod clock;
 mod cues;
 mod days;
+mod denies;
 mod digits;
 mod doubt;
 #[cfg(test)]
 mod doubt_tests;
+mod elsewhere;
 mod error;
 mod evidence;
 #[cfg(test)]
@@ -63,6 +65,7 @@ mod ranking_tests;
 mod read;
 #[cfg(test)]
 mod read_tests;
+mod rows;
 #[cfg(test)]
 mod scale_tests;
 mod settle;
@@ -79,6 +82,7 @@ mod tell;
 #[cfg(test)]
 mod tests;
 mod understand;
+mod units;
 mod walk;
 mod words;
 

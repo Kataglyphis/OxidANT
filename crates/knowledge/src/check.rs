@@ -80,11 +80,21 @@ pub(crate) fn check(
     let (spots, doubt) = case.judge(answer);
     match doubt {
         None => (evidence(places, &case.sources, &spots), None),
-        Some(doubt) => (Vec::new(), Some(unsure(ask, found, places, answer, doubt))),
+        Some(doubt) => {
+            let own = match doubt.why {
+                // With a number that stands nowhere its words are a guess too.
+                Why::SaysSo if doubt.missing.is_empty() => declining(answer),
+                _ => String::new(),
+            };
+            let own = Some(own).filter(|own| case.is_free_of_guesses(own));
+            let unsure = unsure(ask, found, places, &own.unwrap_or_default(), doubt);
+            (Vec::new(), Some(unsure))
+        }
     }
 }
 
-fn unsure(ask: &Ask, found: &Found, places: &[Place], answer: &str, doubt: Doubt) -> Unsure {
+/// `own` is what the answer itself says of not finding it.
+fn unsure(ask: &Ask, found: &Found, places: &[Place], own: &str, doubt: Doubt) -> Unsure {
     let mut files = HashSet::new();
     let ranking = doubt.rival.into_iter().chain(0..places.len());
     let best: Vec<usize> = ranking
@@ -92,13 +102,8 @@ fn unsure(ask: &Ask, found: &Found, places: &[Place], answer: &str, doubt: Doubt
         .take(BEST_FILES)
         .collect();
     let voice = Voice::of(ask, found);
-    let own = match doubt.why {
-        // With a number that stands nowhere its words are a guess too.
-        Why::SaysSo if doubt.missing.is_empty() => declining(answer),
-        _ => String::new(),
-    };
     let mut filter = AnswerFilter::new(places.len());
-    let text = filter.push(&found.not_certain(voice, &own, &best)) + &filter.end();
+    let text = filter.push(&found.not_certain(voice, own, &best)) + &filter.end();
     Unsure {
         why: doubt.why,
         missing: doubt.missing,

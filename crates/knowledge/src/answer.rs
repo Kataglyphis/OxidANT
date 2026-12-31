@@ -256,6 +256,12 @@ struct Speech<'a> {
     on_piece: &'a mut dyn FnMut(&str),
 }
 
+/// `text` without its last word, which nobody finished.
+fn whole_words(text: &str) -> &str {
+    let end = text.rfind(char::is_whitespace).unwrap_or_default();
+    &text[..end]
+}
+
 impl Speech<'_> {
     fn say(&mut self, piece: &str) {
         self.text += &self.filter.push(piece);
@@ -279,8 +285,19 @@ impl Speech<'_> {
     }
 
     /// Checks the words of the model, and only then adds the note of the program to them.
-    fn close(&mut self, ask: &Ask, found: &Found, shown: usize) -> (Vec<Evidence>, Option<Unsure>) {
-        let checked = check(ask, found, shown, &self.text);
+    fn close(
+        &mut self,
+        ask: &Ask,
+        found: &Found,
+        shown: usize,
+        finish: FinishReason,
+    ) -> (Vec<Evidence>, Option<Unsure>) {
+        let said = match finish {
+            // "1.17" may be the begin of "1.176,00 Euro".
+            FinishReason::Length => whole_words(&self.text),
+            _ => &self.text,
+        };
+        let checked = check(ask, found, shown, said);
         if let Some(note) = found.unread_note(Voice::of(ask, found)) {
             self.say(&format!("\n{note}"));
             self.end();
@@ -395,7 +412,7 @@ impl Knowledge {
             speech.pass_on();
             let (evidence, unsure) = match result.finish_reason {
                 FinishReason::Cancelled => (Vec::new(), None),
-                _ => speech.close(ask, found, shown),
+                finish => speech.close(ask, found, shown, finish),
             };
             return Ok(Answered {
                 text: speech.text,

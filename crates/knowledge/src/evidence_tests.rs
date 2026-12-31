@@ -221,3 +221,85 @@ fn a_source_has_at_most_three_marks() {
     let found = shown(0, text, text, lines).unwrap();
     assert_eq!(found.lines, [0..4, 5..9, 15..19]);
 }
+
+#[test]
+fn an_amount_in_two_lines_of_one_paper_marks_both_or_the_one_that_was_asked_for() {
+    let lease = (
+        "Mietvertrag.pdf",
+        "Kaltmiete: 780 Euro\nZahlbar am dritten Werktag\nKaution: 780 Euro",
+    );
+    let both = marks(
+        "Was muss ich laut Mietvertrag zahlen?",
+        "Es sind 780 Euro [1].",
+        &[lease],
+    );
+    let lines: Vec<&str> = both.iter().map(|(_, line)| line.as_str()).collect();
+    assert_eq!(lines, ["Kaltmiete: 780 Euro", "Kaution: 780 Euro"]);
+    // Three pears and three apples are chance.
+    let fruit = ("Obst.txt", "Birnen: 3 Kisten\nÄpfel: 3 Kisten");
+    let found = marks(
+        "Wie viele Kisten sind es?",
+        "Es sind 3 Kisten [1].",
+        &[fruit],
+    );
+    assert_eq!(found, []);
+    let one_line = marks("Wie hoch ist die Kaution?", "780 Euro [1].", &[lease]);
+    assert_eq!(one_line, one(1, "Kaution: 780 Euro"));
+}
+
+#[test]
+fn seven_in_the_morning_is_not_seven_in_the_evening() {
+    let trip = ("Ausflug.txt", "Montag: 7:00 Abfahrt\nMontag: 19:00 Ankunft");
+    let question = "Wann kommen wir am Montag an?";
+    let found = marks(question, "Um 19:00 Uhr [1].", &[trip]);
+    assert_eq!(found, one(1, "Montag: 19:00 Ankunft"));
+    let found = marks("Wann fahren wir ab?", "Um 7 Uhr [1].", &[trip]);
+    assert_eq!(found, one(1, "Montag: 7:00 Abfahrt"));
+}
+
+#[test]
+fn a_second_line_is_marked_only_when_it_says_most_itself() {
+    let guide = (
+        "Tacker.pdf",
+        "Put two drops of oil into the air inlet after every 4,000 staples, which is about one busy day.",
+    );
+    let bag = (
+        "Bag.txt",
+        "The staple gun, one hose connector, two hex keys and a bottle of oil.",
+    );
+    let found = marks(
+        "how often does the staple gun need oil",
+        "The staple gun needs oil every 4,000 staples, which is about one busy day [1].",
+        &[guide, bag],
+    );
+    assert_eq!(found, one(1, guide.1));
+}
+
+#[test]
+fn a_row_of_a_table_without_columns_is_marked_alone() {
+    let list = (
+        "Preisliste.pdf",
+        "Preisliste Stoffe und Zubehör, gültig ab Januar\n\
+         Samt dunkelblau, 140 cm breit, schwer    31,80 EUR\n\
+         Leinen natur, 140 cm breit, gewaschen    24,50 EUR\n\
+         Nessel roh, 160 cm breit, ungewaschen     6,90 EUR",
+    );
+    let found = marks(
+        "Was kostet das Leinen?",
+        "Es kostet 24,50 EUR [1].",
+        &[list],
+    );
+    let line = "Leinen natur, 140 cm breit, gewaschen    24,50 EUR";
+    assert_eq!(found, one(1, line));
+}
+
+#[test]
+fn a_counted_file_is_marked_at_the_word_itself_before_a_longer_one() {
+    let sources = read(&[
+        ("a.txt", "Brief vom Kindergarten\nHecke im Garten"),
+        ("b.txt", "Brief vom Kindergarten"),
+    ]);
+    let found = lines_with(&["Garten".to_string()], &sources);
+    let found: Vec<_> = found.iter().map(|spot| (spot.source, spot.line)).collect();
+    assert_eq!(found, [(0, 1), (1, 0)]);
+}

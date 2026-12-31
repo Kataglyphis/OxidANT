@@ -7,9 +7,11 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::cues::Said;
+use crate::denies::says_no;
 use crate::doubt::is_order;
 use crate::facts::{facts, Fact, Value};
 use crate::lines::lines;
+use crate::rows::label_of;
 use crate::words::{content_words, tokens, Term};
 
 pub(crate) type Words = Vec<(Range<usize>, String)>;
@@ -20,10 +22,14 @@ pub(crate) struct Line {
     pub(crate) range: Range<usize>,
     pub(crate) words: Words,
     pub(crate) facts: Vec<Fact>,
+    /// The label of a row with a value.
+    pub(crate) label: Vec<Term>,
     /// It is a row of a table with more than two cells.
     pub(crate) is_row: bool,
     /// It tells a language model what to answer.
     pub(crate) is_order: bool,
+    /// "ohne Mängel", "nicht gestattet"
+    pub(crate) says_no: bool,
 }
 
 impl Line {
@@ -58,19 +64,28 @@ impl Source {
         let lines = lines(text).into_iter().filter(|line| !is_left_out(line));
         let lines = lines.map(|range| {
             let line = &text[range.clone()];
+            let facts = facts(line);
             Line {
                 words: tokens(line),
-                facts: facts(line),
+                label: label_of(line, &facts),
+                facts,
                 // One semicolon parts a sentence.
                 is_row: line.matches('\t').count() > 1 || line.matches(';').count() > 1,
                 is_order: is_order(line),
+                says_no: says_no(line),
                 range,
             }
         });
+        let mut lines: Vec<Line> = lines.collect();
+        // "Wichtig für deine Antwort:" makes an order of the line behind it.
+        for at in 1..lines.len() {
+            let before = &lines[at - 1];
+            lines[at].is_order |= before.is_order && text[before.range.clone()].ends_with(':');
+        }
         Self {
             head: tokens(head),
             head_facts: facts(head),
-            lines: lines.collect(),
+            lines,
         }
     }
 
@@ -88,6 +103,11 @@ pub(crate) fn is_same(one: &Fact, other: &Fact) -> bool {
 /// The shortest part of a word that tells its subject.
 const PART_CHARS: usize = 5;
 
+/// Whether `term` stands in `words` as itself.
+pub(crate) fn says(words: &Words, term: &Term) -> bool {
+    (0..words.len()).any(|at| term.matches(&words[at..]))
+}
+
 /// Whether `term` stands in `words`, as itself or as a part of a longer word: "Sitzung" in "Vorstandssitzung".
 pub(crate) fn holds(words: &Words, term: &Term) -> bool {
     let has_letters = |word: &str| !word.contains(|c: char| c.is_ascii_digit());
@@ -97,7 +117,7 @@ pub(crate) fn holds(words: &Words, term: &Term) -> bool {
                 .iter()
                 .any(|(_, word)| has_letters(word) && is_related(own, word))
     };
-    (0..words.len()).any(|at| term.matches(&words[at..]))
+    says(words, term)
         || term
             .spellings
             .iter()
