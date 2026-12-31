@@ -71,7 +71,7 @@ CUDA first runs one kernel on the card. On a card the images' ONNX Runtime has n
 to the CPU in the end. An NVIDIA package defaults to `cuda`, so such a card sets `cpu` or `auto`.
 `auto` times DirectML on Windows, or CUDA and MIGraphX on Linux, against the CPU on an empty picture and takes the
 fastest. It keeps the answer in `kataglyphis/auto-device` in the user's cache directory and times again when the cards,
-the model, ONNX Runtime or the version changes. Delete the file to time again.
+the model, ONNX Runtime or the version changes. Delete the file to time again. On Android `auto` stays XNNPACK, untimed.
 
 On an AMD card under Linux the first start compiles the model, which can take ten minutes. The result stays in
 `kataglyphis/migraphx` beside that file, and later starts load it.
@@ -127,8 +127,8 @@ Optional environment variables:
   not tracked: `scripts/linux/fetch-models.sh` (Windows: `scripts/windows/Get-Models.ps1`)
   downloads what `resources/models/models.lock` names and checks its SHA-256
 - `KATAGLYPHIS_ONNX_BACKEND` – `tract` or `ort` (default: automatic)
-- `KATAGLYPHIS_ORT_DEVICE` – `cpu` | `auto` | `cuda` | `tensorrt` | `migraphx` (Linux) | `directml` (Windows) |
-  `xnnpack` | `dnnl` | `spacemit` (riscv64 Linux), or a further card as `cuda:1`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
+- `KATAGLYPHIS_ORT_DEVICE` – `cpu` | `auto` | `cuda` | `tensorrt` (x64, arm64 Linux) | `migraphx` (Linux) | `directml` (Windows) |
+  `xnnpack` | `dnnl` | `spacemit` (riscv64 Linux) | `qnn` (arm64 Windows and Linux), or a further card as `cuda:1`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
   is missing or cannot load, the load fails with `ProviderUnavailable`, never a CPU session.
   The chain ONNX Runtime builds XNNPACK on every arch and DNNL on x86_64 only, so `dnnl` is
   `ProviderUnavailable` on arm64. A host without oneDNN's library (`libdnnl.so.3`, on Windows `dnnl.dll`
@@ -159,11 +159,11 @@ GPU inference notes:
   chain-built ONNX Runtime with the CUDA provider. That provider is a plugin beside the runtime.
 - `tensorrt` runs the model on NVIDIA's TensorRT, through the plugin `libonnxruntime_ep_tensorrt.so`
   (on Windows `onnxruntime_ep_tensorrt.dll`). It comes from `$ORT_TENSORRT_EP_ROOT/lib`, on Windows from the root
-  itself, or lies beside ONNX Runtime. The hub's `:latest-nvidia` and `:winamd64-nvidia` images set the variable. The host also needs an NVIDIA driver, CUDA and
-  TensorRT 11. No package carries the plugin, so it comes from such an image. Without the plugin the load
-  fails with `ProviderUnavailable: TensorRTPluginExecutionProvider`, which names the file and the variable. TensorRT
-  builds an engine for the model at every load, so a start takes longer than with `cuda`, and `auto` never picks it.
-  Not run on a card yet: [BACKLOG.md](../BACKLOG.md).
+  itself, or lies beside ONNX Runtime. The hub's `:latest-nvidia` (amd64) and `:winamd64-nvidia` images set the variable.
+  The host also needs an NVIDIA driver, CUDA and TensorRT 11. No package carries the plugin, and an NVIDIA package
+  refuses the name. Without the plugin the load fails with `ProviderUnavailable: TensorRTPluginExecutionProvider`, which
+  names the file and the variable. TensorRT builds an engine for the model at every load, so a start takes longer than
+  with `cuda`, and `auto` never picks it. Not run on a card yet: [BACKLOG.md](../BACKLOG.md).
 - `directml` uses the DirectML provider on Windows. It supports GPUs from multiple vendors.
 - `migraphx` (Linux) runs on AMD's plugin module `libmigraphx-ep.so`; the chain ONNX Runtime has
   no MIGraphX provider of its own. It needs an AMD GPU and the ROCm/MIGraphX runtime on the host.
@@ -184,6 +184,10 @@ GPU inference notes:
   `$ORT_SPACEMIT_EP_ROOT/lib`, which the hub's riscv64 image has, or lies beside ONNX Runtime. Its folder also needs
   `libspacemit_core.so.2` and `libspert.so.1`. `auto` never picks it. The plugin brings its own workers. So
   ONNX Runtime's pool has one thread, and `KATAGLYPHIS_ORT_THREADS` has no effect.
+- `qnn` runs a model on the NPU of a Snapdragon, through Qualcomm's plugin. The plugin comes from `$ORT_QNN_EP_ROOT` or lies
+  beside ONNX Runtime. A float32 model needs no change. The first load compiles it. That takes 9 s for the detector on a
+  Snapdragon X. The result stays in the user's cache folder, in `kataglyphis/qnn`. Later loads take 0.25 s. `auto` times the NPU
+  on Windows. On Linux nobody ran it yet.
 - These options select an execution provider; they do not install its libraries.
   The current CPU packages do not include the GPU runtime closure.
 - `auto` takes the fastest device and leaves out one whose registration, session creation
@@ -196,6 +200,29 @@ GPU inference notes:
 
 The overlay shows FPS, inference latency, CPU/RSS and a CPU history, and inference
 can be toggled from it.
+
+### One box per object
+
+The model often boxes one animal twice. A box goes when it overlaps a better box of its class by more than half (IoU above
+0.5, `kataglyphis_vision_core::overlap`). The app, the browser's `decode`
+and `decodeLayout`, ObservANT, the CLI, the GUI, the Python bridge and AccelerANTgine all do it. A raw head's boxes are
+suppressed in its decode instead, by the caller's own limit. The decode before it keeps every row, as ModelANT's contract asks.
+
+A program with box rules of its own applies them first. ObservANT takes every box (`infer_every_box`). It drops those over
+`max_box_area` and on spots marked "not a cat", then the extra ones. In the other order, a false box over the whole picture
+removes the cat's own box. The limit then drops the false box too, and nothing is left.
+
+Measured at score 0.25 on the 50 labelled photos of the next section, N / M:
+
+| A box goes when | Cats found | False boxes | Labelled cats with a box of any animal class |
+| --- | --- | --- | --- |
+| never | 30 / 38 | 16 / 12 | 42 / 44 |
+| it shares over 0.5 of the area the two cover together | 30 / 38 | 12 / 8 | 42 / 44 |
+| over 0.9 of the smaller box is shared | 30 / 37 | 12 / 6 | 39 / 43 |
+
+Measured against the smaller box, one box round two animals removes each animal's own. The limit 0.5 lies between two real
+cats, one behind the other (0.47, ModelANT's `two_cats.png`), and the weakest second box (0.53, the app's example picture).
+A sure box round two animals can still remove one of theirs, if that one fills more than half of it.
 
 ### The larger detector
 
@@ -215,9 +242,9 @@ Measured on the 50 labelled photos ([testing.md](testing.md)), 29 with 47 cats a
 
 | Model | Score | Cats found | False boxes | Cat photos noticed | Photos without a cat, but an alarm |
 | --- | --- | --- | --- | --- | --- |
-| N | 0.25 | 30 | 16 | 25 | 6 |
-| N | 0.5 | 25 | 9 | 22 | 4 |
-| M | 0.25 | 38 | 12 | 29 | 1 |
+| N | 0.25 | 30 | 12 | 25 | 6 |
+| N | 0.5 | 25 | 7 | 22 | 4 |
+| M | 0.25 | 38 | 8 | 29 | 1 |
 | M | 0.5 | 35 | 5 | 29 | 1 |
 
 On one thread of a Qualcomm Oryon CPU a picture takes N 144 ms and M 847 ms on ONNX Runtime, and 861 ms and 2819 ms on tract.

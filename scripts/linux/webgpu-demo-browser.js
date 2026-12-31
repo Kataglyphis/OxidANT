@@ -9,7 +9,7 @@ const hubScripts = path.join(process.env.ANTFRASTRUCTURE_DIR || path.join(__dirn
 const { findChrome, launch, serve, sleep } = require(path.join(hubScripts, 'check-docs-sidebars.js'));
 const { install, WEBGPU_FLAGS } = require(path.join(hubScripts, 'webgpu-canvas-readback.js'));
 
-// SwiftShader compiles the path-tracing kernel in about two minutes before its first sample.
+// SwiftShader compiles for seconds before a traced mode's first sample; only the kernels for plain scenes ever finish.
 const STEP_TIMEOUT_MS = 10 * 60 * 1000;
 const READY_TIMEOUT_MS = 3 * 60 * 1000;
 const FRAME_TIMEOUT_MS = 5 * 60 * 1000;

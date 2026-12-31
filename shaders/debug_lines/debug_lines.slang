@@ -10,7 +10,7 @@ struct LineEnd
 
 struct LineVsOut
 {
-    float4 position : SV_Position;
+    [vk::invariant] float4 position : SV_Position;
     float3 light : COLOR;
 };
 

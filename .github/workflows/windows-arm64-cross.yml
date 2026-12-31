@@ -1,8 +1,10 @@
 # Cross-builds arm64 on an amd64 runner, then windows-11-arm runs it; what that skips: AGENTS.md § Continuous integration.
 name: Windows arm64 · cross build + test
 
-# On request only (third_party/ANTfrastructure/docs/branch-and-release-strategy.md): on-request.yml or by hand.
+# Weekly like the other emulated and arm64 lanes, on request (on-request.yml) or by hand (docs/ci.md#tiers).
 on:
+  schedule:
+    - cron: '13 5 * * 0'
   workflow_dispatch:
     inputs:
       debugger-stack:
@@ -31,6 +33,7 @@ jobs:
         -TargetArch
         arm64
         -StageTests
+        -KnowledgeProgram
       # MSIX metadata and the GStreamer plugins come from Build-Windows.config.psd1, as for x64.
       container-env: |
         CARGO_TERM_COLOR=always
@@ -45,6 +48,7 @@ jobs:
         ./bundle/kataglyphis_cli.exe stats --path ./bundle/resources/web/redirect/index.html
         ./bundle/kataglyphis_cli.exe onnx-runtime
         ./bundle/kataglyphis_cli.exe media-check
+        ./knowledge/knowledge.exe --help
       # In the installed MSI and setup, on the device.
       installed-run-command: |
         foreach ($check in 'onnx-runtime', 'media-check') { Assert-InstalledProgram . kataglyphis_cli.exe $check }
@@ -52,6 +56,8 @@ jobs:
       upgrade-released-msi: true
       # The x64 lane's tests, the renderer's included, built for arm64 (Stage-CrossTests.ps1) and run natively (hub CON43).
       test-artifact-dir: dist/windows-arm64-tests
+      # It took 157 minutes on a slow runner (2026-12-30), and the hub's default is 180.
+      timeout-minutes: 240
       # The binaries embed C:\ws (CARGO_MANIFEST_DIR, CARGO_BIN_EXE), junctioned to the staged mirror; GPU and model tests may not self-skip.
       test-command: |
         if (Test-Path -LiteralPath 'C:\ws') { throw 'C:\ws exists on the runner; the tests would read another tree' }
@@ -82,13 +88,18 @@ jobs:
 
   # Owner decision 2026-11-22: the renderer tests on Mesa's lavapipe through Vulkan, as BeschleunigerBallett's arm64 suites run.
   lavapipe-renderer:
-    name: renderer tests on lavapipe (windows-11-arm)
+    name: renderer tests on lavapipe (windows-11-arm, part ${{ matrix.part }})
     needs: cross
     runs-on: windows-11-arm
-    # A job of its own: the hub's run job stops at 30 minutes, and lavapipe draws on the CPU.
-    timeout-minutes: 120
+    # Jobs of their own: the hub's run job stops at 30 minutes. On the CPU 31 of the 73 programs took two hours together.
+    timeout-minutes: 180
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # The programs divide by the number of jobs, so another part here is all a further split needs.
+        part: [1, 2, 3, 4]
     defaults:
       run:
         shell: pwsh
@@ -121,5 +132,8 @@ jobs:
           $null = New-Item -ItemType Junction -Path 'C:\ws' -Target $PWD
           $renderer = @(Get-Content -Raw -LiteralPath tests.json | ConvertFrom-Json | Where-Object { $_.PSObject.Properties['skip_pattern'] })
           if ($renderer.Count -eq 0) { throw 'tests.json lists no renderer entry (none carries skip_pattern)' }
-          ConvertTo-Json -InputObject $renderer -Depth 4 | Set-Content -LiteralPath tests-lavapipe.json -Encoding utf8
+          # Every n-th program from this job's own number on, so each one runs in exactly one job.
+          $mine = @(for ($at = ${{ strategy.job-index }}; $at -lt $renderer.Count; $at += ${{ strategy.job-total }}) { $renderer[$at] })
+          Write-Host "==> $($mine.Count) of $($renderer.Count) renderer test programs"
+          ConvertTo-Json -InputObject $mine -Depth 4 | Set-Content -LiteralPath tests-lavapipe.json -Encoding utf8
           & ./Invoke-StagedTests.ps1 -Manifest tests-lavapipe.json -AssertVerdict

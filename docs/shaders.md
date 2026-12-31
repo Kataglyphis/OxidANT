@@ -16,6 +16,9 @@ gets a SPIR-V row with the C++ change that binds it. The forward pass's shadow
 lookups still convert NDC to uv by hand, WebGPU's way; the shared shadow Slang
 replaces them.
 
+Hand a function a copy of a uniform struct, as `sky_grid` and `cloud_unpack` do.
+slangc 2026.24.2 otherwise passes a pointer into the uniform, which naga refuses.
+
 Run in the family build image from the repository root:
 
 ```bash

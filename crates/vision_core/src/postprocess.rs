@@ -8,8 +8,13 @@ use std::fmt;
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DecodeError {
-    /// A row has fewer than six values.
-    TooFewColumns { shape: Vec<usize> },
+    /// A row has fewer values than its layout reads.
+    TooFewColumns { shape: Vec<usize>, needed: usize },
+    /// A `[1, 4 + classes, anchors]` output for another number of classes.
+    ClassCount {
+        shape: Vec<usize>,
+        class_count: usize,
+    },
     /// A rank-3 output whose batch is not 1.
     BatchNotOne { shape: Vec<usize> },
     /// Neither `[n, s]` nor `[1, n, s]`.
@@ -20,19 +25,31 @@ pub enum DecodeError {
         needed: usize,
         shape: Vec<usize>,
     },
+    /// More values arrived than the shape names, so one of the two is wrong.
+    LongerThanShape {
+        values: usize,
+        needed: usize,
+        shape: Vec<usize>,
+    },
     /// The shape's value count is beyond what this machine can address.
     SizeOverflow { shape: Vec<usize> },
+    /// The mapping names no frame, whose edges the boxes are cut at.
+    NoFrame,
 }
 
 impl fmt::Display for DecodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::TooFewColumns { shape } => {
+            Self::TooFewColumns { shape, needed } => {
                 write!(
                     f,
-                    "Unexpected output shape {shape:?}; need at least 6 columns"
+                    "Unexpected output shape {shape:?}; need at least {needed} columns"
                 )
             }
+            Self::ClassCount { shape, class_count } => write!(
+                f,
+                "Unexpected output shape {shape:?}; {class_count} classes need 4 + {class_count} rows"
+            ),
             Self::BatchNotOne { shape } => {
                 write!(f, "Unexpected output shape {shape:?}; expected batch=1")
             }
@@ -41,11 +58,17 @@ impl fmt::Display for DecodeError {
                 values,
                 needed,
                 shape,
+            }
+            | Self::LongerThanShape {
+                values,
+                needed,
+                shape,
             } => write!(
                 f,
                 "the output holds {values} values where its shape {shape:?} needs {needed}"
             ),
             Self::SizeOverflow { shape } => write!(f, "the output shape {shape:?} overflows"),
+            Self::NoFrame => write!(f, "the mapping names no frame to cut the boxes at"),
         }
     }
 }
@@ -62,7 +85,10 @@ fn rows_and_stride(output_shape: &[usize], values: usize) -> Result<(usize, usiz
         _ => return Err(DecodeError::UnsupportedRank { shape: shape() }),
     };
     if stride < 6 {
-        return Err(DecodeError::TooFewColumns { shape: shape() });
+        return Err(DecodeError::TooFewColumns {
+            shape: shape(),
+            needed: 6,
+        });
     }
     let needed = n
         .checked_mul(stride)
@@ -116,20 +142,36 @@ pub fn parse_yolo_like_detections(
             std::mem::swap(&mut x2, &mut y2);
         }
 
-        let (x1, y1) = unmap_point(x1, y1, mapping);
-        let (x2, y2) = unmap_point(x2, y2, mapping);
-
-        detections.push(Detection {
-            x1: x1.clamp(0.0, mapping.src_w as f32),
-            y1: y1.clamp(0.0, mapping.src_h as f32),
-            x2: x2.clamp(0.0, mapping.src_w as f32),
-            y2: y2.clamp(0.0, mapping.src_h as f32),
+        let detection = Detection {
+            x1,
+            y1,
+            x2,
+            y2,
             score,
             class_id: class as i64,
-        });
+        };
+        detections.push(to_frame(detection, mapping));
     }
 
     Ok(detections)
+}
+
+/// A box in model-input pixels in the frame's, cut to its edges.
+pub(crate) fn to_frame(detection: Detection, mapping: ImageMapping) -> Detection {
+    let (x1, y1) = unmap_point(detection.x1, detection.y1, mapping);
+    let (x2, y2) = unmap_point(detection.x2, detection.y2, mapping);
+    // A mapping of a caller's own may have no scale; what is no number then becomes the near edge, never a NaN box.
+    let cut = |value: f32, far: u32| match value.is_nan() {
+        true => 0.0,
+        false => value.clamp(0.0, far as f32),
+    };
+    Detection {
+        x1: cut(x1, mapping.src_w),
+        y1: cut(y1, mapping.src_h),
+        x2: cut(x2, mapping.src_w),
+        y2: cut(y2, mapping.src_h),
+        ..detection
+    }
 }
 
 #[cfg(test)]
@@ -354,12 +396,16 @@ mod tests {
         let mapping = make_mapping(100, 100);
         assert_eq!(
             parse(&[1, 4], &[0.0; 4], mapping),
-            Err(DecodeError::TooFewColumns { shape: vec![1, 4] })
+            Err(DecodeError::TooFewColumns {
+                shape: vec![1, 4],
+                needed: 6
+            })
         );
         assert_eq!(
             parse(&[1, 1, 5], &[0.0; 5], mapping),
             Err(DecodeError::TooFewColumns {
-                shape: vec![1, 1, 5]
+                shape: vec![1, 1, 5],
+                needed: 6
             })
         );
         assert_eq!(

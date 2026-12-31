@@ -2,28 +2,10 @@
 
 use anyhow::Result;
 use kataglyphis_core::config;
+pub use kataglyphis_ort::provider::DeviceKind;
 
 /// The device name that lets the host decide; [`engine_device`] says how.
 pub const AUTO: &str = "auto";
-
-/// What a device is, for a list a person picks from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeviceKind {
-    Cpu,
-    Gpu,
-    /// The AI cores of a SpacemiT K3 (`spacemit`).
-    Npu,
-}
-
-impl DeviceKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Cpu => "cpu",
-            Self::Gpu => "gpu",
-            Self::Npu => "npu",
-        }
-    }
-}
 
 /// A device [`probe_devices`] tried; `error` is `None` when it loaded.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,7 +22,7 @@ pub struct DeviceProbe {
 pub fn ort_devices() -> &'static [&'static str] {
     #[cfg(any(target_os = "linux", target_os = "android", windows))]
     {
-        super::ort_backend::NAMED
+        kataglyphis_ort::device::NAMED
     }
     #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
     {
@@ -53,7 +35,7 @@ pub fn ort_devices() -> &'static [&'static str] {
 pub fn known_device(name: &str) -> Result<String> {
     let name = name.trim().to_ascii_lowercase();
     #[cfg(any(target_os = "linux", target_os = "android", windows))]
-    let known = super::ort_backend::Device::parse(&name).is_ok();
+    let known = kataglyphis_ort::device::Device::parse(&name).is_ok();
     #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
     let known = name == AUTO;
     if !known {
@@ -72,7 +54,10 @@ pub fn known_device(name: &str) -> Result<String> {
 /// Why this package refuses the `KATAGLYPHIS_ORT_DEVICE` it was started with, if it does; it loads no library.
 pub fn check_requested_device() -> Result<()> {
     #[cfg(any(target_os = "linux", target_os = "android", windows))]
-    super::ort_backend::Device::check_at_start(config::ort_device(), config::package_ort_device())?;
+    kataglyphis_ort::device::Device::check_at_start(
+        config::ort_device(),
+        config::package_ort_device(),
+    )?;
     Ok(())
 }
 
@@ -102,7 +87,7 @@ pub fn engine_device(device: &str) -> Option<String> {
     device_or_default(device, chosen, cfg!(windows))
 }
 
-/// `auto` is the faster of DirectML and the CPU on Windows, and the CPU elsewhere, unless the environment or the package chose.
+/// `auto` is the fastest of DirectML, a Snapdragon's NPU and the CPU on Windows, and the CPU elsewhere, unless the environment or the package chose.
 fn device_or_default(device: &str, chosen: bool, windows: bool) -> Option<String> {
     let device = device.trim().to_ascii_lowercase();
     match device.as_str() {
@@ -151,8 +136,7 @@ mod tests {
     fn a_known_device_is_written_as_the_lists_write_it_and_an_unknown_one_names_the_choice() {
         assert_eq!(known_device(" Auto ").unwrap(), "auto");
         assert_eq!(known_device("CUDA:1").unwrap(), "cuda:1");
-        #[cfg(not(target_arch = "riscv64"))]
-        {
+        if ort_devices().contains(&"tensorrt") {
             assert_eq!(known_device("TensorRT:1").unwrap(), "tensorrt:1");
             let help = known_device("gpu").unwrap_err().to_string();
             assert!(help.contains("tensorrt:N for its card N"), "{help}");
@@ -162,7 +146,8 @@ mod tests {
         }
         for bad in ["", "gpu", "hailo", "cpu:1", "cuda:", "cuda:-1"] {
             let error = known_device(bad).unwrap_err().to_string();
-            assert!(error.contains("it takes auto, cpu, cuda"), "{error}");
+            let takes = format!("it takes auto, {}", ort_devices().join(", "));
+            assert!(error.contains(&takes), "{error}");
         }
     }
 

@@ -47,6 +47,23 @@ fn chat_streams_an_endpoint_reply_to_stdout_and_its_figures_to_stderr() {
 }
 
 #[test]
+fn chat_says_why_a_reply_that_was_only_thinking_has_no_words() {
+    let thought = chat_stream(&["<think>", "hm"], "length", 9);
+    let server = FakeServer::answer(200, "text/event-stream", thought);
+    cli()
+        .args(["chat", "--base-url", &server.base_url, "--model", "m"])
+        .args(["--prompt", "hi"])
+        .assert()
+        .success()
+        .stdout("\n")
+        .stderr(
+            contains("it spent its budget thinking (9 characters").and(contains(
+                "set a larger --max-new-tokens or switch thinking off\n",
+            )),
+        );
+}
+
+#[test]
 fn chat_sends_its_seed_schema_and_stop_strings_to_the_endpoint() {
     let server = FakeServer::answer(200, "text/event-stream", chat_stream(&["{}"], "stop", 1));
     cli()

@@ -2,7 +2,7 @@
 
 CPU speech to text: Whisper base on [candle](https://github.com/huggingface/candle), in pure Rust.
 It reads a 16-bit PCM mono WAV file (any sample rate, resampled to 16 kHz), transcribes it on the CPU
-and prints the text. Nothing is downloaded at run time, and no GPU is used.
+and prints the text. The crate downloads nothing, and no GPU is used.
 
 ## Model files
 
@@ -22,7 +22,10 @@ blob IDs, which `git hash-object` computes. The `sha256sum` line prints the SHA-
 Licence: Whisper's code is MIT (`openai/whisper` on GitHub). The `openai/whisper-base` model card
 declares Apache-2.0, so the weights are used under that declaration. The weights are never committed.
 
-Download and check:
+OmniAccelerANT downloads the three files when a person asks for it: `speech_model_download` in
+[`src/api/speech.rs`](../../src/api/speech.rs) reads
+[`resources/models/speech.lock`](../../resources/models/speech.lock), checks each SHA-256 and puts the files where this
+crate looks. By hand:
 
 ```bash
 dir="${XDG_CACHE_HOME:-$HOME/.cache}/kataglyphis/whisper/base"
@@ -67,11 +70,12 @@ cargo test -p kataglyphis_speech --test transcribe_recording -- --nocapture
 
 The test compares words: case, punctuation and spacing do not count. `STT_LANGUAGE` sets its
 language. Without `STT_TEST_WAV` the test prints a `SKIP` line and passes, since no recording is
-committed. `cargo test -p kataglyphis_speech` runs the WAV reader, resampler, filter bank and
-tokenizer tests on generated data.
+committed. The test for a clip without speech needs only the model. `cargo test -p
+kataglyphis_speech` runs the WAV reader, resampler, filter bank and tokenizer tests on generated data.
 
 ## Scope
 
 Whisper base only, with greedy decoding and no timestamps. Recordings longer than 30 seconds are
-transcribed in 30-second windows and joined. Other WAV layouts (stereo, 8-bit, float) are refused.
+transcribed in 30-second windows and joined. A window that Whisper itself takes for silence or noise
+adds no words. Other WAV layouts (stereo, 8-bit, float) are refused.
 The browser build is not done yet; candle itself is pure Rust.

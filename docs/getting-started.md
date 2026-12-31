@@ -28,6 +28,7 @@ The profiles in `Cargo.toml`:
 | `release` | `cargo build --workspace --locked --release` | Fat LTO, one codegen unit, `panic = "abort"`, stripped |
 | `profile` | `cargo build --workspace --locked --profile profile` | `release` plus line tables for a profiler and the timing spans of `crates/probes`, for the app's profile build |
 | `observant` | `cargo build --locked --profile observant -p kataglyphis_observant` | `release`, but a panic unwinds |
+| `knowledge` | `cargo build --locked --profile knowledge -p kataglyphis_knowledge_cli` | `release`, but a panic unwinds, so a broken file is an error in the index |
 | `bridge` | `cargo build --locked --profile bridge -p kataglyphis_cxx_bridge` | `release`, but a panic unwinds, so `guarded()` catches it |
 
 What each target builds:

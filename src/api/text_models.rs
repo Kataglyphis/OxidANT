@@ -94,7 +94,7 @@ fn event(kind: TextModelEventKind, bytes: u64, total: Option<u64>) -> TextModelE
     }
 }
 
-fn failed(kind: TextModelFailureKind, message: String) -> TextModelEvent {
+pub(crate) fn failed(kind: TextModelFailureKind, message: String) -> TextModelEvent {
     TextModelEvent {
         failure: Some(TextModelFailure { kind, message }),
         ..event(TextModelEventKind::Failed, 0, None)
@@ -102,8 +102,8 @@ fn failed(kind: TextModelFailureKind, message: String) -> TextModelEvent {
 }
 
 #[cfg(any(target_os = "linux", target_os = "android", windows))]
-mod enabled {
-    use std::path::Path;
+pub(crate) mod enabled {
+    use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
 
@@ -169,16 +169,21 @@ mod enabled {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         // A press while nothing ran must not end this download.
         CANCEL.store(false, Ordering::Relaxed);
+        report(emit, |progress| {
+            download::ensure(&locked(entry), Path::new(root), &CANCEL, progress)
+        });
+    }
+
+    /// Runs `fetch` and tells `emit` how far it is, then how it ended.
+    pub(crate) fn report(
+        emit: &mut dyn FnMut(TextModelEvent),
+        fetch: impl FnOnce(&mut dyn FnMut(u64, Option<u64>)) -> Result<PathBuf, DownloadError>,
+    ) {
         let mut last = (0, None);
-        let result = download::ensure(
-            &locked(entry),
-            Path::new(root),
-            &CANCEL,
-            &mut |bytes, total| {
-                last = (bytes, total);
-                emit(event(TextModelEventKind::Progress, bytes, total));
-            },
-        );
+        let result = fetch(&mut |bytes, total| {
+            last = (bytes, total);
+            emit(event(TextModelEventKind::Progress, bytes, total));
+        });
         emit(match result {
             Ok(dir) => super::TextModelEvent {
                 model_dir: Some(dir.display().to_string()),

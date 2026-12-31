@@ -31,12 +31,14 @@ void layered_bounce_test_main(uint3 tid : SV_DispatchThreadID)
     uint seed = inputs.u32();
     uint index = inputs.u32();
     PathRng rng = { seed, index, inputs.u32() };
+    float share = inputs.f32();
     SurfaceLayers layers = material_layers(lobes, sheen, vertex_normal, tangent, true);
     lay_glass(layers, glass, absorption, roughness, front);
     float2 energy = layers_toward(layers, n, v, roughness);
     float4 reflectance = surface_reflectance(albedo, metallic, dielectric_seen(dielectric, layers, n));
 
     VectorOutputs outputs = vector_outputs(tid.x);
+    outputs.put(lobe_chance(share));
     float4 chances = layered_chances(albedo, metallic, reflectance, energy, layers);
     outputs.put(chances);
     outputs.put(layered_pdf(n, v, l, roughness, layers, chances));

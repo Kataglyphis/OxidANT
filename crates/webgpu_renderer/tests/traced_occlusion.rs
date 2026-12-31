@@ -350,7 +350,10 @@ fn the_maps_and_ssao_stay_until_the_traced_scene_is_ready() {
     let mut renderer = cube(&gpu, RasterPath::Deferred, false);
     let mapped = picture(&gpu, &mut renderer, TracedOcclusionSettings::default());
     assert_eq!(renderer.traced_shares_wait(), None, "nobody asked");
+    // One piece a frame: a small scene's build can end within the frame that asks for it.
+    renderer.tracer_mut().options.upload_bytes_per_frame = 1;
     let waiting = picture(&gpu, &mut renderer, PICKS[0]);
+    assert!(renderer.traced_shares_wait().is_some());
     assert!(waiting == mapped, "the frame had no scene to trace yet");
     build(&gpu, &mut renderer);
     let traced = picture(&gpu, &mut renderer, PICKS[0]);

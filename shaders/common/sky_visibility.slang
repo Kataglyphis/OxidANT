@@ -16,6 +16,18 @@ struct SkyVisibilityGrid
     float4 extent_cell;
 };
 
+// A uniform's grid as a value: naga refuses a pointer into a uniform as an argument.
+[ForceInline]
+SkyVisibilityGrid sky_grid(SkyVisibilityGrid uniform_grid)
+{
+    SkyVisibilityGrid grid;
+    grid.across = uniform_grid.across;
+    grid.up = uniform_grid.up;
+    grid.along = uniform_grid.along;
+    grid.extent_cell = uniform_grid.extent_cell;
+    return grid;
+}
+
 // A renderer's baked grid, filtered; its z spans every part.
 interface ISkyVisibility
 {

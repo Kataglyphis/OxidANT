@@ -73,7 +73,8 @@ fn sample_of(at_us: f64, usage: &Usage) -> LoadSample {
     });
     LoadSample {
         at_us,
-        app_cpu: usage.process_cpu_pct / usage.cores as f64,
+        // The process's time and the clock are read a moment apart, so a full machine can come out above 100.
+        app_cpu: (usage.process_cpu_pct / usage.cores as f64).min(100.0),
         machine_cpu: usage.machine_cpu_pct,
         app_memory_mib: bytes_to_mib(usage.process_memory_bytes),
         gpu: gpu.and_then(|gpu| gpu.utilization_pct),
@@ -193,7 +194,13 @@ mod tests {
             (Some(75.0), Some(1280.0))
         );
 
-        let without = sample_of(0.0, &Usage { gpu: None, ..usage });
-        assert_eq!((without.gpu, without.gpu_memory_mib), (None, None));
+        let full = Usage {
+            process_cpu_pct: 804.4,
+            gpu: None,
+            ..usage
+        };
+        let full = sample_of(0.0, &full);
+        assert_eq!(full.app_cpu, 100.0);
+        assert_eq!((full.gpu, full.gpu_memory_mib), (None, None));
     }
 }

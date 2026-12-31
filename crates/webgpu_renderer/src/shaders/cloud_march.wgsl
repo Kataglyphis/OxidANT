@@ -218,19 +218,27 @@ struct Clouds_0
      wind_offset_0 : vec3<f32>,
 };
 
-fn cloud_unpack_0( scene_0 : ptr<function, CloudParams_std140_0>) -> Clouds_0
+struct CloudParams_0
+{
+     cloudMeshScale_0 : vec4<f32>,
+     cloudMeshOffset_0 : vec4<f32>,
+     cloudParameters_0 : vec4<f32>,
+     cloudLightMarch_0 : vec4<f32>,
+};
+
+fn clouds_from_0( scene_0 : CloudParams_0) -> Clouds_0
 {
     var cloud_0 : Clouds_0;
-    cloud_0.num_march_steps_0 = i32(clamp((*scene_0).cloudParameters_0.w, 4.0f, 128.0f));
-    cloud_0.num_march_steps_to_light_0 = i32(clamp((*scene_0).cloudLightMarch_0.x, 1.0f, 128.0f));
-    cloud_0.scale_0 = (*scene_0).cloudMeshScale_0.w;
-    cloud_0.threshold_0 = (*scene_0).cloudMeshOffset_0.w;
-    cloud_0.pillowness_0 = (*scene_0).cloudParameters_0.x;
-    cloud_0.cirrus_effect_0 = (*scene_0).cloudParameters_0.y;
-    cloud_0.powder_effect_0 = (((*scene_0).cloudParameters_0.z) > 0.5f);
-    cloud_0.radius_0 = (*scene_0).cloudMeshScale_0.xyz * vec3<f32>(10.0f);
-    cloud_0.offset_0 = (*scene_0).cloudMeshOffset_0.xyz;
-    cloud_0.wind_offset_0 = (*scene_0).cloudLightMarch_0.yzw;
+    cloud_0.num_march_steps_0 = i32(clamp(scene_0.cloudParameters_0.w, 4.0f, 128.0f));
+    cloud_0.num_march_steps_to_light_0 = i32(clamp(scene_0.cloudLightMarch_0.x, 1.0f, 128.0f));
+    cloud_0.scale_0 = scene_0.cloudMeshScale_0.w;
+    cloud_0.threshold_0 = scene_0.cloudMeshOffset_0.w;
+    cloud_0.pillowness_0 = scene_0.cloudParameters_0.x;
+    cloud_0.cirrus_effect_0 = scene_0.cloudParameters_0.y;
+    cloud_0.powder_effect_0 = ((scene_0.cloudParameters_0.z) > 0.5f);
+    cloud_0.radius_0 = scene_0.cloudMeshScale_0.xyz * vec3<f32>(10.0f);
+    cloud_0.offset_0 = scene_0.cloudMeshOffset_0.xyz;
+    cloud_0.wind_offset_0 = scene_0.cloudLightMarch_0.yzw;
     return cloud_0;
 }
 
@@ -463,35 +471,39 @@ fn fs_main( _S35 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) ->
         depth_2 = (textureLoad((sceneDepth_0), ((pixel_2)).xy, ((pixel_2)).z)).x;
     }
     var sceneDistance_1 : f32 = cloud_scene_distance_0(mat4x4<f32>(frame_0.inv_view_proj_0.data_0[i32(0)][i32(0)], frame_0.inv_view_proj_0.data_0[i32(1)][i32(0)], frame_0.inv_view_proj_0.data_0[i32(2)][i32(0)], frame_0.inv_view_proj_0.data_0[i32(3)][i32(0)], frame_0.inv_view_proj_0.data_0[i32(0)][i32(1)], frame_0.inv_view_proj_0.data_0[i32(1)][i32(1)], frame_0.inv_view_proj_0.data_0[i32(2)][i32(1)], frame_0.inv_view_proj_0.data_0[i32(3)][i32(1)], frame_0.inv_view_proj_0.data_0[i32(0)][i32(2)], frame_0.inv_view_proj_0.data_0[i32(1)][i32(2)], frame_0.inv_view_proj_0.data_0[i32(2)][i32(2)], frame_0.inv_view_proj_0.data_0[i32(3)][i32(2)], frame_0.inv_view_proj_0.data_0[i32(0)][i32(3)], frame_0.inv_view_proj_0.data_0[i32(1)][i32(3)], frame_0.inv_view_proj_0.data_0[i32(2)][i32(3)], frame_0.inv_view_proj_0.data_0[i32(3)][i32(3)]), ndc_4, depth_2, frame_0.eye_0.xyz);
-    var _S37 : CloudParams_std140_0 = frame_0.params_0;
-    var _S38 : Clouds_0 = cloud_unpack_0(&(_S37));
+    var scene_1 : CloudParams_0;
+    scene_1.cloudMeshScale_0 = frame_0.params_0.cloudMeshScale_0;
+    scene_1.cloudMeshOffset_0 = frame_0.params_0.cloudMeshOffset_0;
+    scene_1.cloudParameters_0 = frame_0.params_0.cloudParameters_0;
+    scene_1.cloudLightMarch_0 = frame_0.params_0.cloudLightMarch_0;
+    var _S37 : Clouds_0 = clouds_from_0(scene_1);
     var ambient_2 : CloudAmbient_0;
     ambient_2.top_0 = frame_0.ambient_top_0.xyz;
     ambient_2.bottom_0 = frame_0.ambient_bottom_0.xyz;
-    var _S39 : vec4<f32> = march_clouds_0(frame_0.eye_0.xyz, _S36.direction_0, sceneDistance_1, _S38, frame_0.to_sun_0.xyz, frame_0.sun_radiance_0.xyz, ambient_2);
+    var _S38 : vec4<f32> = march_clouds_0(frame_0.eye_0.xyz, _S36.direction_0, sceneDistance_1, _S37, frame_0.to_sun_0.xyz, frame_0.sun_radiance_0.xyz, ambient_2);
     if(((frame_0.depth_spread_0.x) < 0.5f))
     {
-        var _S40 : pixelOutput_0 = pixelOutput_0( _S39 );
-        return _S40;
+        var _S39 : pixelOutput_0 = pixelOutput_0( _S38 );
+        return _S39;
     }
     var spread_0 : vec2<f32> = (textureLoad((depthSpread_0), ((pixel_2)).xy, ((pixel_2)).z)).xy;
-    var _S41 : f32 = spread_0.y;
-    var _S42 : bool;
-    if((_S41 <= 0.0f))
+    var _S40 : f32 = spread_0.y;
+    var _S41 : bool;
+    if((_S40 <= 0.0f))
     {
-        _S42 = true;
+        _S41 = true;
     }
     else
     {
-        _S42 = ((spread_0.x) >= depth_2);
+        _S41 = ((spread_0.x) >= depth_2);
     }
-    if(_S42)
+    if(_S41)
     {
-        var _S43 : pixelOutput_0 = pixelOutput_0( _S39 );
-        return _S43;
+        var _S42 : pixelOutput_0 = pixelOutput_0( _S38 );
+        return _S42;
     }
-    var _S44 : pixelOutput_0 = pixelOutput_0( mix(_S39, march_clouds_0(frame_0.eye_0.xyz, _S36.direction_0, cloud_scene_distance_0(mat4x4<f32>(frame_0.inv_view_proj_0.data_0[i32(0)][i32(0)], frame_0.inv_view_proj_0.data_0[i32(1)][i32(0)], frame_0.inv_view_proj_0.data_0[i32(2)][i32(0)], frame_0.inv_view_proj_0.data_0[i32(3)][i32(0)], frame_0.inv_view_proj_0.data_0[i32(0)][i32(1)], frame_0.inv_view_proj_0.data_0[i32(1)][i32(1)], frame_0.inv_view_proj_0.data_0[i32(2)][i32(1)], frame_0.inv_view_proj_0.data_0[i32(3)][i32(1)], frame_0.inv_view_proj_0.data_0[i32(0)][i32(2)], frame_0.inv_view_proj_0.data_0[i32(1)][i32(2)], frame_0.inv_view_proj_0.data_0[i32(2)][i32(2)], frame_0.inv_view_proj_0.data_0[i32(3)][i32(2)], frame_0.inv_view_proj_0.data_0[i32(0)][i32(3)], frame_0.inv_view_proj_0.data_0[i32(1)][i32(3)], frame_0.inv_view_proj_0.data_0[i32(2)][i32(3)], frame_0.inv_view_proj_0.data_0[i32(3)][i32(3)]), ndc_4, spread_0.x, frame_0.eye_0.xyz), _S38, frame_0.to_sun_0.xyz, frame_0.sun_radiance_0.xyz, ambient_2), vec4<f32>(_S41)) );
-    return _S44;
+    var _S43 : pixelOutput_0 = pixelOutput_0( mix(_S38, march_clouds_0(frame_0.eye_0.xyz, _S36.direction_0, cloud_scene_distance_0(mat4x4<f32>(frame_0.inv_view_proj_0.data_0[i32(0)][i32(0)], frame_0.inv_view_proj_0.data_0[i32(1)][i32(0)], frame_0.inv_view_proj_0.data_0[i32(2)][i32(0)], frame_0.inv_view_proj_0.data_0[i32(3)][i32(0)], frame_0.inv_view_proj_0.data_0[i32(0)][i32(1)], frame_0.inv_view_proj_0.data_0[i32(1)][i32(1)], frame_0.inv_view_proj_0.data_0[i32(2)][i32(1)], frame_0.inv_view_proj_0.data_0[i32(3)][i32(1)], frame_0.inv_view_proj_0.data_0[i32(0)][i32(2)], frame_0.inv_view_proj_0.data_0[i32(1)][i32(2)], frame_0.inv_view_proj_0.data_0[i32(2)][i32(2)], frame_0.inv_view_proj_0.data_0[i32(3)][i32(2)], frame_0.inv_view_proj_0.data_0[i32(0)][i32(3)], frame_0.inv_view_proj_0.data_0[i32(1)][i32(3)], frame_0.inv_view_proj_0.data_0[i32(2)][i32(3)], frame_0.inv_view_proj_0.data_0[i32(3)][i32(3)]), ndc_4, spread_0.x, frame_0.eye_0.xyz), _S37, frame_0.to_sun_0.xyz, frame_0.sun_radiance_0.xyz, ambient_2), vec4<f32>(_S40)) );
+    return _S43;
 }
 
 struct pixelOutput_1
@@ -505,14 +517,14 @@ struct pixelInput_1
 };
 
 @fragment
-fn fs_upsample( _S45 : pixelInput_1, @builtin(position) svPosition_2 : vec4<f32>) -> pixelOutput_1
+fn fs_upsample( _S44 : pixelInput_1, @builtin(position) svPosition_2 : vec4<f32>) -> pixelOutput_1
 {
-    var texels_3 : PixelTexels_0 = PixelTexels_x24init_0(fullscreen_uv_to_ndc_0(_S45.uv_3));
+    var texels_3 : PixelTexels_0 = PixelTexels_x24init_0(fullscreen_uv_to_ndc_0(_S44.uv_3));
     var width_1 : u32;
     var height_1 : u32;
     {var dim = textureDimensions((halfClouds_0));((width_1)) = dim.x;((height_1)) = dim.y;};
-    var _S46 : pixelOutput_1 = pixelOutput_1( cloud_upsample_0(texels_3, vec2<i32>(svPosition_2.xy), vec2<i32>(i32(width_1), i32(height_1)), scene_depth_size_0()) );
-    return _S46;
+    var _S45 : pixelOutput_1 = pixelOutput_1( cloud_upsample_0(texels_3, vec2<i32>(svPosition_2.xy), vec2<i32>(i32(width_1), i32(height_1)), scene_depth_size_0()) );
+    return _S45;
 }
 
 struct CloudShadowSpace_0
@@ -535,12 +547,12 @@ fn cloud_shadow_space_0( cloud_8 : Clouds_0,  toLight_1 : vec3<f32>) -> CloudSha
         reference_0 = vec3<f32>(0.0f, 1.0f, 0.0f);
     }
     var space_0 : CloudShadowSpace_0;
-    var _S47 : vec3<f32> = normalize(cross(reference_0, toLight_1));
-    space_0.u_0 = _S47;
-    var _S48 : vec3<f32> = cross(toLight_1, _S47);
-    space_0.v_0 = _S48;
-    space_0.centre_0 = vec2<f32>(dot(_S47, cloud_8.offset_0), dot(_S48, cloud_8.offset_0));
-    space_0.half_extent_0 = vec2<f32>(dot(abs(_S47), cloud_8.radius_0), dot(abs(_S48), cloud_8.radius_0));
+    var _S46 : vec3<f32> = normalize(cross(reference_0, toLight_1));
+    space_0.u_0 = _S46;
+    var _S47 : vec3<f32> = cross(toLight_1, _S46);
+    space_0.v_0 = _S47;
+    space_0.centre_0 = vec2<f32>(dot(_S46, cloud_8.offset_0), dot(_S47, cloud_8.offset_0));
+    space_0.half_extent_0 = vec2<f32>(dot(abs(_S46), cloud_8.radius_0), dot(abs(_S47), cloud_8.radius_0));
     return space_0;
 }
 
@@ -550,8 +562,8 @@ fn cloud_shadow_bake_0( settings_1 : Clouds_0,  toLight_2 : vec3<f32>,  texel_3 
     var planar_0 : vec2<f32> = space_1.centre_0 + ((vec2<f32>(texel_3) + vec2<f32>(0.5f)) / vec2<f32>(512.0f) * vec2<f32>(2.0f) - vec2<f32>(1.0f)) * space_1.half_extent_0;
     var origin_1 : vec3<f32> = space_1.u_0 * vec3<f32>(planar_0.x) + space_1.v_0 * vec3<f32>(planar_0.y) + toLight_2 * vec3<f32>((dot(toLight_2, settings_1.offset_0) - 2.0f * length(settings_1.radius_0)));
     var oT_3 : vec2<f32>;
-    var _S49 : bool = box_intersect_0(origin_1, toLight_2, settings_1, &(oT_3));
-    if(!_S49)
+    var _S48 : bool = box_intersect_0(origin_1, toLight_2, settings_1, &(oT_3));
+    if(!_S48)
     {
         return 0.0f;
     }
@@ -564,10 +576,13 @@ fn cloud_shadow_bake_0( settings_1 : Clouds_0,  toLight_2 : vec3<f32>,  texel_3 
 @workgroup_size(16, 16, 1)
 fn cs_cloud_shadow(@builtin(global_invocation_id) tid_0 : vec3<u32>)
 {
-    var _S50 : vec2<u32> = tid_0.xy;
-    var _S51 : CloudParams_std140_0 = frame_0.params_0;
-    var _S52 : Clouds_0 = cloud_unpack_0(&(_S51));
-    textureStore((cloudShadowOut_0), (_S50), vec4<f32>((cloud_shadow_bake_0(_S52, frame_0.to_sun_0.xyz, _S50)), 0, 0, 1));
+    var _S49 : vec2<u32> = tid_0.xy;
+    var scene_2 : CloudParams_0;
+    scene_2.cloudMeshScale_0 = frame_0.params_0.cloudMeshScale_0;
+    scene_2.cloudMeshOffset_0 = frame_0.params_0.cloudMeshOffset_0;
+    scene_2.cloudParameters_0 = frame_0.params_0.cloudParameters_0;
+    scene_2.cloudLightMarch_0 = frame_0.params_0.cloudLightMarch_0;
+    textureStore((cloudShadowOut_0), (_S49), vec4<f32>((cloud_shadow_bake_0(clouds_from_0(scene_2), frame_0.to_sun_0.xyz, _S49)), 0, 0, 1));
     return;
 }
 

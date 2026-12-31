@@ -112,7 +112,7 @@ page cache, measured 2026-11-15); 0 keeps it loaded, and an endpoint holds nothi
   as thinking, and what is not recognised: [text.md](text.md#generating). When the reply was
   thinking only, the 502 says so: `the model gave no answer (finish_reason length): it spent its
   budget thinking (412 characters of thinking, 128 tokens); set a larger llm_max_new_tokens or
-  switch thinking off at the endpoint`, or `it only thought (...)` without the budget advice when
+  switch thinking off`, or `it only thought (...)` without the budget advice when
   the model ended by itself. `/ask` switches thinking off for a model in `llm_model_dir` whose template reads
   `enable_thinking` (Qwen3's). `/summary` leaves it on. An endpoint switches it off at the server, or with
   `llm_backend` through that backend's `request_extra` (`{"chat_template_kwargs": {"enable_thinking": false}}` on a
@@ -311,6 +311,7 @@ board runs it as one service unit. How to run and configure it:
   `t` in seconds, the boxes (`x1`..`y2` in pixels, `score`, `class`) and the blocks that moved
   lately as runs (`moving`, `null` with the motion gate off). While it records, the model is asked
   down to 0.1 and the service applies `score` itself, so a replay can try a lower threshold.
+  The boxes are all the model gave, often several on one cat; the replay leaves one, as the service does.
   `crates/observant/tests/scenarios.rs` replays every `tests/scenarios/*.jsonl` through the default `score` and
   `max_box_area`, the ignored spots, `counted` and `Presence` (`capture::replay`) and asserts the
   visits and stays its `EXPECTED` lists, within 1 s. The five there are synthesised from the

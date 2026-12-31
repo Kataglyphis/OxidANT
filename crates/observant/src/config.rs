@@ -382,11 +382,9 @@ mod tests {
             let config = Config::parse(&format!("device = {device:?}")).unwrap();
             assert_eq!(config.validate().map_err(|e| e.to_string()), Ok(()));
         }
-        #[cfg(not(target_arch = "riscv64"))]
-        assert!(Config::parse("device = \"tensorrt:1\"")
-            .unwrap()
-            .validate()
-            .is_ok());
+        let tensorrt = Config::parse("device = \"tensorrt:1\"").unwrap();
+        let here = kataglyphis_inference::person_detection::ort_devices().contains(&"tensorrt");
+        assert_eq!(tensorrt.validate().is_ok(), here);
         let error = Config::parse("device = \"hailo\"").unwrap().validate();
         let error = format!("{:#}", error.unwrap_err());
         assert!(error.contains("device: no device \"hailo\""), "{error}");

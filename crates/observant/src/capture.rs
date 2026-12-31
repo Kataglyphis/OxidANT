@@ -560,7 +560,7 @@ fn spawn_inference(
                 let wanted = status.wanted_classes();
                 let started = Instant::now();
                 status.run_starts();
-                match detector.infer_rgba(&rgba, width, height, asked, wanted.as_deref()) {
+                match detector.infer_every_box(&rgba, width, height, asked, wanted.as_deref()) {
                     Ok(mut detections) => {
                         status.record_model_time(started.elapsed());
                         let now = Instant::now();
@@ -778,8 +778,10 @@ mod tests {
         let Some(model) = real_model() else { return };
         let dir = tempfile::tempdir().unwrap();
         let photo = two_cats_in(dir.path());
+        let recording = dir.path().join("rows.jsonl");
         let config = Config {
             camera: format!("image:{photo}"),
+            record_scenario: Some(recording.clone()),
             ..Config::default()
         };
         let running = Capturing::start(config, Some(PersonDetector::new(&model).unwrap()));
@@ -803,6 +805,11 @@ mod tests {
             "both cats: {health}"
         );
         assert!(health["model_runs"].as_u64() >= Some(1), "{health}");
+        // The extra boxes must reach the visit rules, which drop false ones first; a detector call that removes them ends here.
+        let recorded =
+            scenario::Scenario::parse(&std::fs::read_to_string(&recording).unwrap()).unwrap();
+        let rows = recorded.frames[0].boxes.len();
+        assert!(rows > 2, "the model's rows, not one box per cat: {rows}");
     }
 
     /// The page's device while no frame comes: the thread switches, and a device that does not load changes nothing.

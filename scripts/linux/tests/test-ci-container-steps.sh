@@ -57,9 +57,9 @@ import os
 import xml.etree.ElementTree as ET
 
 root = ET.Element("coverage")
-for area in ("observant", "webgpu_renderer", "inference", "text", "cli", "core", "telemetry",
+for area in ("observant", "webgpu_renderer", "ort", "inference", "text", "cli", "core", "telemetry",
              "esp32", "esp32-protocol", "esp32-protocol-web", "burn_demos", "cxx_bridge", "bridge_support", "accel_bridge", "py_bridge", "speech", "probes", "assets",
-             "render_core", "etc2_decode", "vision_core", "vision_core_web", "text_web", "media", "gui", "src"):
+             "render_core", "etc2_decode", "vision_core", "vision_core_web", "text_web", "media", "gui", "knowledge", "knowledge_cli", "src"):
     filename = "src/lib.rs" if area == "src" else f"crates/{area}/src/lib.rs"
     cls = ET.SubElement(root, "class", filename=filename)
     hits = os.environ.get("CI_GUI_HITS", "1") if area == "gui" else "1"
@@ -184,6 +184,12 @@ t_assert_grep "${work}/out" '^MODEL=caller-model$'
 t_assert_grep "${work}/out" '^GST=caller-gst$'
 t_assert_grep "${work}/out" '^GTK=1$'
 
+TEST_TIER=quick run_step test 0
+t_case "a pull request's quick run makes no package, so it leaves the package build out and runs the rest"
+t_assert_no_grep "${work}/out" 'package=cuda'
+t_assert_grep "${work}/out" '^CARGO-TEST .* test --locked --workspace --test integration --no-run$'
+t_assert_grep "${work}/out" '^ORT and tract agree$'
+
 CI_CARGO_TEST_RC=41 run_step test 0
 t_case "a probe that records in a release build fails the test step"
 t_assert_grep "${work}/rc" '^41$'
@@ -213,7 +219,7 @@ t_assert_grep "${work}/out" '^crates/gui .*100.0 % .*floor +39 % +ok$'
 t_case "coverage warns about floor slack over 3 points without failing"
 t_assert_grep "${work}/out" '^warning: floor slack over 3 points: src 100\.0 % is 24\.0 points over its 76 % floor; raise the floor$'
 t_case "coverage retains its workspace scope, vendor and generated-code exclusions, timeout and aggregate floor"
-for arg in --workspace --exclude-files 'third_party/*' 'src/frb_generated.rs' --timeout 300 --fail-under 70 --package 'two words' ''; do
+for arg in --workspace --exclude-files 'third_party/*' 'src/frb_generated.rs' --timeout 900 --fail-under 70 --package 'two words' ''; do
     t_assert_grep "${work}/out" "^ARG=${arg//\*/\\*}$"
 done
 t_case "coverage requires all four services"

@@ -61,7 +61,7 @@ pub struct Frame<'a> {
     pub plane_offset_bytes: usize,
 }
 
-/// Why a frame or an input size was refused; the C++ detector refuses the same (`yolo_math.cpp`'s `preprocess_frame_into`).
+/// Why a frame or an input size was refused; AccelerANTgine's C++ detector hands these on through its bridge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PreprocessError {
@@ -77,6 +77,8 @@ pub enum PreprocessError {
     BufferTooShort { needed: usize, got: usize },
     /// A packed RGBA buffer that is not `width * height * 4` bytes long.
     LengthMismatch { got: usize, expected: usize },
+    /// A tensor buffer that does not hold the model's input exactly.
+    TensorLength { got: usize, expected: usize },
 }
 
 impl fmt::Display for PreprocessError {
@@ -110,6 +112,9 @@ impl fmt::Display for PreprocessError {
                     "RGBA buffer length mismatch: got {got}, expected {expected}"
                 )
             }
+            Self::TensorLength { got, expected } => {
+                write!(f, "Tensor buffer holds {got} values, the input {expected}")
+            }
         }
     }
 }
@@ -135,7 +140,7 @@ struct Checked {
     plane: usize,
 }
 
-/// The refusals of `yolo_math.cpp`'s `preprocess_frame_into`, with `checked_mul` for each size.
+/// Refuses what cannot be read or addressed, each size through `checked_mul`.
 fn check(frame: &Frame, dst_w: u32, dst_h: u32) -> Result<Checked, PreprocessError> {
     let (width, height) = (frame.width, frame.height);
     if dst_w == 0 || dst_h == 0 {
@@ -206,18 +211,47 @@ pub fn preprocess_frame_into(
     mode: ResizeMode,
     buf: &mut Vec<f32>,
 ) -> Result<ImageMapping, PreprocessError> {
+    // A refused frame leaves the buffer as it was; a kept one touches the allocation only when its size changes.
+    buf.resize(tensor_len(frame, dst_w, dst_h)?, 0.0);
+    preprocess_frame_to_slice(frame, dst_w, dst_h, mode, buf)
+}
+
+/// The values of the `dst_w` x `dst_h` tensor, once `frame` is one [`preprocess_frame_to_slice`] can read: for a caller
+/// that owns the buffer, such as a C++ vector.
+pub fn tensor_len(frame: &Frame, dst_w: u32, dst_h: u32) -> Result<usize, PreprocessError> {
+    Ok(3 * check(frame, dst_w, dst_h)?.plane)
+}
+
+/// [`preprocess_frame_into`] for a buffer of exactly [`tensor_len`] values, every one of which it writes.
+pub fn preprocess_frame_to_slice(
+    frame: &Frame,
+    dst_w: u32,
+    dst_h: u32,
+    mode: ResizeMode,
+    tensor: &mut [f32],
+) -> Result<ImageMapping, PreprocessError> {
     let checked = check(frame, dst_w, dst_h)?;
+    let expected = 3 * checked.plane;
+    if tensor.len() != expected {
+        return Err(PreprocessError::TensorLength {
+            got: tensor.len(),
+            expected,
+        });
+    }
     let src = (frame.width, frame.height);
     let ((new_w, new_h), (pad_x, pad_y)) = content_and_padding(src, (dst_w, dst_h), mode);
-    let total = 3 * checked.plane;
+    // A stretched picture covers every value, so only a letterbox's padding needs the fill.
     if mode == ResizeMode::Letterbox {
-        buf.clear();
-        buf.resize(total, LETTERBOX_FILL_VALUE);
-    } else {
-        // Every element is written below, so only a changed size touches the allocation.
-        buf.resize(total, 0.0);
+        tensor.fill(LETTERBOX_FILL_VALUE);
     }
-    resize_into_planes(frame, &checked, buf, dst_w, (pad_x, pad_y), (new_w, new_h));
+    resize_into_planes(
+        frame,
+        &checked,
+        tensor,
+        dst_w,
+        (pad_x, pad_y),
+        (new_w, new_h),
+    );
     Ok(ImageMapping {
         src_w: frame.width,
         src_h: frame.height,
@@ -412,6 +446,22 @@ mod tests {
                 height: 2
             })
         );
+    }
+
+    #[test]
+    fn a_tensor_buffer_of_another_length_is_refused_and_left_alone() {
+        let rgba = [9_u8; 16];
+        let frame = packed_rgba(&rgba, 2, 2).unwrap();
+        let expected = tensor_len(&frame, 4, 4).unwrap();
+        assert_eq!(expected, 48);
+        for got in [0, 47, 49] {
+            let mut tensor = vec![7.0; got];
+            assert_eq!(
+                preprocess_frame_to_slice(&frame, 4, 4, ResizeMode::Letterbox, &mut tensor),
+                Err(PreprocessError::TensorLength { got, expected })
+            );
+            assert!(tensor.iter().all(|v| *v == 7.0));
+        }
     }
 
     #[test]
