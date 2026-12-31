@@ -577,7 +577,6 @@ fn points_made_in_another_way_are_refused() {
     for (column, other) in [
         ("question_prefix", "'x'"),
         ("passage_prefix", "'x'"),
-        ("near_enough", "0.4"),
         ("stretch", "800"),
     ] {
         let own = format!("(SELECT {column} FROM meaning_model)");
@@ -598,6 +597,11 @@ fn points_made_in_another_way_are_refused() {
             .unwrap();
     }
     assert_eq!(words_only(&lab), None);
+    // How near is near enough is asked at every search, and no point depends on it.
+    let near = "UPDATE meaning_model SET near_enough = 0.99";
+    lab.knowledge.writer().execute_batch(near).unwrap();
+    assert_eq!(words_only(&lab), None);
+    assert_eq!(paths(&lab, CAR), ["Ordner/a.txt"]);
     model.manner().numbers = 128;
     assert_eq!(words_only(&lab), Some(changed.clone()));
 }
@@ -613,6 +617,21 @@ fn a_model_gets_the_words_its_documentation_asks_for() {
         format!("search_query: {CAR}"),
     ];
     assert_eq!(model.manner().texts, asked);
+}
+
+#[test]
+fn the_recommended_model_gets_its_words_with_and_without_a_tag() {
+    for name in ["embeddinggemma-2", "embeddinggemma-2:270m"] {
+        let model = Model::start();
+        let lab = read(&FILES[..1]).with_meaning(model.embedder(name));
+        assert_eq!(understand(&lab), done(1, 0));
+        paths(&lab, CAR);
+        let asked = [
+            format!("title: none | text: {}", FILES[0].1),
+            format!("task: search result | query: {CAR}"),
+        ];
+        assert_eq!(model.manner().texts, asked, "{name}");
+    }
 }
 
 #[test]

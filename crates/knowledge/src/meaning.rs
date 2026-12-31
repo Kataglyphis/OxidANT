@@ -62,11 +62,21 @@ pub(crate) struct MeaningModel {
 }
 
 impl MeaningModel {
+    /// How near counts as a hit matters to a search and to no point, so it may change without days of work.
+    fn makes_same_points(&self, other: &Self) -> bool {
+        let near_enough = other.near_enough;
+        *other
+            == Self {
+                near_enough,
+                ..self.clone()
+            }
+    }
+
     /// Refuses points of `now` in an index with points of this one, and the other way round.
     pub(crate) fn must_be(&self, now: &Self) -> Result<(), KnowledgeError> {
         if self.name != now.name {
             Err(KnowledgeError::OtherMeaning(self.name.clone()))
-        } else if self != now {
+        } else if !self.makes_same_points(now) {
             Err(KnowledgeError::MeaningChanged(self.name.clone()))
         } else {
             Ok(())
@@ -382,7 +392,8 @@ impl Knowledge {
     ) -> Result<Asked, KnowledgeError> {
         let stored = stored(&self.reader()?)?;
         let (model, numbers) = stored.ok_or(KnowledgeError::NothingUnderstood)?;
-        model.must_be(&embedder.model()?)?;
+        let now = embedder.model()?;
+        model.must_be(&now)?;
         let short = |text: &str| text.chars().take(QUESTION_CHARS).collect::<String>();
         let mut asked = model.question_prefix.clone();
         if let Some(before) = before.filter(|_| goes_on(question)) {
@@ -396,7 +407,7 @@ impl Knowledge {
         };
         Ok(Asked {
             point,
-            near_enough: model.near_enough,
+            near_enough: now.near_enough,
         })
     }
 
