@@ -25,7 +25,7 @@ const FILLER_DE: &str = "aber alle allem allen aller alles als also am an auch a
 const FILLER_EN: &str = "a about all am an and any are as at be been but by can could did do does for from had has \
     have he her his how i if in into is it its me my no not of on or our please she should show so some tell than \
     that the their them then there these they this those to was we were what when where which who whom whose why will \
-    with would you your find search give file files document documents";
+    with would you your find search give file files document documents go goes going gone went get gets got up out off down";
 
 /// `c` as the index sees it: small and without its accent.
 fn folded(c: char, out: &mut String) {
@@ -196,6 +196,7 @@ pub(crate) fn content_words(
             terms.push((term, written));
         }
     };
+    let (german, english) = languages(question);
     let mut at = 0;
     while at < chunks.len() {
         if let Some(date) = written_date(&chunks[at..]) {
@@ -222,11 +223,15 @@ pub(crate) fn content_words(
             // The umlaut is gone from the folded word, and some documents write it out.
             let written = &chunk[range];
             let written_out = written_out(written);
-            let mut term = word_term(&word);
+            let mut term = match english > german {
+                true => english_term(&word),
+                false => word_term(&word),
+            };
             if let Some(other) = written_out.filter(|other| *other != word) {
                 term.spellings.push(vec![other]);
             }
             term.kin = kin::of(&[&word]).map_or_else(Vec::new, |(_, kin)| kin);
+            term.kin.extend(of_somebody(&word).map(|name| vec![name]));
             add(term, written.into());
         }
     }
@@ -262,9 +267,8 @@ pub(crate) fn word_term(word: &str) -> Term {
         return Term::new(false, [word.to_string()]);
     }
     let mut spellings = vec![word.to_string()];
-    if let Some(stem) = stem(word) {
-        spellings.push(stem.to_string());
-    }
+    spellings.extend(stem(word).map(str::to_string));
+    spellings.extend(participle(word));
     // "Hauptstr." and both long forms begin alike.
     if let Some(street) = word.strip_suffix("strasse").or(word.strip_suffix("straße")) {
         spellings.push(format!("{street}str"));
@@ -279,6 +283,38 @@ pub(crate) fn word_term(word: &str) -> Term {
         spellings.push(short);
     }
     Term::new(true, spellings)
+}
+
+/// Short English words begin longer ones of other things, as "rent" does "Rental car": there only their forms count.
+fn english_term(word: &str) -> Term {
+    let term = word_term(word);
+    if !term.prefix || word.chars().count() > PREFIX_CHARS {
+        return term;
+    }
+    let forms = ["", "s", "es", "ed", "ing"];
+    Term::new(false, forms.map(|end| format!("{word}{end}")))
+}
+
+/// "ausgezahlt" as "auszahl", with which an "Auszahlung" begins too.
+fn participle(word: &str) -> Option<String> {
+    const BEFORE: &str =
+        "ab an auf aus bei ein fest her hin los mit nach um vor weg zu zuruck zusammen";
+    let own = word.strip_suffix("et").or(word.strip_suffix('t'))?;
+    let verb = |before: &str| own.strip_prefix(before)?.strip_prefix("ge");
+    let split = BEFORE
+        .split(' ')
+        .filter_map(|before| Some((before, verb(before)?)));
+    let (before, verb) = split.chain(verb("").map(|verb| ("", verb))).next()?;
+    let stem = format!("{before}{verb}");
+    (stem.chars().count() >= STEM_CHARS).then_some(stem)
+}
+
+/// "Evas" as "eva", which is too short to be a stem and so counts as a whole word only.
+fn of_somebody(word: &str) -> Option<String> {
+    let name = word.strip_suffix('s')?;
+    (3..STEM_CHARS)
+        .contains(&name.chars().count())
+        .then(|| name.into())
 }
 
 /// The word without a common ending, so that "Rechnungen" finds "Rechnung".
@@ -488,6 +524,7 @@ mod tests {
             own("Where is the invoice for my bike?"),
             ["invoice", "bike"]
         );
+        assert_eq!(own("Did the price go down?"), ["price"]);
         assert_eq!(
             own("Können Sie mir bitte die KFZ-Versicherung zeigen"),
             ["kfz", "versicherung"]
@@ -527,10 +564,15 @@ mod tests {
             ("Hauptstraße", "HAUPTSTRASSE 5"),
             ("Hauptstraße", "Hauptstr. 5"),
             ("Ärztin", "a\u{308}rztin"),
+            ("Was wurde ausgezahlt?", "Auszahlung 200 EUR"),
+            ("Was wurde zurückgesendet?", "Zurücksendung vom Mai"),
+            ("Where is the tent for the garden?", "Two tents, one torn"),
+            ("Evas Zeugnis", "Zeugnis für Eva"),
         ] {
             assert!(finds(question, text), "{question} in {text}");
         }
         assert!(!finds("Rad", "das Radio"));
+        assert!(!finds("Where is the tent?", "A tentative date"));
         assert!(!finds("Kosten", "die Kostüme"));
         assert!(!finds("neue Quelle", "nue Qulle"));
     }

@@ -140,56 +140,66 @@ const INFLECTED_CHARS: usize = 4;
 
 type Name = Vec<String>;
 
-/// Every name with the lines it stands in.
-static NAMES: LazyLock<HashMap<String, Vec<usize>>> = LazyLock::new(|| {
-    let mut names: HashMap<String, Vec<usize>> = HashMap::new();
-    for (at, line) in lines().enumerate() {
-        for name in line.split(' ') {
-            names.entry(name.replace('_', " ")).or_default().push(at);
-        }
-    }
-    names
-});
-
-fn lines() -> impl Iterator<Item = &'static str> {
-    SAME.trim().lines()
+/// Lines of names for one thing, and in which of them each name stands.
+struct Table {
+    lines: Vec<&'static str>,
+    names: HashMap<String, Vec<usize>>,
 }
 
-/// The name `words` are, or are a form of: "rechnungen" is "rechnung".
-fn name_of(words: &str) -> Option<&'static Vec<usize>> {
-    if let Some(lines) = NAMES.get(words) {
-        return Some(lines);
-    }
-    let ends = ENDINGS
-        .iter()
-        .filter_map(|end| Some((end, words.strip_suffix(end)?)));
-    // The longest one: "renten" are more of a "rente" and no form of "rent".
-    ends.filter(|(end, name)| name.len() >= INFLECTED_CHARS || **end == "s")
-        .max_by_key(|(_, name)| {
-            if NAMES.contains_key(*name) {
-                name.len()
-            } else {
-                0
+static PAPERS: LazyLock<Table> = LazyLock::new(|| Table::of(SAME));
+
+impl Table {
+    fn of(text: &'static str) -> Self {
+        let lines: Vec<&str> = text.trim().lines().collect();
+        let mut names: HashMap<String, Vec<usize>> = HashMap::new();
+        for (at, line) in lines.iter().enumerate() {
+            for name in line.split(' ') {
+                names.entry(name.replace('_', " ")).or_default().push(at);
             }
-        })
-        .and_then(|(_, name)| NAMES.get(name))
-}
+        }
+        Self { lines, names }
+    }
 
-/// The other names of what `words` begin with, and how many of them that takes. The longest name counts, so that a
-/// "class trip" is no trip.
-pub(crate) fn of(words: &[&str]) -> Option<(usize, Vec<Name>)> {
-    (1..=MOST_WORDS.min(words.len())).rev().find_map(|count| {
-        let own = words[..count].join(" ");
-        let found = name_of(&own)?;
-        let mut seen = HashSet::from([own]);
-        let all = lines().enumerate().filter(|(at, _)| found.contains(at));
+    /// The lines of the name `words` are, or are a form of: "rechnungen" is "rechnung".
+    fn lines_of(&self, words: &str) -> Option<Vec<usize>> {
+        if let Some(lines) = self.names.get(words) {
+            let mut lines = lines.clone();
+            // "Recettes" is income, and also more than one "recette".
+            if let Some(more) = words.strip_suffix('s').and_then(|one| self.names.get(one)) {
+                lines.extend(more);
+            }
+            return Some(lines);
+        }
+        let ends = ENDINGS
+            .iter()
+            .filter_map(|end| Some((end, words.strip_suffix(end)?)));
+        // The longest one: "renten" are more of a "rente" and no form of "rent".
+        ends.filter(|(end, name)| name.len() >= INFLECTED_CHARS || **end == "s")
+            .filter_map(|(_, name)| Some((name.len(), self.names.get(name)?)))
+            .max_by_key(|(length, _)| *length)
+            .map(|(_, lines)| lines.clone())
+    }
+
+    /// The other names of what is called `own`.
+    fn others(&self, own: &str) -> Option<Vec<Name>> {
+        let found = self.lines_of(own)?;
+        let mut seen = HashSet::from([own.to_string()]);
+        let all = self.lines.iter().enumerate();
+        let all = all.filter(|(at, _)| found.contains(at));
         let names = all
             .flat_map(|(_, line)| line.split(' '))
             .map(|name| name.replace('_', " "));
         let others = names.filter(|name| seen.insert(name.clone()));
         let others = others.map(|name| name.split(' ').map(str::to_string).collect());
-        Some((count, others.collect()))
-    })
+        Some(others.collect())
+    }
+}
+
+/// The other names of what `words` begin with, and how many of them that takes. The longest name counts, so that a
+/// "class trip" is no trip.
+pub(crate) fn of(words: &[&str]) -> Option<(usize, Vec<Name>)> {
+    let mut counts = (1..=MOST_WORDS.min(words.len())).rev();
+    counts.find_map(|count| Some((count, PAPERS.others(&words[..count].join(" "))?)))
 }
 
 #[cfg(test)]
@@ -218,6 +228,9 @@ mod tests {
             assert!(others(words).unwrap().1.contains(&wanted.into()), "{words}");
         }
         assert!(!others("renten").unwrap().1.contains(&"miete".into()));
+        let recettes = others("recettes").unwrap().1;
+        assert!(recettes.contains(&"income".into()) && recettes.contains(&"rezept".into()));
+        assert!(!others("rente").unwrap().1.contains(&"miete".into()));
         assert_eq!(others("care"), None);
         assert_eq!(others("tulpe"), None);
     }
@@ -231,8 +244,8 @@ mod tests {
 
     #[test]
     fn every_name_is_written_as_the_index_has_it() {
-        for line in lines() {
-            assert_eq!(line, fold(line));
+        for line in &PAPERS.lines {
+            assert_eq!(*line, fold(line));
             assert!(
                 line.split(' ').count() >= 2 && !line.contains("  "),
                 "{line}"
