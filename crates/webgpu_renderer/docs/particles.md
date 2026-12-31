@@ -13,7 +13,8 @@ them under PARTICLES. A scene without an emitter has no particle pass, no buffer
 | The sprites | `shaders/particles/sprites.slang` |
 | Buffers, pipelines, the pass | `src/render/particles.rs`, `src/render/forward/particles.rs` |
 
-The Slang is written for both renderers. The C++ engine does not draw particles yet.
+The Slang is written for both renderers. `crates/cxx_bridge/src/particles.rs` hands the C++ engine the settings, the clock,
+a step's uniforms and the sort.
 
 ## One frame
 

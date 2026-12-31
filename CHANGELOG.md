@@ -27,6 +27,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `resources/models/speech.lock` names them at one revision of `openai/whisper-base`. `download::ensure_files` fetches and
   checks plain files as `ensure` does an archive.
 
+### Added (2026-12-31, the particles for the C++ engine)
+
+- The bridge file `particles.rs` hands the C++ engine the particle emitters, their clock, a step's uniforms and the sort.
+  It can then draw the same sparks and smoke as this renderer.
+
 ### Fixed (2026-12-30, silence in dictation)
 
 - `kataglyphis_speech` writes nothing for a clip without speech. Whisper made up "you" or "1.5%" for a muted microphone.
