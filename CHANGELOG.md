@@ -31,17 +31,17 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `kataglyphis_assets::edits` holds all three: `LightValues::on`, `SceneEdits::sun_on` and `MaterialValues::alpha_cutoff`.
   The preferences keep none of them.
 
-### Added (2026-12-31, the particles for the C++ engine)
-
-- The bridge file `particles.rs` hands the C++ engine the particle emitters, their clock, a step's uniforms and the sort.
-  It can then draw the same sparks and smoke as this renderer.
-
 ### Added (2026-12-30, the speech model for the app)
 
 - `src/api/speech.rs` downloads Whisper base on request: `speech_model_installed`, `speech_model_bytes`,
   `speech_model_download` and `speech_model_cancel`. A person had to fetch the three files by hand.
 - `resources/models/speech.lock` names them at one revision of `openai/whisper-base`. `download::ensure_files` fetches and
   checks plain files as `ensure` does an archive.
+
+### Added (2026-12-31, the particles for the C++ engine)
+
+- The bridge file `particles.rs` hands the C++ engine the particle emitters, their clock, a step's uniforms and the sort.
+  It can then draw the same sparks and smoke as this renderer.
 
 ### Fixed (2026-12-30, silence in dictation)
 
