@@ -594,7 +594,7 @@ pub(crate) fn read_light(node: &gltf::Node, world: Mat4) -> Option<CpuLight> {
 }
 
 /// The light's own name, else its node's.
-fn light_name(node: &gltf::Node) -> Arc<str> {
+pub(crate) fn light_name(node: &gltf::Node) -> Arc<str> {
     let own = node.light().and_then(|light| light.name().map(Arc::from));
     own.unwrap_or_else(|| node.name().unwrap_or_default().into())
 }

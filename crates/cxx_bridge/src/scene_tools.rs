@@ -1,8 +1,9 @@
 //! Picking and the handles over the scene, in the C++ namespace `kataglyphis::oxidant::scene_tools`: all
 //! `kataglyphis_render_core::scene_tools`', which `gltf`'s `ScenePicker` tells what a click met.
 
-use glam::{Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use kataglyphis_render_core::model_transform::ModelTransform;
+use kataglyphis_render_core::outline;
 use kataglyphis_render_core::scene_tools as core;
 use kataglyphis_render_core::screen_view::ScreenView;
 
@@ -82,6 +83,15 @@ pub mod ffi {
         lines: Vec<ToolLine>,
     }
 
+    /// The pixels an outline may touch, from the picture's upper left corner; none where the part is out of sight.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    struct OutlinePixels {
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+    }
+
     extern "Rust" {
         type SceneTools;
 
@@ -96,6 +106,18 @@ pub mod ffi {
         ) -> ToolOutcome;
         /// Ends a drag, as when the editor is hidden under it.
         fn let_go(self: &mut SceneTools);
+
+        /// How many pixels wide the line round the picked part is on a picture with that many of them to a point.
+        fn outline_width(pixels_per_point: f32) -> f32;
+        /// Where a line of `line_width` pixels round the part in the box `corners`, `gltf`'s `box_corners`, can lie in a
+        /// picture of `extent`; the whole of it for a box that is none. `view_proj` is column-major in WebGPU's clip
+        /// space, so the engine passes its own with row 1 negated.
+        fn outline_pixels(
+            corners: &[f32],
+            view_proj: &[f32; 16],
+            extent: [u32; 2],
+            line_width: f32,
+        ) -> OutlinePixels;
     }
 }
 
@@ -147,6 +169,38 @@ impl SceneTools {
     pub fn let_go(&mut self) {
         guarded(|| self.0.let_go(), nothing)
     }
+}
+
+pub fn outline_width(pixels_per_point: f32) -> f32 {
+    guarded(|| outline::width(pixels_per_point), nothing)
+}
+
+pub fn outline_pixels(
+    corners: &[f32],
+    view_proj: &[f32; 16],
+    extent: [u32; 2],
+    line_width: f32,
+) -> ffi::OutlinePixels {
+    guarded(
+        || {
+            let (corners, _) = corners.as_chunks::<3>();
+            let places: Vec<Vec3> = corners.iter().copied().map(Vec3::from_array).collect();
+            let found = outline::pixels_of(
+                places.as_array(),
+                &Mat4::from_cols_array(view_proj),
+                extent.into(),
+                line_width,
+            );
+            let [x, y, width, height] = found.unwrap_or_default();
+            ffi::OutlinePixels {
+                x,
+                y,
+                width,
+                height,
+            }
+        },
+        nothing,
+    )
 }
 
 fn picked(part: &ffi::ToolPart) -> core::PickedPart {
@@ -283,5 +337,43 @@ mod tests {
         assert_eq!(moved.transform.rotation_deg, still.rotation_deg);
         tools.let_go();
         assert!(!tools.frame(&VIEW, &going, &cube(), &still).holds_pointer);
+    }
+
+    #[test]
+    fn an_outline_lies_round_its_box_and_anywhere_without_one() {
+        assert_eq!([1.0, 1.5].map(outline_width), [2.0, 3.0]);
+        let lens = glam::camera::rh::proj::directx::perspective(
+            std::f32::consts::FRAC_PI_2,
+            2.0,
+            0.1,
+            100.0,
+        );
+        let lens = lens.to_cols_array();
+        let mut ahead = cube().corners;
+        ahead.iter_mut().skip(2).step_by(3).for_each(|z| *z -= 10.5);
+        let round = ffi::OutlinePixels {
+            x: 94,
+            y: 44,
+            width: 12,
+            height: 12,
+        };
+        assert_eq!(outline_pixels(&ahead, &lens, [200, 100], 2.0), round);
+        let whole = ffi::OutlinePixels {
+            x: 0,
+            y: 0,
+            width: 200,
+            height: 100,
+        };
+        let behind = ahead.map(|c| c + 500.0);
+        assert_eq!(
+            outline_pixels(&behind, &lens, [200, 100], 2.0),
+            whole,
+            "it reaches past the eye"
+        );
+        assert_eq!(outline_pixels(&[], &lens, [200, 100], 2.0), whole);
+        let mut aside = ahead;
+        aside.iter_mut().step_by(3).for_each(|x| *x += 500.0);
+        let nothing = ffi::OutlinePixels::default();
+        assert_eq!(outline_pixels(&aside, &lens, [200, 100], 2.0), nothing);
     }
 }

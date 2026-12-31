@@ -23,6 +23,13 @@ const SOURCES: [&str; 2] = ["Maps", "Traced"];
 
 pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>) {
     let settings = &mut *cx.settings;
+    let tooltip = "Turns the sun's light off and on; its values stay";
+    property_row(ui, "Shines", Some(tooltip), |ui| {
+        let mut on = settings.scene_edits.sun_on();
+        let response = toggle(ui, &mut on);
+        settings.scene_edits.set_sun_on(on);
+        response
+    });
     property_row(ui, "Radiance", None, |ui| {
         ui.add(FillSlider::new(&mut settings.light_color_intensity.w, RADIANCE_RANGE).decimals(1))
     });

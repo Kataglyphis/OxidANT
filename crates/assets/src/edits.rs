@@ -11,8 +11,13 @@ use crate::scene::{
     CpuTextureRef, MaterialLayers,
 };
 
+mod flat;
+mod rows;
 #[cfg(test)]
 mod tests;
+
+pub use flat::LightFactors;
+pub use rows::{Control, EditRow};
 
 /// Colour channels, opacity and every factor glTF bounds.
 pub const UNIT_RANGE: RangeInclusive<f32> = 0.0..=1.0;
@@ -39,6 +44,9 @@ pub const TEXTURE_SLOTS: [&str; 5] = [
 pub struct MaterialValues {
     /// Linear, with the opacity.
     pub base_color: [f32; 4],
+    /// The alpha below which a cut-out material is gone, and 0 for every other alpha mode. A texture's smaller levels keep
+    /// the coverage that the file's cutoff gives.
+    pub alpha_cutoff: f32,
     pub metallic: f32,
     pub roughness: f32,
     /// The colour with its brightest channel at 1 where the file's light is brighter than that.
@@ -56,6 +64,8 @@ pub struct MaterialValues {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MaterialFactors {
     pub base_color: [f32; 4],
+    /// Of a cut-out material alone.
+    pub alpha_cutoff: f32,
     pub metallic: f32,
     pub roughness: f32,
     pub occlusion_strength: f32,
@@ -98,6 +108,8 @@ pub struct LightValues {
     /// Degrees from the axis to where a spot begins to fade and to its edge; 0 for every other kind.
     pub inner_deg: f32,
     pub outer_deg: f32,
+    /// Whether it shines; every light of a file does.
+    pub on: bool,
 }
 
 /// One of the file's lights.
@@ -123,6 +135,8 @@ pub struct EditableScene {
 pub struct SceneEdits {
     materials: BTreeMap<usize, MaterialValues>,
     lights: BTreeMap<usize, LightValues>,
+    /// The Sun's own values are the renderer's settings.
+    sun_off: bool,
 }
 
 /// `value` within `range`. The file's own stays whatever it is, and so it is for a value that is no number.
@@ -152,6 +166,14 @@ pub fn inner_cone_range(outer_deg: f32) -> RangeInclusive<f32> {
     0.0..=(outer_deg - LEAST_FADE).max(0.0)
 }
 
+/// What a material of `mode` holds as its cutoff.
+fn cutoff_of(mode: AlphaMode) -> f32 {
+    match mode {
+        AlphaMode::Mask(cutoff) => cutoff,
+        AlphaMode::Opaque | AlphaMode::Blend => 0.0,
+    }
+}
+
 /// A light that is brighter than 1 as a colour and its strength.
 fn split_emissive(factor: [f32; 3]) -> ([f32; 3], f32) {
     let brightest = factor.into_iter().fold(0.0, f32::max);
@@ -167,6 +189,7 @@ impl MaterialValues {
         let (emissive, emissive_strength) = split_emissive(material.emissive_factor);
         Self {
             base_color: material.base_color,
+            alpha_cutoff: cutoff_of(material.alpha_mode),
             metallic: material.metallic_factor,
             roughness: material.roughness_factor,
             emissive,
@@ -210,6 +233,7 @@ impl MaterialValues {
         let (layers, of_file) = (&self.layers, &file.layers);
         Self {
             base_color: held_all(self.base_color, file.base_color, &UNIT_RANGE),
+            alpha_cutoff: unit(self.alpha_cutoff, file.alpha_cutoff),
             metallic: unit(self.metallic, file.metallic),
             roughness: unit(self.roughness, file.roughness),
             emissive: held_all(self.emissive, file.emissive, &UNIT_RANGE),
@@ -266,6 +290,7 @@ impl MaterialFactors {
     pub fn of(material: &CpuMaterial) -> Self {
         Self {
             base_color: material.base_color,
+            alpha_cutoff: cutoff_of(material.alpha_mode),
             metallic: material.metallic_factor,
             roughness: material.roughness_factor,
             occlusion_strength: material.occlusion_strength,
@@ -295,6 +320,11 @@ impl EditableMaterial {
             factors: MaterialFactors::of(material),
             specular_color: material.specular.color,
         }
+    }
+
+    /// Only a cut-out material has a cutoff.
+    pub fn is_cut_out(&self) -> bool {
+        matches!(self.alpha_mode, AlphaMode::Mask(_))
     }
 
     /// Only a normal map has a scale.
@@ -340,6 +370,7 @@ impl EditableMaterial {
         let same_mirror = values.ior == file.ior && values.specular == file.specular;
         MaterialFactors {
             base_color: values.base_color,
+            alpha_cutoff: values.alpha_cutoff,
             metallic: values.metallic,
             roughness: values.roughness,
             occlusion_strength: values.occlusion_strength,
@@ -376,6 +407,7 @@ impl LightValues {
             range: light.range,
             inner_deg,
             outer_deg,
+            on: true,
         }
     }
 
@@ -404,12 +436,13 @@ impl LightValues {
                 inner_deg.min(*inner_cone_range(outer_deg).end())
             },
             outer_deg,
+            on: self.on,
         }
     }
 }
 
 impl EditableLight {
-    fn of(light: &CpuLight, name: &str) -> Self {
+    pub(crate) fn of(light: &CpuLight, name: &str) -> Self {
         Self {
             name: name.to_owned(),
             kind: light.kind,
@@ -417,15 +450,13 @@ impl EditableLight {
         }
     }
 
-    /// Gives `light` these values and leaves its place, its direction and its node.
-    fn apply(&self, values: &LightValues, light: &mut CpuLight) {
-        light.color = values.color;
-        light.intensity = values.intensity;
-        light.range = values.range;
+    /// What a renderer draws the light with; one that is off sends nothing.
+    fn factors(&self, values: &LightValues) -> LightFactors {
+        let mut kind = self.kind;
         if let CpuLightKind::Spot {
             cos_inner,
             cos_outer,
-        } = &mut light.kind
+        } = &mut kind
         {
             // A cone as the file has it keeps the file's cosine, which its degrees would miss by a bit.
             if values.inner_deg != self.file.inner_deg {
@@ -435,6 +466,21 @@ impl EditableLight {
                 *cos_outer = values.outer_deg.to_radians().cos();
             }
         }
+        LightFactors {
+            kind,
+            color: values.color,
+            intensity: if values.on { values.intensity } else { 0.0 },
+            range: values.range,
+        }
+    }
+
+    /// Gives `light` these values and leaves its place, its direction and its node.
+    fn apply(&self, values: &LightValues, light: &mut CpuLight) {
+        let factors = self.factors(values);
+        light.kind = factors.kind;
+        light.color = factors.color;
+        light.intensity = factors.intensity;
+        light.range = factors.range;
     }
 }
 
@@ -564,7 +610,8 @@ impl EditableScene {
 
     /// Which of `materials` part `part` carries.
     pub fn material_of(&self, part: usize) -> Option<usize> {
-        self.material_of.get(part).copied()
+        let material = self.material_of.get(part).copied();
+        material.filter(|&material| material < self.materials.len())
     }
 
     /// The parts that carry material `material`.
@@ -576,7 +623,7 @@ impl EditableScene {
 
 impl SceneEdits {
     pub fn is_empty(&self) -> bool {
-        self.materials.is_empty() && self.lights.is_empty()
+        self.materials.is_empty() && self.lights.is_empty() && !self.sun_off
     }
 
     /// The edited values of a material, `None` for one as the file has it.
@@ -589,12 +636,24 @@ impl SceneEdits {
         self.lights.get(&index)
     }
 
+    /// Whether the Sun shines: a load turns it on again, as it brings the file's lights back.
+    pub fn sun_on(&self) -> bool {
+        !self.sun_off
+    }
+
+    pub fn set_sun_on(&mut self, on: bool) {
+        self.sun_off = !on;
+    }
+
     /// Holds `values` for a material within their limits; the file's own values are no edit.
     pub fn set_material(&mut self, scene: &EditableScene, index: usize, values: &MaterialValues) {
         let Some(material) = scene.materials.get(index) else {
             return;
         };
-        let values = values.held(&material.file);
+        let mut values = values.held(&material.file);
+        if !material.is_cut_out() {
+            values.alpha_cutoff = material.file.alpha_cutoff;
+        }
         if values == material.file {
             self.materials.remove(&index);
         } else {

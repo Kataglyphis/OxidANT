@@ -214,7 +214,7 @@ impl ForwardRenderer {
     pub fn sky_ground(&self) -> Vec3 {
         match self.sky_mode() {
             SkyMode::Cubemap => {
-                let sun = self.light_color_intensity;
+                let sun = self.sun_as_set();
                 photo_sun::ground_light(self.light_dir_ambient.truncate(), sun.truncate() * sun.w)
             }
             _ => Vec3::ZERO,
@@ -259,7 +259,7 @@ impl ForwardRenderer {
                 self.light_dir_ambient.x,
                 self.light_dir_ambient.y,
                 self.light_dir_ambient.z,
-                self.light_color_intensity.w,
+                self.sun_as_set().w,
             ],
             mode: [self.sky_mode() as u32 as f32, self.sky_yaw(), 0.0, 0.0],
             sun_disk: self

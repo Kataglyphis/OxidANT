@@ -13,6 +13,24 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-31, the inspectors for the C++ engine)
+
+- The bridge file `edits.rs` hands the C++ engine what of a scene can be edited, the edits, and the numbers it draws with.
+  Both editors build their rows from one table, `kataglyphis_assets::edits`.
+- `GltfModel` has the field `editable`. `ScenePicker::place_of` tells where a picked instance stands.
+- The bridge's undo keeps the edits beside the settings: `observe_settings` takes them and a step gives them back.
+- `kataglyphis_render_core::outline` holds the width of the line round a picked part and the pixels it may touch. The bridge
+  offers both as `outline_width` and `outline_pixels`, beside the box it already draws.
+
+### Added (2026-12-31, switches for the lights and the cutoff)
+
+- **Each of the scene's lights and the Sun can be turned off and on.** A light's eye stands in the Model tab's LIGHTS list,
+  the Sun's switch "Shines" on the Sun tab. Their other values stay. Every render mode follows, and so do the computed
+  sky and the sunlit ground under a photo. Undo covers both, a load turns everything on again.
+- A cut-out material has a "Cutoff" row. A texture's smaller levels keep the coverage that the file's cutoff gives.
+- `kataglyphis_assets::edits` holds all three: `LightValues::on`, `SceneEdits::sun_on` and `MaterialValues::alpha_cutoff`.
+  The preferences keep none of them.
+
 ### Added (2026-12-31, the `tensorrt` device)
 
 - **`KATAGLYPHIS_ORT_DEVICE=tensorrt` runs the detector on NVIDIA's TensorRT**, through the plugin in the hub's NVIDIA

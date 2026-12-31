@@ -383,6 +383,7 @@ fn a_lights_limits_reach_past_what_its_file_has() {
         range: -3.0,
         inner_deg: -5.0,
         outer_deg: 170.0,
+        on: true,
     };
     edits.set_light(&scene, 0, &wild);
     let held = LightValues {
@@ -391,6 +392,7 @@ fn a_lights_limits_reach_past_what_its_file_has() {
         range: 0.0,
         inner_deg: 0.0,
         outer_deg: 90.0,
+        on: true,
     };
     assert_eq!(edits.light(0), Some(&held));
     // A file whose cones are the wrong way round is no edit of its own.
@@ -417,4 +419,57 @@ fn a_material_says_which_of_its_rows_mean_something() {
     assert!(full.has_normal_map() && full.has_occlusion_map());
     assert!(full.has_clearcoat() && full.has_sheen() && full.has_anisotropy());
     assert!(full.has_transmission() && full.has_volume() && full.has_iridescence());
+}
+
+#[test]
+fn a_cut_out_materials_cutoff_is_edited_and_no_other_mode_has_one() {
+    let of_mode = |alpha_mode| CpuMaterial {
+        alpha_mode,
+        ..CpuMaterial::default()
+    };
+    let modes = [AlphaMode::Mask(0.25), AlphaMode::Opaque, AlphaMode::Blend];
+    let scene = EditableScene::of(&scene_of(modes.map(of_mode)));
+    let mut edits = SceneEdits::default();
+    let cutoffs = |edits: &SceneEdits| {
+        [0, 1, 2].map(|index| edits.factors(&scene, index).unwrap().alpha_cutoff)
+    };
+    assert_eq!(cutoffs(&edits), [0.25, 0.0, 0.0]);
+    for index in 0..3 {
+        let higher = MaterialValues {
+            alpha_cutoff: 7.0,
+            ..scene.materials[index].file
+        };
+        edits.set_material(&scene, index, &higher);
+    }
+    assert_eq!(cutoffs(&edits), [1.0, 0.0, 0.0]);
+    assert_eq!(edits.changed_materials(&SceneEdits::default()), [0]);
+}
+
+#[test]
+fn a_light_that_is_off_sends_nothing_and_keeps_its_values() {
+    let lamp = spot((13.0, 37.0));
+    let scene = EditableScene::of(&lit(vec![lamp], &[]));
+    let mut edits = SceneEdits::default();
+    let off = LightValues {
+        intensity: 80.0,
+        on: false,
+        ..scene.lights[0].file
+    };
+    edits.set_light(&scene, 0, &off);
+    let intensity = |edits: &SceneEdits| {
+        let mut lights = [lamp];
+        edits.apply_lights(&scene, &mut lights);
+        lights[0].intensity
+    };
+    assert_eq!(edits.light(0), Some(&off));
+    assert_eq!(intensity(&edits), 0.0);
+    edits.set_light(&scene, 0, &LightValues { on: true, ..off });
+    assert_eq!(intensity(&edits), 80.0);
+    edits.set_light(&scene, 0, &scene.lights[0].file);
+    assert!(edits.is_empty());
+    assert!(edits.sun_on());
+    edits.set_sun_on(false);
+    assert!(!edits.sun_on() && !edits.is_empty());
+    edits.set_sun_on(true);
+    assert_eq!(edits, SceneEdits::default());
 }

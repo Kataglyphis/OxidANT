@@ -397,7 +397,8 @@ A click on the scene picks a part of the model. A line runs round it, also where
 arrows and three rings in the middle. They move and turn the whole model along the world's axes. A drag beside them still
 turns the camera. A click beside the model hides them. Screenshots never show the line.
 The Model tab's MATERIAL section edits the picked part's material, on every part that shares it. LIGHTS lists the scene's
-own lights. Click one to edit it. "Reset" brings the file's values back. An edit lasts until a load, and nothing writes to
+own lights. Click one to edit it. Its eye turns it off and on, as "Shines" on the Sun tab does the Sun. A cut-out material
+has a "Cutoff". "Reset" brings the file's values back. An edit lasts until a load, and nothing writes to
 the model's file. A clip goes on moving a light that you edited. The baked sky visibility keeps the file's base colour.
 The Edit menu takes changes of the settings back and makes them again, with Ctrl+Z and Ctrl+Y. The camera
 is no such change, and loading a scene starts the list anew.

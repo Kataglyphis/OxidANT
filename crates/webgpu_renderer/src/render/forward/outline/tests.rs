@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use glam::{Mat4, Vec3};
 use kataglyphis_render_core::debug_view::DebugView;
 
 use super::*;
@@ -379,26 +380,4 @@ fn outline_uniforms_match_their_wgsl() {
         &wgsl("outline.wgsl"),
         "OutlineUniforms_std140_0",
     );
-}
-
-#[test]
-fn the_line_touches_only_the_pixels_round_the_box() {
-    let size = (200, 100);
-    // Looks along -z from the origin; at 1 away, half the height is 1.
-    let lens =
-        glam::camera::rh::proj::directx::perspective(std::f32::consts::FRAC_PI_2, 2.0, 0.1, 100.0);
-    let cube = |at: Vec3| (at - Vec3::splat(0.5), at + Vec3::splat(0.5));
-    let ahead = cube(Vec3::new(0.0, 0.0, -10.5));
-    // The near face spans 1/20 of the half height to each side: 2.5 pixels round (100, 50).
-    assert_eq!(
-        pixels_of(ahead, &lens, size, 2.0),
-        Some([94, 44, 12, 12]),
-        "five pixels, and three more on every side"
-    );
-    let aside = cube(Vec3::new(500.0, 0.0, -10.0));
-    assert_eq!(pixels_of(aside, &lens, size, 2.0), None);
-    let whole = Some([0, 0, 200, 100]);
-    assert_eq!(pixels_of(cube(Vec3::ZERO), &lens, size, 2.0), whole);
-    let nowhere = (Vec3::INFINITY, Vec3::NEG_INFINITY);
-    assert_eq!(pixels_of(nowhere, &lens, size, 2.0), whole);
 }

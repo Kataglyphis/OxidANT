@@ -3,6 +3,7 @@
 use glam::Vec3;
 use kataglyphis_assets::pick::{PickModel, Picked};
 use kataglyphis_render_core::history::History;
+use kataglyphis_render_core::outline;
 use kataglyphis_render_core::ray::Ray;
 use kataglyphis_render_core::scene_tools::PickedPart;
 
@@ -11,9 +12,6 @@ use crate::render::forward::{ForwardRenderer, OutlinedPart};
 use crate::scene::CpuScene;
 use crate::ui::editor::RendererSettings;
 use crate::ui::palette as pal;
-
-/// The outline's width, in points.
-const OUTLINE_WIDTH: f32 = 2.0;
 
 /// What the tools know of the scene on screen.
 #[derive(Default)]
@@ -60,7 +58,7 @@ impl SceneTools {
         Some(OutlinedPart {
             part: picked.part,
             instance: picked.instance,
-            width: OUTLINE_WIDTH * pixels_per_point,
+            width: outline::width(pixels_per_point),
             color: if format.is_srgb() {
                 egui::Rgba::from(pal::ACCENT).to_array()
             } else {

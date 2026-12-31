@@ -1,7 +1,8 @@
 //! The names and stated factors that a glTF hands to the editing rules.
 
 use kataglyphis_assets::edits::{EditableScene, MaterialValues, SceneEdits};
-use kataglyphis_assets::load_gltf_slice;
+use kataglyphis_assets::flat::load_flat;
+use kataglyphis_assets::{load_gltf, load_gltf_slice, LoadOptions};
 
 /// Two parts of one brass, one of its nameless twin, and three lights: named, named by its node, and not at all.
 const SCENE: &str = r#"{"asset":{"version":"2.0"},
@@ -52,4 +53,43 @@ fn a_files_materials_and_lights_come_with_their_names_and_stated_factors() {
             .all(|(got, want)| (got - want).abs() < 1e-6),
         "{factors:?}"
     );
+}
+
+/// The engine's flat model and the renderer's scene offer the same edits part by part.
+#[test]
+fn a_flat_model_offers_what_the_scene_does() {
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/assets");
+    let dir = tempfile::tempdir().expect("a folder");
+    let named = dir.path().join("named.gltf");
+    std::fs::write(&named, SCENE).expect("it is written");
+    let mut textured = 0;
+    let files = [
+        "cube_textured.gltf",
+        "cube_alpha.gltf",
+        "cube_normal_transform.gltf",
+        "point_light.gltf",
+    ];
+    for path in files
+        .map(|file| assets.join(file))
+        .into_iter()
+        .chain([named])
+    {
+        let mut scene = load_gltf(&path).expect("the scene loads");
+        scene.take_sun();
+        let scene = EditableScene::of(&scene);
+        let flat = load_flat(&path, &LoadOptions::default()).expect("the model loads");
+        assert_eq!(flat.editable.lights, scene.lights);
+        assert_eq!(flat.editable.lights.len(), flat.lights.len());
+        assert_eq!(flat.editable.materials.len(), flat.materials.len());
+        for part in 0..flat.ranges.len() {
+            let [ours, theirs] = [&flat.editable, &scene].map(|scene| {
+                let material = scene.material_of(part).expect("every part has one");
+                &scene.materials[material]
+            });
+            assert_eq!(ours, theirs, "part {part} of {}", path.display());
+            textured += ours.textures.iter().flatten().count();
+        }
+        assert_eq!(flat.editable.material_of(flat.ranges.len()), None);
+    }
+    assert!(textured > 0, "a picture's size comes too");
 }
