@@ -294,16 +294,13 @@ fn no_word_stays_in_a_word_list_that_was_half_put_together() {
     let (lab, id) = many_texts(5);
     let put_together = "SELECT count(*) FROM library_text_idx i
         LEFT JOIN library_text_data d ON d.id = (i.segid << 37) + (i.pgno >> 1) WHERE d.id IS NULL";
-    // When SQLite begins one hangs on how much each turn of the reading wrote.
-    for file in 5.. {
-        if lab.count(put_together) > 0 {
-            break;
-        }
-        assert!(file < 40, "no merge is under way");
-        lab.write(&format!("viel/{file}.txt"), &many_words(60));
-        lab.look(id);
-        lab.read();
-    }
+    // A second piece of the list and a merge of all pieces by one page: it stops half way at any load.
+    lab.write("viel/5.txt", &many_words(60));
+    lab.look(id);
+    lab.read();
+    let one_page = "INSERT INTO library_text(library_text, rank) VALUES('merge', -1)";
+    lab.knowledge.writer().execute(one_page, []).unwrap();
+    assert!(lab.count(put_together) > 0, "no merge is under way");
     lab.knowledge.remove_source(id).unwrap();
     let report = lab.knowledge.settle(&Control::default()).unwrap();
     assert!(report.side_file_emptied);
