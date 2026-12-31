@@ -8,7 +8,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::tests::{bytes_with, Lab};
-use crate::{Control, Knowledge, Missing, NewSource, SettleReport};
+use crate::{Control, Knowledge, KnowledgeError, Missing, NewSource, SettleReport};
 
 /// What a person is promised who changes the index while something is erased.
 pub(crate) const PROMISED: Duration = Duration::from_millis(500);
@@ -57,7 +57,13 @@ type Settling = (Arc<Control>, JoinHandle<SettleReport>);
 fn settling(lab: &Lab) -> Settling {
     let (knowledge, control) = (lab.knowledge.clone(), Arc::<Control>::default());
     let stop = control.clone();
-    let erasing = std::thread::spawn(move || knowledge.settle(&stop).unwrap());
+    let erasing = std::thread::spawn(move || loop {
+        match knowledge.settle(&stop) {
+            // The look below takes the lock itself for a moment.
+            Err(KnowledgeError::IndexBusy) => {}
+            report => return report.unwrap(),
+        }
+    });
     wait_until(|| lab.knowledge.job().is_err());
     (control, erasing)
 }
@@ -288,7 +294,16 @@ fn no_word_stays_in_a_word_list_that_was_half_put_together() {
     let (lab, id) = many_texts(5);
     let put_together = "SELECT count(*) FROM library_text_idx i
         LEFT JOIN library_text_data d ON d.id = (i.segid << 37) + (i.pgno >> 1) WHERE d.id IS NULL";
-    assert!(lab.count(put_together) > 0, "no merge is under way");
+    // When SQLite begins one hangs on how much each turn of the reading wrote.
+    for file in 5.. {
+        if lab.count(put_together) > 0 {
+            break;
+        }
+        assert!(file < 40, "no merge is under way");
+        lab.write(&format!("viel/{file}.txt"), &many_words(60));
+        lab.look(id);
+        lab.read();
+    }
     lab.knowledge.remove_source(id).unwrap();
     let report = lab.knowledge.settle(&Control::default()).unwrap();
     assert!(report.side_file_emptied);
