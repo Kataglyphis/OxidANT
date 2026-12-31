@@ -24,3 +24,5 @@ jobs:
     with:
       manifest: scripts/linux/tests/ort-license-mutations.json
       submodules: 'true'
+      # Its cargo tests load ONNX Runtime, which the image has and a bare runner has not.
+      in-image: true

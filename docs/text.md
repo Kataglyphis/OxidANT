@@ -391,8 +391,8 @@ local server that plays back one recorded answer and ends within 30 s on its own
 | `crates/cli/tests/text.rs` | `chat` and `embed` on both backends, a named backend, the missing-endpoint error, the `--seed`, `--json-schema` and `--stop` request body |
 | `src/api/text.rs` | The bridge's mapping; `migraphx` without its module refused by name before GenAI |
 
-Eight mutation recipes in `scripts/linux/tests/ort-license-mutations.json` run on the hosted
-mutation lane without GenAI: dropping the seed or the guidance in `genai::configure`, switching
+Eight mutation recipes in `scripts/linux/tests/ort-license-mutations.json` run in the image
+and need no GenAI model: dropping the seed or the guidance in `genai::configure`, switching
 greedy decoding to sampling, dropping the endpoint's `seed` or `response_format`, and in embedding a
 last-row vector, an unchecked hidden-states shape and a lost export hint. They do not
 cover the FFI calls that apply `configure`'s choices or read `hidden_states`, which only the GenAI suites reach.
