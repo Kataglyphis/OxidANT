@@ -4,7 +4,7 @@
 param(
   # The container's workspace path, which test binaries embed via CARGO_MANIFEST_DIR for fixtures.
   [string]$ContainerRoot = 'C:\ws',
-  # Every -Parts-th program of each driver, from the -Part-th on, counted from 0 as a job matrix counts; by default all.
+  # One of -Parts parts that take about equally long, counted from 0 as a job matrix counts; by default every program.
   [ValidateRange(0, 99)][int]$Part = 0,
   [ValidateRange(1, 100)][int]$Parts = 1
 )
@@ -52,9 +52,26 @@ foreach ($entry in $warp) {
   $entry.args = @($entry.args) + '--test-threads=1', '--skip', 'reload'
 }
 
-function Select-Part([object[]]$All) { for ($at = $Part; $at -lt $All.Count; $at += $Parts) { $All[$at] } }
-$warp = @(Select-Part $warp)
-$lavapipe = @(Select-Part $lavapipe)
+# Seconds the long programs took on a runner (2027-01-01); any other counts as 20. An old number costs balance, never a test.
+$longOnWarp = @{ gpu_timing = 283; clouds = 217; occlusion = 196; texture_streaming = 151; skinned_bounds = 121; lod_pipeline = 108 }
+$longOnLavapipe = @{
+  temporal = 1360; glass_shadows = 969; transmission = 543; feature_matrix = 513; traced_blend = 327; scene_edits = 283; traced_emitters = 269
+  sky_visibility = 253; traced_modes = 253; layered_materials = 233; traced_occlusion = 233; headless = 219; debug_view = 188; deferred = 171
+  kataglyphis_webgpu_renderer = 165; traced_lights = 155; ambient_occlusion = 153; ray_cones = 144; particles = 138; post_reload = 136; animation = 106
+}
+$load = [int[]]::new($Parts)
+# The longest program first, each to the part with the least to do; what comes back keeps the manifest's order.
+function Select-Part([object[]]$All, [hashtable]$Long) {
+  $seconds = @($All | ForEach-Object { $Long[(& $programOf $_)] ?? 20 })
+  $mine = foreach ($at in 0..($All.Count - 1) | Sort-Object -Stable -Descending { $seconds[$_] }) {
+    $to = [array]::IndexOf($load, [int]($load | Measure-Object -Minimum).Minimum)
+    $load[$to] += $seconds[$at]
+    if ($to -eq $Part) { $at }
+  }
+  $All[@($mine | Sort-Object)]
+}
+$warp = @(Select-Part $warp $longOnWarp)
+$lavapipe = @(Select-Part $lavapipe $longOnLavapipe)
 
 # The arm64 lane's runner too, so both Windows lanes count passes, failures and self-skips the same way.
 $hubScripts = Join-Path $repoRoot 'third_party\ANTfrastructure\windows\scripts'

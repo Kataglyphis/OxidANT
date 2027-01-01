@@ -131,9 +131,11 @@ reproduce a lane, run it by hand in a local container of the image; no local dri
   renderer's lib, one binary per `tests\*.rs` and one per `test = true` example into
   `target\host-tests`, with their list `tests.json`. The
   lane's `host-command` then runs the packaged exe's `onnx-runtime` and `media-check` on the runner host
-  (`dist/windows-x64/bundle/kataglyphis_cli.exe`). Three `renderer-tests` jobs follow, and each runs a third of the
+  (`dist/windows-x64/bundle/kataglyphis_cli.exe`). Four `renderer-tests` jobs follow, and each runs a part of the
   renderer's binaries. They call `Invoke-HostTests.ps1` with `-Part` and `-Parts`, which starts the hub's
-  `Invoke-StagedTests.ps1 -AssertVerdict`. `KATAGLYPHIS_REQUIRE_GPU=1` is set. A job fails if the list, a binary or a
+  `Invoke-StagedTests.ps1 -AssertVerdict`. That script lists the seconds the long programs take and gives each one to the
+  part with the least to do. Counted off by position, one of three parts got the four longest and took 89 minutes, the
+  other two 32 and 34. Add a new program there when it takes longer than 100 seconds. `KATAGLYPHIS_REQUIRE_GPU=1` is set. A job fails if the list, a binary or a
   passing test is missing, so it never reports green over nothing. At the end of the build these tests took up to three
   hours, too long for its time limit. `Invoke-DebugTests.ps1`
   fetches the model first and sets `KATAGLYPHIS_REQUIRE_MODEL=1`, so the real-model tests cannot pass by skipping. They find the chain ORT through
