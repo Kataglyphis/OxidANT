@@ -13,6 +13,26 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2027-01-01, the search by meaning without a server)
+
+- **The model for the search by meaning runs inside the program.** `knowledge --meaning-dir FOLDER` and
+  `KnowledgeMeaningModel.model_dir` take the unpacked folder of EmbeddingGemma 2. It gives as many right answers as the same
+  model in a server ([figures](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/knowledge.md#the-model-for-meaning-inside-the-program)).
+- `knowledge_meaning_catalog()` lists the models for it, from `resources/models/meaning.lock`. An app fetches one with the
+  calls it has for language models. `text_model_catalog()` does not list them. ModelANT has not released the archive yet.
+- The making of the points goes behind every other work on the computer, and waits for a question after the stretch at hand. A
+  stop waits for no stretch. With a server it waits after each 16 passages, as before.
+- `kataglyphis_ort::session` takes inputs of whole numbers (`i64`) too.
+
+### Changed (2027-01-01, the search by meaning finds more)
+
+- **`embeddinggemma-2` gets the folders and the name of a file with each stretch.** Its points from before have to be made anew
+  once: the index says so, as for another model (`OtherModel`, `understand --again`). Other models keep their points.
+- After a renaming only that text gets new points. Until then it is found by the old ones.
+- The search by meaning counts twice as much as the words, and looks at the 1,000 nearest points of each shelf instead of 300.
+  Of 281 questions this and the titles answer 244 right instead of 240.
+- The index has layout 3. An older program refuses it.
+
 ### Added (2026-12-31, the inspectors for the C++ engine)
 
 - The bridge file `edits.rs` hands the C++ engine what of a scene can be edited, the edits, and the numbers it draws with.

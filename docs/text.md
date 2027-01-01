@@ -351,7 +351,8 @@ hub's `fetch-data-lock.py`, so either fetcher reuses a directory the other unpac
 `text_model_size(entry)` (a HEAD request), `text_model_download(entry, root, sink)`, which streams `progress`
 events per MiB and ends with `done` (the directory) or `failed` (`TextModelFailureKind`), and
 `text_model_cancel()`. One download runs at a time. Other targets list no model and fail as `unsupported`.
-`src/api/speech.rs` fetches the plain files of `speech.lock` with `ensure_files` and tells the same events.
+`src/api/speech.rs` fetches the plain files of `speech.lock` with `ensure_files` and tells the same events. The model of
+`meaning.lock` goes through the functions above; `knowledge_meaning_catalog()` lists it, `text_model_catalog()` does not.
 A `-dml` model needs DirectML, so only Windows lists it. `scripts/linux/fetch-models.sh --llm` skips it too.
 On Windows `Get-Models.ps1 -IncludeDirectML` fetches the 526 MB `-dml` archive. The Windows lane fetches it too, since
 the text contract replays that export on the CPU.

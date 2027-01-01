@@ -129,13 +129,21 @@ check. Measured on 2026-12-31 with recorded answers of real models, by the rules
 The search for words does not find "Vertragsende" when the question says "Wann endet der Vertrag?". A second model on this
 computer closes that gap. It gives each stretch of a passage a point, and stretches that say the same lie near each other.
 
+The model runs [inside the program](#the-model-for-meaning-inside-the-program):
+
 ```bash
-ollama pull embeddinggemma-2:270m
-target/knowledge/knowledge --meaning embeddinggemma-2:270m understand    # after `read`; days for a large index, goes on where it was
-target/knowledge/knowledge --meaning embeddinggemma-2:270m ask "When does the lease end?" --find
+target/knowledge/knowledge --meaning-dir models/embeddinggemma_2-cpu understand   # after `read`; days for a large index, goes on where it was
+target/knowledge/knowledge --meaning-dir models/embeddinggemma_2-cpu ask "When does the lease end?" --find
 ```
 
-- Without `--meaning` the search knows words only. With it, the search says when it had to do without: the model is off,
+or in a server on this computer:
+
+```bash
+ollama pull embeddinggemma-2:270m
+target/knowledge/knowledge --meaning embeddinggemma-2:270m understand
+```
+
+- Without either the search knows words only. With one, the search says when it had to do without: the model is off,
   takes longer than ten seconds, or has understood nothing yet.
 - `understand` takes papers before the library. While it runs, `look` and `read` are refused, and a question may wait for the
   model it works with.
@@ -149,6 +157,10 @@ target/knowledge/knowledge --meaning embeddinggemma-2:270m ask "When does the le
   before a passage and the length of a stretch. After a change of one of them, `ollama pull` of a newer version included, a
   search knows words only and says so. `understand --again` then makes all points new. It erases the old ones in one step, which
   needs as much free space for a while as they take.
+- `embeddinggemma-2` gets a title with each stretch: the folders and the file's name without its ending, joined by commas. The
+  path a title came from is kept beside the points and erased with them. While any present file has that path, the points hold.
+  After a renaming only that text waits for new ones, behind the passages without any, and is found by the old ones until then.
+- Points of `embeddinggemma-2` that an older version made have no title. They have to be made anew once.
 - `bge-m3` takes a text as it is. `embeddinggemma-2`, `embeddinggemma`, `mxbai-embed-large`, `nomic-embed-text`,
   `qwen3-embedding` and `snowflake-arctic-embed2` get the words their documentation asks for. `KNOWN` in
   `crates/knowledge/src/local.rs` holds them, and how near a hit has to be, which differs from model to model.
@@ -156,6 +168,45 @@ target/knowledge/knowledge --meaning embeddinggemma-2:270m ask "When does the le
   and puts the right file first more often.
 - `--meaning-url` names the server, `http://127.0.0.1:11434` when absent. Like the model that answers, it must be on this computer.
 - A point goes when its text goes.
+
+### The model for meaning inside the program
+
+`crates/knowledge/src/inside.rs` runs EmbeddingGemma 2 on the processor, through `crates/ort` and the ONNX Runtime the program
+has beside it. Nobody has to set up a server.
+
+- `resources/models/meaning.lock` names the archive. `knowledge_meaning_catalog()` offers it to an app, which fetches it
+  [like a language model](text.md#downloading-a-model). The program takes the unpacked folder: `--meaning-dir`. The folder keeps its name.
+- The model is under Apache-2.0, and Google asks its users to follow the Prohibited Use Policy of Gemma too. An app shows both
+  where it offers the model.
+- Its points and those of `embeddinggemma-2` in a llama-server are one model's: an index made with one is searched with the
+  other. Ollama tells a digest, so its points stay a model of their own.
+- The model is loaded for the first text and checked: the weights and the tokenizer by their hash, the graph by loading it. A
+  damaged or incomplete folder fails as `ModelLoadFailed` and names the file.
+- `understand` gives each stretch one thread, on as many threads as a reading takes. They run below the other programs of the
+  computer and wait while a question is searched or a pause is on. A stop does not wait for the stretch at hand.
+- A question has the same ten seconds for its point as with a server, the loading included. A model that comes too late is there
+  for the next one.
+- After ten minutes without a text the memory of the model is free again.
+- Without an ONNX Runtime the program fails as for a missing model. `ORT_DYLIB_PATH` names one that lies elsewhere.
+
+Measured on 2027-01-01 on a desktop PC (16 cores, Windows), the answers by Qwen3.5-4B on an RX 9070 XT. The server is
+llama-server with the GGUF file in 16 bits on that card. Of the 281 questions 181 are about the [household and the
+club](#words-names-and-meaning) and 100 about a third made-up archive:
+
+| | Words alone | Model inside | Model in a server |
+| --- | --- | --- | --- |
+| Right answers of 281 | 241 | 243 | 244 |
+| Right file first, of 256 with a file | 141 | 165 | 165 |
+| Right file among the five | 218 | 234 | 236 |
+
+- The one answer that differs has the same file at the same place. Over 477 questions in German, English and French, many of
+  them among the 281, both put the right file first 335 times and among the five 441 times.
+- On 4 threads it makes the points of 10 passages a second, so 70,000 take about two hours. A search takes 60 ms instead of
+  40, the first one after a start 2 to 3 seconds.
+- During the making a question took 107 ms in the middle, without it 105, in an index of 70,000 passages. In a pause no passage was
+  made, and a stop took at most 40 ms.
+- The program takes up to 0.95 GB then, and 65 MB ten minutes after the last text. The next question then takes 2.3 s.
+- Other processors, ARM64 among them, were not measured.
 
 ## A folder or a network drive on a Windows PC
 
@@ -332,6 +383,8 @@ upholsterer's workshop are made up too, and are not in this repository. Right an
 
 - "Before" took names and passages as two lists of equal weight. Now they count together
   ([how](#how-the-right-page-is-found)). Of the 255 answers 17 were won and 4 lost.
+- The two models for meaning got no titles yet, and counted as much as the words. [Newer
+  figures](#the-model-for-meaning-inside-the-program) have both.
 - The workshop's questions were new when "before" was measured. The rules were then made with their failures in view, so 74 is
   more than new questions will give.
 - Before, the program itself wrote 3 wrong numbers in these 255 questions, and 6 in 26 more that lie close to those that had
@@ -359,7 +412,8 @@ What the larger rules give, by leaving out one at a time, over all 281 questions
 
 | Setting | Values, the default first |
 | --- | --- |
-| `words`, `meaning` | `1`, the weight of the list; `off` leaves it out |
+| `words` | `1`, the weight of the list; `off` leaves it out |
+| `meaning` | `2`, the same for the search by meaning |
 | `names` | `1`, how much a word in a name or a folder counts beside the text; `off` looks at texts only |
 | `named` | `8`, how many files of each shelf, papers and library, get in by their name |
 | `damping` | `10`, any number above 0: the place n of a list, counted from 0, is worth its weight / (10 + n) |
@@ -441,6 +495,8 @@ OmniAccelerANT reaches the index through `src/api/knowledge.rs`; `src/knowledge_
 takes the crate itself, as `crates/knowledge_cli` does. In the order a page needs them:
 
 1. `knowledge_open(dir, meaning)`. `knowledge_default_dir()` is the folder of the program `knowledge`, so both share one index.
+   `meaning` is a server's address and model, or with `model_dir` the folder of an entry of `knowledge_meaning_catalog()` and its
+   name.
 2. `knowledge_add_source`, then `knowledge_look`. Afterwards `knowledge_sources` holds the counts by kind and state, and
    `knowledge_folders` the parts a user may leave out.
 3. `knowledge_approve(id, skip, apart)`, then `knowledge_read`. After a restart of the app `knowledge_read` alone goes on.
@@ -494,6 +550,8 @@ present state to its end, also for a page that is opened later. The functions th
 - A failure is a kind, the number of a source and the model's own kind. It holds no name and no text, so it may be logged.
 - An excerpt and a page are text of a stranger: show them as plain text. Open a file only when `knowledge_file` says `may_open`,
   else show its folder.
+- `knowledge_meaning` tells `OtherModel` for points of another model, and for those of the same one made in an older way.
+  `knowledge_understand(again: true)` makes them anew. After a renaming `understood` falls below `passages` until the next run.
 - On Windows the computer stays awake while a job works, not while it rests.
 - A host with a logger keeps `kataglyphis_knowledge::LOG_TALKERS` off. They write parts of documents into it.
 - The web, Android and macOS have no index: each call fails as `Unsupported`.
@@ -533,7 +591,7 @@ hundred texts of 60 passages, with hardly a word twice, took 29 to 43 seconds on
 
 - Two lists, *papers* (at most 40 pages, outside mass folders) and *library*, take turns over five places. In one list a
   contract drowns in manuals that say "contract" on every page.
-- With `--meaning`, each list also ranks its passages by their nearness to the question. Each list picks its own nearest
+- With a model for meaning, each list also ranks its passages by their nearness to the question. Each list picks its own nearest
   passages, and only among files a search may show.
 - Each list also takes the best page of the eight files whose name or folder fits best.
 - One order holds them all (`crates/knowledge/src/weighing.rs`). A word counts on the page, in the name and in the folder, and a
@@ -541,13 +599,13 @@ hundred texts of 60 passages, with hardly a word twice, took 29 to 43 seconds on
 - Of files that differ only by the date in their names, the newest that holds the question's words comes first, and each older one
   counts half of the one after it. Who names no year mostly means the last, and five bills in a row leave no place for the
   contract.
-- With `--meaning` a page that words and meaning both find counts twice. Three such papers can push out a file that only its name
-  finds. It is then listed below the five, and the model does not see its text.
+- The search by meaning weighs twice as much as the words. A page that both find counts for both. Three such papers can push
+  out a file that only its name finds. It is then listed below the five, and the model does not see its text.
 - A word is searched with its endings, with `ss` and `ß`, with and without umlauts; an amount and a date in every common
   spelling (`crates/knowledge/src/words.rs`).
 - In the library a word on more than a twentieth of the pages is left out, but never the two rarest.
 
-A search by meaning compares one bit per number first, for all passages, and then the 300 nearest points of each list with one
+A search by meaning compares one bit per number first, for all passages, and then the 1,000 nearest points of each list with one
 byte per number.
 
 `a_search_among_three_million_passages` measures the speed. On 2026-12-29, with 3 million passages, 9 million points and
@@ -560,6 +618,8 @@ byte per number.
 
 - The drive was busy with other work, so the second row is an upper bound.
 - The texts and points were made by chance, and a scripted model gave the question's point at once. A real one adds its time.
+- The table stands for the 300 nearest points. In an index of a tenth of the size, in memory, 1,000 took 10 ms more. On a disk
+  they were not measured.
 - No smaller computer was measured yet.
 
 The constants stand at the top of `crates/knowledge/src/query.rs` and `crates/knowledge/src/store.rs`.
@@ -573,3 +633,6 @@ bridge. The names say what breaks:
 `a_model_writes_the_questions_and_the_program_prints_numbers_only`,
 `the_sign_test_is_exact_and_two_sided`, `a_number_of_files_reaches_the_page_without_a_model`,
 `of_two_lines_that_are_as_likely_none_is_marked`, `a_mark_counts_letters_as_dart_does`.
+
+`inside_tests.rs` replays ModelANT's contract on the real model for meaning. It is skipped with a line that says so unless
+`KATAGLYPHIS_LLM_MODELS` names the directory that holds `embeddinggemma_2-cpu`.

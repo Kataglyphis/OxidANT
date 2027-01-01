@@ -32,9 +32,9 @@ docs/ci.md | long-share | 13.4
 docs/ci.md | ids-per-k | 0.0
 docs/ci.md | bold-per-k | 7.5
 docs/crates.md | avg-sentence | 15.8
-docs/crates.md | long-share | 4.2
+docs/crates.md | long-share | 4.1
 docs/crates.md | ids-per-k | 0.0
-docs/crates.md | bold-per-k | 5.3
+docs/crates.md | bold-per-k | 5.2
 docs/getting-started.md | avg-sentence | 13.0
 docs/getting-started.md | long-share | 0.0
 docs/getting-started.md | ids-per-k | 0.0

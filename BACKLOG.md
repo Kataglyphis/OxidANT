@@ -66,6 +66,24 @@ its open work is here.
       `KNOWN` in `crates/knowledge/src/local.rs` by what it shows; the points stay. Done
       when `--against` says that it finds more files than words alone, with p below 0.05, and a search on the computer that will
       serve takes under two seconds, the first one after a start too.
+- [ ] **Your own files: the model for meaning is not released** (S, ★★★). `resources/models/meaning.lock` names the archive of
+      ModelANT's future release `embeddinggemma_2-v1` with the hash of a build on Windows
+      ([docs/knowledge.md](docs/knowledge.md#the-model-for-meaning-inside-the-program)). Next: ModelANT builds it in the Linux
+      image and releases it with its licence and Google's Prohibited Use Policy, and the lock takes that hash. Then
+      `fetch-models.sh` and `Get-Models.ps1` fetch it for the test steps, and `inside_tests.rs` reads the contract from the ModelANT
+      gitlink instead of its copy. Done when an app's download works and a missing model fails the lanes' tests.
+- [ ] **Your own files: the model for meaning on other processors** (S, ★★). It was measured on one x64 desktop under Windows
+      ([docs/knowledge.md](docs/knowledge.md#the-model-for-meaning-inside-the-program)). Its weights are whole numbers of 8 bits,
+      which other kernels round in other ways. Next: run `the_real_model_gives_the_points_of_its_contract` and time `understand`
+      on Linux x64, Windows ARM64 and Linux ARM64. Done when the guide has a row for each.
+- [ ] **Your own files: an index made with Ollama is made anew for the model inside** (S, ★). Ollama tells a digest of the model, the
+      model inside and llama-server tell none, so `must_be` in `crates/knowledge/src/meaning.rs` takes them for two models. Next: let
+      a recipe in `crates/knowledge/src/inside.rs` name the digests whose points fit, once they were compared as the GGUF file of
+      llama-server was. Done when such an index is searched with the model inside without a new start.
+- [ ] **Your own files: a folder called like a year counts by the files' dates** (S, ★★). "How many files are in the folder 2026"
+      counts only files of that year, and one without a day in its name and text has the year it was written in
+      (`known` in `crates/knowledge/src/names.rs`). So a paper put there in January 2027 is not counted. Next: a folder
+      that the question calls by a year limits by its path alone. Done when a test with a later file counts it.
 - [ ] **Your own files: a file found only by its name can be pushed out** (S, ★★). With `--meaning` a page that words and meaning
       both find counts twice, a name once ([docs/knowledge.md](docs/knowledge.md#how-the-right-page-is-found)). The only file
       called "Impfung Hund", whose text does not say "Impfung", had place 6 behind three letters that do, and 18 behind forty.
