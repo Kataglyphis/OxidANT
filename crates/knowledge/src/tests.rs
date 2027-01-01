@@ -75,6 +75,7 @@ impl Lab {
         let pace = Pace {
             settle_time: Duration::ZERO,
             model_wait: Duration::ZERO,
+            steps_time: Duration::from_secs(60),
             ..Pace::default()
         };
         let index = dir.path().join("index");

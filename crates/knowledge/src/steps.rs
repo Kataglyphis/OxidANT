@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use kataglyphis_text::CancelToken;
 use regex::Regex;
@@ -23,8 +23,6 @@ use crate::shelf::Shelf;
 use crate::words::{goes_on, terms, tokens, widen, word_term, Term};
 use crate::{tell, Found, Knowledge, KnowledgeError, Place};
 
-/// All steps of a question together. They take milliseconds; an index of a whole archive on a cold disk needs more.
-const STEPS_TIME: Duration = Duration::from_secs(3);
 /// So many of SQLite's own small steps lie between two looks at the clock.
 const LOOK_AGAIN: i32 = 10_000;
 /// A question needs one step to find the files and one to read on in the best.
@@ -112,7 +110,7 @@ impl Knowledge {
         cancel: &CancelToken,
         on_found: &mut dyn FnMut(&Found),
     ) -> Result<Found, KnowledgeError> {
-        let end = Instant::now() + STEPS_TIME;
+        let end = Instant::now() + self.pace.steps_time;
         let clock = Clock {
             cancel: cancel.clone(),
             until: ask.until.map_or(end, |until| until.min(end)),

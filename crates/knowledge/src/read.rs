@@ -61,6 +61,8 @@ pub struct Pace {
     pub model_wait: Duration,
     /// The longest a question waits for the model for meaning; then its words alone must do.
     pub question_wait: Duration,
+    /// All steps of a question together. They take milliseconds; an index of a whole archive on a cold disk needs more.
+    pub steps_time: Duration,
 }
 
 impl Pace {
@@ -83,6 +85,7 @@ impl Default for Pace {
             model_wait: Duration::from_secs(5),
             // Enough to load a small model that was put aside.
             question_wait: Duration::from_secs(10),
+            steps_time: Duration::from_secs(3),
         }
     }
 }

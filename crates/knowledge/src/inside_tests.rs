@@ -36,6 +36,9 @@ struct Script {
     load_takes: Duration,
     loads: AtomicUsize,
     texts: Mutex<Vec<String>>,
+    /// Questions at work just now, and the texts of a job that began beside one.
+    questions: AtomicUsize,
+    begun_beside: AtomicUsize,
     /// At work just now, and the most at once so far.
     at_work: AtomicUsize,
     most: AtomicUsize,
@@ -58,10 +61,16 @@ impl Points for Scripted {
         let Self(script) = self;
         let at_work = script.at_work.fetch_add(1, Ordering::SeqCst) + 1;
         script.most.fetch_max(at_work, Ordering::SeqCst);
-        std::thread::sleep(match text.starts_with("task: ") {
-            true => script.question_takes,
-            false => script.text_takes,
-        });
+        if text.starts_with("task: ") {
+            script.questions.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(script.question_takes);
+            script.questions.fetch_sub(1, Ordering::SeqCst);
+        } else {
+            if script.questions.load(Ordering::SeqCst) > 0 {
+                script.begun_beside.fetch_add(1, Ordering::SeqCst);
+            }
+            std::thread::sleep(script.text_takes);
+        }
         script.at_work.fetch_sub(1, Ordering::SeqCst);
         script.texts.lock().unwrap().push(text.into());
         match text.contains("kaputt") {
@@ -214,11 +223,10 @@ fn a_question_gets_its_point_before_the_job_goes_on() {
     let lab = with(letters(48), &script, 2);
     beside_a_run(&lab, &Control::default(), || {
         until(|| meaning(&lab).understood > 0);
-        let before = script.seen();
         assert_eq!(lab.knowledge.find(RENT, None).unwrap().words_only, None);
-        // Its own, the two at hand and those of a moment; without the wait all that were left.
-        let made = script.seen() - before;
-        assert!(made < 12, "{made}");
+        // Each thread may have looked a moment before; without the wait it would be all that were left.
+        let begun = script.begun_beside.load(Ordering::SeqCst);
+        assert!(begun <= 2, "{begun}");
     });
 }
 

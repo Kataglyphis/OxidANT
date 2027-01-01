@@ -731,7 +731,9 @@ fn write_many(file: &std::path::Path, files: i64) {
 fn more_files_than_are_counted_are_still_told_of() {
     let dir = tempfile::tempdir().unwrap();
     write_many(&dir.path().join(store::INDEX_FILE), 51_000);
-    let knowledge = Knowledge::open(dir.path()).unwrap();
+    let mut knowledge = Knowledge::open(dir.path()).unwrap();
+    // What it says is asked here, and a slow computer without optimization needs more than a person would wait.
+    knowledge.pace.steps_time = Duration::from_secs(120);
     let question = "Wie viele Aufnahmen vom Sommer haben wir?";
     let (found, _) = go_on(&knowledge, &ask(&[question]));
     let text = told(&found, question).unwrap();
