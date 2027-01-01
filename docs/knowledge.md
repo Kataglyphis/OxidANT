@@ -24,6 +24,7 @@ target/knowledge/knowledge measure questions.jsonl             # how often a que
   folders from 10,000 documents on, and `approve 1 --apart-proposed` accepts them.
 - `look` and `read` again take in what changed.
 - `remove 1` takes a folder out at once and then [erases its text](#how-a-text-is-erased), which may take minutes.
+  While a job of another program runs, the text stays until the next `look`.
 - The Windows lane for arm64 leaves the program in its artifact, in `knowledge\` (`Build-Windows.ps1 -KnowledgeProgram`).
 
 ## The steps after a search
@@ -193,19 +194,25 @@ Measured on 2027-01-01 on a desktop PC (16 cores, Windows), the answers by Qwen3
 llama-server with the GGUF file in 16 bits on that card. Of the 281 questions 181 are about the [household and the
 club](#words-names-and-meaning) and 100 about a third made-up archive:
 
-| | Words alone | Model inside | Model in a server |
-| --- | --- | --- | --- |
-| Right answers of 281 | 241 | 243 | 244 |
-| Right file first, of 256 with a file | 141 | 165 | 165 |
-| Right file among the five | 218 | 234 | 236 |
+| | Words alone | Model in a server | Model inside | Inside, the newest of a series first |
+| --- | --- | --- | --- | --- |
+| Right answers of 281 | 241 | 244 | 243 | 244 |
+| Right file first, of 256 with a file | 141 | 165 | 165 | 173 |
+| Right file among the five | 218 | 236 | 234 | 238 |
 
-- The one answer that differs has the same file at the same place. Over 477 questions in German, English and French, many of
-  them among the 281, both put the right file first 335 times and among the five 441 times.
+- The last column is how the program [works now](#how-the-right-page-is-found). The server was not measured with that rule.
+- Meaning finds more files and gives hardly more right answers: against words alone 9 were won and 6 lost, which may be chance. Of
+  the 31 questions for the newest, words alone answer 27 and the model inside 25.
+- Over 477 questions in German, English and French, many of them among the 281, the server and the model inside both put the
+  right file first 335 times and among the five 441 times. With the rule it is first 359 times and among the five 442 times.
 - On 4 threads it makes the points of 10 passages a second, so 70,000 take about two hours. A search takes 60 ms instead of
   40, the first one after a start 2 to 3 seconds.
 - During the making a question took 107 ms in the middle, without it 105, in an index of 70,000 passages. In a pause no passage was
   made, and a stop took at most 40 ms.
 - The program takes up to 0.95 GB then, and 65 MB ten minutes after the last text. The next question then takes 2.3 s.
+- Ordinary stretches have up to 800 tokens. One in a rare script, or from a PDF with broken fonts, can have 5,000. The
+  program takes those one at a time and gives their memory back: 41 such passages took 2.0 GB at most, and 164 s. Side by side
+  it was 5.1 GB for most of the job, and 81 s.
 - Other processors, ARM64 among them, were not measured.
 
 ## A folder or a network drive on a Windows PC
@@ -598,7 +605,7 @@ hundred texts of 60 passages, with hardly a word twice, took 29 to 43 seconds on
   rare word counts more than a common one. So a contract about the garage is found in the folder "Garage" too.
 - Of files that differ only by the date in their names, the newest that holds the question's words comes first, and each older one
   counts half of the one after it. Who names no year mostly means the last, and five bills in a row leave no place for the
-  contract.
+  contract. The pages near in meaning follow this too, unless the question names a year or a month or asks for the first.
 - The search by meaning weighs twice as much as the words. A page that both find counts for both. Three such papers can push
   out a file that only its name finds. It is then listed below the five, and the model does not see its text.
 - A word is searched with its endings, with `ss` and `ß`, with and without umlauts; an amount and a date in every common

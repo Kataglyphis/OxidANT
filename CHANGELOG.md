@@ -22,7 +22,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   calls it has for language models. `text_model_catalog()` does not list them. ModelANT has not released the archive yet.
 - The making of the points goes behind every other work on the computer, and waits for a question after the stretch at hand. A
   stop waits for no stretch. With a server it waits after each 16 passages, as before.
-- `kataglyphis_ort::session` takes inputs of whole numbers (`i64`) too.
+- `kataglyphis_ort::session` takes inputs of whole numbers (`i64`) too. `ModelSession::run_large` gives the memory of a large
+  run back. So 41 passages of very many tokens took 2.0 GB at most instead of 5.1.
 
 ### Changed (2027-01-01, the search by meaning finds more)
 
@@ -30,7 +31,10 @@ on 2026-09-15, verbatim. Nothing was deleted.
   once: the index says so, as for another model (`OtherModel`, `understand --again`). Other models keep their points.
 - After a renaming only that text gets new points. Until then it is found by the old ones.
 - The search by meaning counts twice as much as the words, and looks at the 1,000 nearest points of each shelf instead of 300.
-  Of 281 questions this and the titles answer 244 right instead of 240.
+  Of 281 questions this and the titles answer 244 right instead of 240, which may be chance.
+- Of bills that differ only by their date, the search by meaning puts the newest first too, unless the question names a time or
+  asks for the first. The right file stands first for 173 of 256 questions instead of 165.
+- `knowledge remove` during a job of another program says that the next `look` erases the text. It ended with an error before.
 - The index has layout 3. An older program refuses it.
 
 ### Added (2026-12-31, the inspectors for the C++ engine)
