@@ -368,12 +368,12 @@ impl SceneEdits {
 
 fn shown<V: Copy>(row: &core::EditRow<V>, values: &V) -> ffi::EditRow {
     let (is_color, range, decimals, suffix) = match &row.control {
-        Control::Color => (true, 0.0..=1.0, 0, ""),
         Control::Slider {
             range,
             decimals,
             suffix,
         } => (false, range.clone(), *decimals, *suffix),
+        Control::Color => (true, 0.0..=1.0, 0, ""),
     };
     ffi::EditRow {
         label: row.label.to_owned(),
@@ -429,8 +429,19 @@ fn light_numbers(light: LightFactors) -> ffi::LightNumbers {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::ffi::c_void;
+    use std::mem::ManuallyDrop;
+
     use super::*;
     use crate::gltf::{ffi::GltfModel, load_gltf_flat};
+
+    // What C++'s `rust::Box<EditableScene>` calls, under the names cxx gives them.
+    unsafe extern "C" {
+        #[link_name = "cxxbridge1$box$kataglyphis$oxidant$edits$EditableScene$alloc"]
+        fn room_for_a_scene() -> *mut c_void;
+        #[link_name = "cxxbridge1$box$kataglyphis$oxidant$edits$EditableScene$drop"]
+        fn drop_a_scene(held: *mut c_void);
+    }
 
     /// A leaf that is cut out on two parts, a plain third part, and a nameless bulb and a spot beside the Sun.
     const SCENE: &str = r#"{"asset":{"version":"2.0"},
@@ -563,6 +574,19 @@ pub(crate) mod tests {
         assert!(!edits.is_sun_on() && !edits.same_edits(&new_scene_edits()));
         edits.switch_sun(true);
         assert!(edits.same_edits(&new_scene_edits()));
+    }
+
+    #[test]
+    fn a_scene_lives_in_the_box_that_cpp_makes_and_drops() {
+        let scene = *loaded().editable;
+        // SAFETY: the room is one scene's, is filled before it is read, and only the last call frees it.
+        unsafe {
+            let room = room_for_a_scene().cast::<EditableScene>();
+            room.write(scene.clone());
+            let mut held = ManuallyDrop::new(Box::from_raw(room));
+            assert_eq!(**held, scene);
+            drop_a_scene((&raw mut *held).cast());
+        }
     }
 
     #[test]

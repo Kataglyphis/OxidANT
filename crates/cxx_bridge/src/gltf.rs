@@ -724,7 +724,7 @@ impl ScenePicker {
     pub fn place_of(&self, pick: &ffi::Pick) -> ffi::GltfInstance {
         guarded(
             || instance(&self.0.place(pick.part as usize, pick.instance as usize)),
-            |_| instance(&Mat4::IDENTITY),
+            |_| UNMOVED,
         )
     }
 }
@@ -1215,6 +1215,11 @@ fn level(l: FlatLevel) -> ffi::GltfMeshLevel {
         error: l.error,
     }
 }
+
+/// The identity's rows.
+const UNMOVED: ffi::GltfInstance = ffi::GltfInstance {
+    rows: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+};
 
 fn instance(world: &Mat4) -> ffi::GltfInstance {
     let rows = world.transpose().to_cols_array();
@@ -1806,7 +1811,8 @@ mod tests {
         assert_eq!(place(1, 1), shared.instances[1]);
         let once = &shared.mesh_ranges[0];
         assert_eq!(once.instance_count, 0);
-        assert_eq!(place(0, 0), instance(&Mat4::IDENTITY));
+        assert_eq!(place(0, 0), UNMOVED);
+        assert_eq!(UNMOVED, instance(&Mat4::IDENTITY));
     }
 
     #[test]

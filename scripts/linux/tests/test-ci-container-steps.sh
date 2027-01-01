@@ -283,6 +283,12 @@ run_step rustdoc-log 0
 t_case "a step without the cache prints no report"
 t_assert_no_grep "${work}/out" '^compiler cache after'
 
+t_case "what only a full run compiles leaves the pull requests' compiler cache alone"
+for step in rustdoc-log release coverage; do
+    grep -B1 "ci-container-steps.sh ${step}'" "${tests_dir}/../../../.github/workflows/reusable-linux.yml" > "${work}/out"
+    t_assert_grep "${work}/out" 'extra-args: .* \$\{\{ env\.NO_COMPILER_CACHE \}\}'
+done
+
 riscv_target='--locked --target riscv64gc-unknown-linux-gnu'
 contract_name=every_contract_case_decodes_to_its_expected_ids
 (unset KATAGLYPHIS_REQUIRE_MODEL KATAGLYPHIS_REQUIRE_GENAI ORT_MLAS_RISCV_FORCE_SCALAR; run_step riscv64-test 0)
