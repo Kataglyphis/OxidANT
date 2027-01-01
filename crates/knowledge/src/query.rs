@@ -5,13 +5,14 @@ use std::panic::resume_unwind;
 
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 
+use crate::cues::names_no_time;
 use crate::meaning::{Asked, Near};
 use crate::prompt::reads_like_orders;
 use crate::ranking::Ranking;
 use crate::shelf::Shelf;
 use crate::sources::{file_from, FileRef, FILE_COLUMNS, FINDABLE};
 use crate::steps::{Aim, Step};
-use crate::weighing::{held_by, in_order, worth};
+use crate::weighing::{held_by, in_order, newest_first, worth};
 use crate::words::{fold, terms, tokens, widen, Term};
 use crate::{Knowledge, KnowledgeError};
 
@@ -575,9 +576,16 @@ impl Knowledge {
             (near.transpose(), by_words)
         });
         let near = near?.unwrap_or_default();
+        let wants_newest = ranking.names > 0.0 && names_no_time(question, before);
         let mut shelves: [VecDeque<Hit>; 2] = Default::default();
         for (shelf, by_words) in Shelf::BOTH.into_iter().zip(by_words) {
-            let meaning = near_hits(&db, shelf, &near[shelf as usize])?;
+            let mut meaning = near_hits(&db, shelf, &near[shelf as usize])?;
+            if wants_newest {
+                for hit in &mut meaning {
+                    hit.file = newest(&db, hit.content, Among::All)?;
+                }
+                meaning = newest_first(&terms, ranking.damping, meaning);
+            }
             shelves[shelf as usize] = ranking.fuse(by_words?, meaning).into();
         }
         let mut search = Search::new(&db, terms, Among::All);

@@ -7,7 +7,7 @@ use regex::Regex;
 
 use crate::days::Day;
 use crate::kinds::Kind;
-use crate::words::{fold, is_filler, languages, month, tokens, MONTHS};
+use crate::words::{fold, goes_on, is_filler, languages, month, tokens, MONTHS};
 
 // The patterns are fixed; the tests below compile them.
 #[allow(clippy::unwrap_used)]
@@ -409,6 +409,18 @@ impl Said {
     }
 }
 
+/// Whether a question, or the one `before` it goes on about, names no year and no month and does not ask for the first: of
+/// files that differ only by their date it then means the last.
+pub(crate) fn names_no_time(question: &str, before: Option<&str>) -> bool {
+    let before = before.filter(|_| goes_on(question));
+    [Some(question), before].into_iter().flatten().all(|text| {
+        let said = Said::of(text);
+        // Which year "last year" is matters to nobody here.
+        let times = said.times(Day::of_time(0));
+        times.years.is_empty() && times.months.is_empty() && !OLDEST.is_match(&said.line)
+    })
+}
+
 /// When a question speaks of.
 #[derive(Debug, Default)]
 pub(crate) struct Times {
@@ -476,6 +488,30 @@ mod tests {
     fn times(question: &str) -> (Vec<u32>, Vec<u32>) {
         let times = Said::of(question).times(TODAY);
         (times.years, times.months)
+    }
+
+    #[test]
+    fn a_question_means_the_last_unless_it_names_a_time_or_the_first() {
+        for question in [
+            "Was kostet der Strom?",
+            "What is our current rent?",
+            "wann muss das Auto wieder zum TÜV",
+            "Quel est le prix actuel ?",
+        ] {
+            assert!(names_no_time(question, Some("Und 2019?")), "{question}");
+        }
+        for question in [
+            "Was kostete der Strom 2023?",
+            "Was verdiente Nora im März?",
+            "What did we pay last year?",
+            "What was the first bill?",
+            "Quelle était la première facture ?",
+        ] {
+            assert!(!names_no_time(question, None), "{question}");
+        }
+        // One that goes on means the time of the question before.
+        assert!(!names_no_time("Und wie hoch?", Some("Strom 2023")));
+        assert!(names_no_time("Und wie hoch?", Some("Strom")));
     }
 
     #[test]

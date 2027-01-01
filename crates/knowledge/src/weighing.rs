@@ -62,14 +62,36 @@ pub(crate) fn in_order(terms: &[Term], worths: &[f64], names: f64, hits: Vec<Hit
         .into_iter()
         .map(|(words, hit)| Scored::of(hit, &words, terms, worths, names, mean));
     let mut scored: Vec<Scored> = scored.collect();
-    let best_first = |scored: &mut [Scored]| scored.sort_by(|a, b| b.worth.total_cmp(&a.worth));
-    // Stable: at equal worth the first search keeps its say.
+    // At equal worth the first search keeps its say.
     best_first(&mut scored);
     if names > 0.0 {
         newest_of_a_series(&mut scored);
         best_first(&mut scored);
     }
     scored.into_iter().map(|scored| scored.hit).collect()
+}
+
+/// The nearest pages in their order, but of a series the newest first, as [`newest_of_a_series`] has it: the bills of one name
+/// lie equally near to a question, so chance would choose between them. A place is worth what it is in the order of a shelf,
+/// by its `damping`. Each hit has its file.
+pub(crate) fn newest_first(terms: &[Term], damping: f64, near: Vec<Hit>) -> Vec<Hit> {
+    let alike = vec![1.0; terms.len()];
+    let scored = near.into_iter().enumerate().map(|(place, hit)| {
+        let words = tokens(&hit.text);
+        Scored {
+            worth: 1.0 / (damping + place as f64),
+            ..Scored::of(hit, &words, terms, &alike, 1.0, 1.0)
+        }
+    });
+    let mut scored: Vec<Scored> = scored.collect();
+    newest_of_a_series(&mut scored);
+    best_first(&mut scored);
+    scored.into_iter().map(|scored| scored.hit).collect()
+}
+
+/// Stable: what is worth the same keeps its order.
+fn best_first(scored: &mut [Scored]) {
+    scored.sort_by(|a, b| b.worth.total_cmp(&a.worth));
 }
 
 struct Scored {
@@ -174,6 +196,28 @@ mod tests {
         assert_eq!(order(0.0, &[1.0, 1.0, 1.0]), [1, 3, 2]);
         assert!(worth(1_000, 3) > 2.0 * worth(1_000, 200));
         assert!(worth(10, 10) > 0.0);
+    }
+
+    #[test]
+    fn of_near_pages_the_newest_of_a_series_takes_the_best_place() {
+        let paths = [
+            "Strom/Rechnung 2022.txt",
+            "Strom/Rechnung 2023.txt",
+            "Strom/Vertrag.txt",
+            "Strom/Rechnung 2024.txt",
+            "Wasser/Rechnung 2025.txt",
+        ];
+        let order = |question: &str, texts: [&str; 5]| {
+            let hits = (0..).zip(paths.iter().zip(texts));
+            let hits = hits.map(|(at, (path, text))| hit(at, path, text));
+            let hits = newest_first(&terms(question, None), 10.0, hits.collect());
+            hits.iter().map(|hit| hit.passage).collect::<Vec<_>>()
+        };
+        let alike = ["Betrag"; 5];
+        assert_eq!(order("Was zahlen wir?", alike), [3, 2, 4, 1, 0]);
+        // A page that holds other words of the question is no later issue of the first.
+        let only_the_first = ["Abschlag", "Betrag", "Betrag", "Betrag", "Betrag"];
+        assert_eq!(order("Abschlag", only_the_first), [0, 3, 2, 4, 1]);
     }
 
     #[test]

@@ -260,6 +260,28 @@ fn a_page_both_lists_know_comes_first() {
     assert_eq!(first("names=off"), "both.txt");
 }
 
+#[test]
+fn of_bills_that_lie_near_the_newest_is_found_first() {
+    let model = Model::start();
+    // The older one lies nearer.
+    let files = [
+        (
+            "Auto/Beitrag 2022.txt",
+            "Kfz-Haftpflicht: 398 Euro im Jahr.",
+        ),
+        ("Auto/Beitrag 2023.txt", HALF_ABOUT_CARS),
+    ];
+    let lab = understood(&model, &files);
+    let (old, new) = (files[0].0, files[1].0);
+    assert_eq!(paths(&lab, CAR), [new, old]);
+    for question in [
+        "Was zahlten wir 2022 für die Versicherung bei Blechschaden?",
+        "Was war der erste Beitrag für die Versicherung bei Blechschaden?",
+    ] {
+        assert_eq!(paths(&lab, question), [old, new], "{question}");
+    }
+}
+
 /// Less near to [`CAR`] than a text about cars alone, and near enough.
 const HALF_ABOUT_CARS: &str = "Kfz-Haftpflicht und Miete: 412 Euro im Jahr.";
 
