@@ -33,7 +33,7 @@ const COMMIT_EVERY: Duration = Duration::from_secs(5);
 /// So long one transaction may hold the index. Who comes in the middle waits for the end of a step and for the commit.
 const TURN: Duration = Duration::from_millis(200);
 /// So long a stopped reading still writes what it has.
-const LAST_WORDS: Duration = Duration::from_millis(200);
+pub(crate) const LAST_WORDS: Duration = Duration::from_millis(200);
 const TICK: Duration = Duration::from_millis(50);
 /// This many files in a row that will not open raise the question whether the folder is still there.
 const FAILURES_IN_A_ROW: u32 = 3;

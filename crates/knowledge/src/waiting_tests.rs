@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use crate::files::{Entry, EntryKind, Files};
 
+use crate::read::LAST_WORDS;
 use crate::settle_tests::{many_words, wait_until, PASSAGES, PROMISED};
 use crate::tests::{bytes_with, Lab};
 use crate::{Control, Ended, Knowledge, Limits, Missing, NewSource, Pace, ReadReport};
@@ -95,8 +96,17 @@ fn a_long_text_that_was_cut_is_not_known_and_is_read_anew() {
     let (lab, _) = long_text();
     let control = Arc::<Control>::default();
     let report = reading(&lab, &control, || {
-        wait_until(|| lab.count(PASSAGES) > 0);
-        control.stop();
+        // Held for longer than a stopped job goes on, so even a fast disk takes in one piece more and not all.
+        let begun = || {
+            let db = lab.knowledge.writer();
+            let passages: i64 = db.query_row(PASSAGES, [], |row| row.get(0)).unwrap();
+            if passages > 0 {
+                std::thread::sleep(LAST_WORDS * 2);
+                control.stop();
+            }
+            passages > 0
+        };
+        while !begun() {}
     });
     assert_eq!((report.ended, report.files), (Ended::Stopped, 0));
     let half = lab.count(PASSAGES);
