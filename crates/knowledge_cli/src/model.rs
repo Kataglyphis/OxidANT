@@ -26,9 +26,17 @@ pub struct ModelArgs {
 /// The model for search by meaning. It stays the one the index was understood with.
 #[derive(Args)]
 pub struct MeaningArgs {
-    /// A model for embeddings on this computer's server; without it a search knows words only.
+    /// A model for embeddings on this computer's server; without this or `--meaning-dir` a search knows words only.
     #[arg(long, global = true, value_name = "MODEL")]
     meaning: Option<String>,
+    /// The folder of a model for embeddings that runs in this program, called as its archive unpacks it.
+    #[arg(
+        long,
+        global = true,
+        value_name = "FOLDER",
+        conflicts_with_all = ["meaning", "meaning_url"]
+    )]
+    meaning_dir: Option<PathBuf>,
     /// The server of `--meaning`.
     #[arg(
         long,
@@ -41,6 +49,11 @@ pub struct MeaningArgs {
 
 impl MeaningArgs {
     pub fn embedder(self) -> Result<Option<LocalEmbedder>> {
+        if let Some(folder) = self.meaning_dir {
+            let name = folder.file_name().unwrap_or_default();
+            let model = LocalEmbedder::inside(&name.to_string_lossy(), &folder)?;
+            return Ok(Some(model));
+        }
         let Some(model) = self.meaning else {
             return Ok(None);
         };

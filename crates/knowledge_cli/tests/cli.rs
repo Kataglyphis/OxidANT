@@ -180,7 +180,7 @@ fn a_model_writes_the_questions_and_the_program_prints_numbers_only() {
         without_times(&said),
         [
             "1 questions written, 0 of them by name; 0 files declined, 0 without a passage",
-            "words only, ranking words=1,meaning=1,names=1,named=8,damping=10",
+            "words only, ranking words=1,meaning=2,names=1,named=8,damping=10",
             "fact: 1 questions, right file first 1, among the five 1, among fifty 1, answer in its excerpt 1 of 1",
             "missed, but listed by name: 0",
         ]
@@ -220,7 +220,7 @@ fn two_rankings_are_compared_question_by_question() {
     assert_eq!(
         without_times(&said),
         [
-            "words only, ranking words=1,meaning=1,names=1,named=8,damping=10",
+            "words only, ranking words=1,meaning=2,names=1,named=8,damping=10",
             "fact: 1 questions, right file first 1, among the five 1, among fifty 1, answer in its excerpt 0 of 0",
             "by name: 1 questions, right file first 1, among the five 1, among fifty 1, answer in its excerpt 0 of 0",
             "no answer: 1 questions, nothing shown for 1",
@@ -245,14 +245,14 @@ fn two_rankings_are_compared_question_by_question() {
     let lines = without_times(&said);
     assert_eq!(
         lines[0],
-        "words only, ranking words=1,meaning=1,names=0,named=8,damping=10"
+        "words only, ranking words=1,meaning=2,names=0,named=8,damping=10"
     );
     assert_eq!(
         lines[7..],
         [
             "missed, but listed by name: 1",
             "left out, for the index holds none of their files: 1",
-            "against words only, ranking words=1,meaning=1,names=1,named=8,damping=10",
+            "against words only, ranking words=1,meaning=2,names=1,named=8,damping=10",
             "among the five: won 0, lost 1, unchanged 1, p = 1.000",
             "earlier place: won 0, lost 1, unchanged 1, p = 1.000",
             "nothing shown: won 0, lost 0, unchanged 1, p = 1.000",
@@ -735,4 +735,56 @@ fn understanding_needs_a_model_and_a_model_here() {
         .assert()
         .failure()
         .stderr(contains("does not run on this computer"));
+}
+
+/// The folder's name says which model lies in it.
+const MODEL_FOLDER: &str = "embeddinggemma_2-cpu";
+
+#[test]
+fn a_model_folder_that_is_none_is_named_and_costs_a_question_only_its_meaning() {
+    let dir = read_folder();
+    let folder = dir.path().join(MODEL_FOLDER);
+    fs::create_dir(&folder).unwrap();
+    let inside = |folder: &Path, command: &[&str]| {
+        let mut program = knowledge(dir.path());
+        program.arg("--meaning-dir").arg(folder).args(command);
+        program.assert()
+    };
+    inside(&folder, &["understand"])
+        .failure()
+        .stderr(contains("could not be loaded").and(contains("model_quantized.onnx_data")));
+    inside(&folder, &["ask", "--find", "Wann endet der Stromvertrag?"])
+        .success()
+        .stdout(contains("[1] Haus: Strom.txt").and(contains("searched by words only")));
+    inside(&dir.path().join("Haus"), &["understand"])
+        .failure()
+        .stderr(contains(
+            "no model for meaning, which is embeddinggemma_2-cpu",
+        ));
+    knowledge(dir.path())
+        .arg("--meaning-dir")
+        .arg(&folder)
+        .args(["--meaning", "m", "understand"])
+        .assert()
+        .failure()
+        .stderr(contains("cannot be used with"));
+}
+
+#[test]
+fn the_real_model_in_a_folder_finds_what_no_word_does() {
+    let models = std::env::var_os("KATAGLYPHIS_LLM_MODELS").unwrap_or_default();
+    let folder = Path::new(&models).join(MODEL_FOLDER);
+    if !folder.join("model.onnx").is_file() {
+        eprintln!("SKIP: no {}", folder.display());
+        return;
+    }
+    let dir = read_folder();
+    let inside = |command: &[&str]| {
+        let mut program = knowledge(dir.path());
+        program.arg("--meaning-dir").arg(&folder).args(command);
+        program.assert().success()
+    };
+    inside(&["understand"]).stdout(contains("1 passages in"));
+    inside(&["ask", "--find", "Jusqu'à quand ai-je de l'électricité ?"])
+        .stdout(contains("[1] Haus: Strom.txt").and(contains("words only").not()));
 }

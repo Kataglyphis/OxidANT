@@ -15,12 +15,8 @@ pub fn understand(knowledge: &Knowledge) -> Result<ExitCode> {
     let stop = control.clone();
     on_ctrl_c(move || stop.stop())?;
     let before = knowledge.meaning()?;
-    let failed: u64 = before.failed.values().sum();
-    show_progress(
-        &control,
-        before.passages - before.understood - failed,
-        "passages",
-    );
+    let done = before.understood + before.failed.values().sum::<u64>();
+    show_progress(&control, before.passages.saturating_sub(done), "passages");
     let start = Instant::now();
     let report = knowledge.understand(&control)?;
     println!(

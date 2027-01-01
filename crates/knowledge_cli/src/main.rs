@@ -62,7 +62,8 @@ enum Command {
         #[arg(long, hide = true)]
         in_process: bool,
     },
-    /// Prepares the search by meaning with the model of `--meaning`; takes days for a large index and goes on where it was.
+    /// Prepares the search by meaning with the model of `--meaning` or `--meaning-dir`; takes days for a large index and
+    /// goes on where it was.
     Understand {
         /// Tries again what failed; after a change of the model, forgets the old points and makes all of them new.
         #[arg(long)]
