@@ -16,7 +16,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 use kataglyphis_knowledge::{
-    default_dir, Control, Held, Knowledge, Missing, NewSource, State, LOG_TALKERS,
+    default_dir, Control, Held, Knowledge, KnowledgeError, Missing, NewSource, State, LOG_TALKERS,
 };
 
 #[derive(Parser)]
@@ -161,16 +161,27 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Status => status(&knowledge)?,
         Command::Ask(args) => ask::ask(&knowledge, args)?,
         Command::Measure(args) => measure::measure(&knowledge, args)?,
-        Command::Remove { source } => {
-            knowledge.remove_source(source)?;
-            let report = knowledge.settle(&Control::default())?;
+        Command::Remove { source } => remove(&knowledge, source)?,
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Nobody finds the source from now on. A job of another program may go on for hours, so its text may have to stay until then.
+fn remove(knowledge: &Knowledge, source: u32) -> Result<()> {
+    knowledge.remove_source(source)?;
+    match knowledge.settle(&Control::default()) {
+        Err(KnowledgeError::IndexBusy) => println!(
+            "source {source} is taken out; another program is using the index, so the next `look` erases its text"
+        ),
+        report => {
+            let report = report?;
             println!(
                 "{} files and {} texts erased",
                 report.files_erased, report.texts_erased
             );
         }
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(())
 }
 
 fn look(knowledge: &Knowledge, only: &[u32], accept_missing: bool) -> Result<()> {

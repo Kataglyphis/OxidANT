@@ -504,6 +504,29 @@ fn a_removed_source_leaves_the_index_and_not_the_folder() {
         .stderr(contains("no source 1"));
 }
 
+#[test]
+fn a_source_removed_during_a_job_is_out_and_its_text_goes_with_the_next_look() {
+    let dir = read_folder();
+    let index = dir.path().join("index");
+    let holds_text = || {
+        let files = fs::read_dir(&index).unwrap();
+        let mut files = files.map(|file| fs::read(file.unwrap().path()).unwrap_or_default());
+        files.any(|bytes| bytes.windows(18).any(|part| part == b"Stromvertrag endet"))
+    };
+    // What a job of another program holds until its end.
+    let job = fs::File::create(index.join("job.lock")).unwrap();
+    job.lock().unwrap();
+    knowledge(dir.path())
+        .args(["remove", "1"])
+        .assert()
+        .success()
+        .stdout(contains("source 1 is taken out").and(contains("the next `look` erases")));
+    drop(job);
+    assert!(holds_text());
+    knowledge(dir.path()).arg("look").assert().success();
+    assert!(!holds_text());
+}
+
 /// An approved folder with a thousand letters, enough to interrupt the reading.
 fn a_thousand_letters() -> TempDir {
     let dir = looked_at();
@@ -753,6 +776,12 @@ fn a_model_folder_that_is_none_is_named_and_costs_a_question_only_its_meaning() 
     inside(&folder, &["understand"])
         .failure()
         .stderr(contains("could not be loaded").and(contains("model_quantized.onnx_data")));
+    knowledge(dir.path())
+        .current_dir(&folder)
+        .args(["--meaning-dir", ".", "understand"])
+        .assert()
+        .failure()
+        .stderr(contains("model_quantized.onnx_data"));
     inside(&folder, &["ask", "--find", "Wann endet der Stromvertrag?"])
         .success()
         .stdout(contains("[1] Haus: Strom.txt").and(contains("searched by words only")));

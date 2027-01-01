@@ -50,6 +50,8 @@ pub struct MeaningArgs {
 impl MeaningArgs {
     pub fn embedder(self) -> Result<Option<LocalEmbedder>> {
         if let Some(folder) = self.meaning_dir {
+            // "." has no name of its own.
+            let folder = std::path::absolute(folder)?;
             let name = folder.file_name().unwrap_or_default();
             let model = LocalEmbedder::inside(&name.to_string_lossy(), &folder)?;
             return Ok(Some(model));
