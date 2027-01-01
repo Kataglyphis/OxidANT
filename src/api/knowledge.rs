@@ -4,6 +4,7 @@
 use flutter_rust_bridge::frb;
 
 use super::text::{TextFailureKind, TextFinishReason, TextSource};
+use super::text_models::TextModelEntry;
 use crate::frb_generated::StreamSink;
 
 /// Why a call was refused, or a job or an answer ended; the app words each. None of them holds the name of a file.
@@ -61,11 +62,15 @@ pub struct KnowledgeFailure {
     pub http_status: Option<u16>,
 }
 
-/// A model on this computer that turns text into points, for the search by meaning.
+/// A model on this computer that turns text into points, for the search by meaning: one in this app, or one in a server.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KnowledgeMeaningModel {
+    /// The server's address, empty for a model in this app.
     pub base_url: String,
+    /// The name its server knows it by, or that of its entry in `knowledge_meaning_catalog`.
     pub model: String,
+    /// The folder a download of that entry gave: with it the model runs in this app.
+    pub model_dir: Option<String>,
 }
 
 /// What a file is, by its name alone.
@@ -331,7 +336,8 @@ pub enum KnowledgeMeaningState {
     /// Passages still wait for `knowledge_understand`; the search uses those that are done.
     Making,
     Ready,
-    /// The index was understood by the model `model`, not by the one that is set.
+    /// The index was understood by the model `model`, not by the one that is set, or by the same one in an older way:
+    /// `knowledge_understand(again: true)` starts over.
     OtherModel,
 }
 
@@ -341,6 +347,7 @@ pub struct KnowledgeMeaning {
     /// The model that understood the index, empty before the first passage.
     pub model: Option<String>,
     pub passages: u32,
+    /// After a renaming a file's passages wait again; the search uses their old points until then.
     pub understood: u32,
     /// Passages the model gave no point for; the words still find them.
     pub failed: u32,
@@ -603,6 +610,13 @@ pub fn knowledge_file(id: u32) -> Result<KnowledgeFile, KnowledgeFailure> {
     enabled::file(id)
 }
 
+/// The models for the search by meaning this build can fetch and run, none where it can run none. The calls for a
+/// language model take such an entry too: `text_model_download`, `_cancel`, `_installed` and `_size`.
+#[flutter_rust_bridge::frb(sync)]
+pub fn knowledge_meaning_catalog() -> Vec<TextModelEntry> {
+    enabled::meaning_catalog()
+}
+
 pub fn knowledge_meaning() -> Result<KnowledgeMeaning, KnowledgeFailure> {
     enabled::meaning()
 }
@@ -723,6 +737,10 @@ mod enabled {
 
     pub(super) fn file(_: u32) -> Refused<KnowledgeFile> {
         Err(UNSUPPORTED)
+    }
+
+    pub(super) fn meaning_catalog() -> Vec<TextModelEntry> {
+        Vec::new()
     }
 
     pub(super) fn meaning() -> Refused<KnowledgeMeaning> {

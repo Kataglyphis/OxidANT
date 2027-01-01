@@ -208,11 +208,10 @@ fn host_over(dir: &Path, files: Arc<dyn Files>, meaning: Option<String>) -> Host
     let meaning = meaning.map(|base_url| KnowledgeMeaningModel {
         base_url,
         model: "punkte".into(),
+        model_dir: None,
     });
     if let Some(meaning) = &meaning {
-        let mut endpoint = Endpoint::new(&meaning.base_url);
-        endpoint.model = Some(meaning.model.clone());
-        knowledge = knowledge.with_meaning(LocalEmbedder::server(endpoint).unwrap());
+        knowledge = knowledge.with_meaning(super::embedder(meaning).unwrap());
     }
     let asked = Asked {
         dir: index,
@@ -783,6 +782,73 @@ fn a_search_by_meaning_is_made_used_and_never_waited_for_in_vain() {
     assert_eq!(last.finish_reason, Some(TextFinishReason::Cancelled));
 }
 
+/// A model for meaning in the folder `folder` of a test.
+fn in_folder(model: &str, folder: &Path) -> KnowledgeMeaningModel {
+    KnowledgeMeaningModel {
+        base_url: String::new(),
+        model: model.into(),
+        model_dir: Some(folder.to_str().unwrap().into()),
+    }
+}
+
+#[test]
+fn a_model_in_a_folder_runs_in_this_app_and_a_broken_one_fails_with_a_reason() {
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    // The index has a text already.
+    let lab = Lab::at(dir.clone(), None);
+    lab.write(LETTER.0, LETTER.1);
+    lab.add("a");
+    assert_eq!(lab.read_state(), KnowledgeJobState::Done);
+    drop(lab);
+    let entry = super::meaning_catalog().remove(0);
+    let folder = dir.path().join(&entry.name);
+    fs::create_dir(&folder).unwrap();
+    let open = |model: &str| {
+        Host::open(Asked {
+            dir: dir.path().join("index"),
+            meaning: Some(in_folder(model, &folder)),
+        })
+    };
+    let host = open(&entry.name).unwrap();
+    let state = flat::meaning(host.knowledge.meaning().unwrap());
+    assert_eq!(state.state, KnowledgeMeaningState::Making);
+    host.understand(false).unwrap();
+    let gate = Gate::new(usize::MAX);
+    let host = Arc::new(host);
+    let end = Lab {
+        host,
+        gate,
+        dir: dir.clone(),
+    }
+    .end();
+    assert_eq!(end.state, KnowledgeJobState::Failed);
+    let why = end.failure.unwrap();
+    assert_eq!(why.kind, KnowledgeFailureKind::Model);
+    assert_eq!(why.text, Some(TextFailureKind::ModelLoadFailed));
+    let unknown = open("a-model-that-talks").map(drop).unwrap_err();
+    assert_eq!(flat::failure(&unknown).kind, KnowledgeFailureKind::Model);
+}
+
+#[test]
+fn the_model_for_meaning_is_fetched_like_the_others_and_offered_apart_from_them() {
+    let entry = super::meaning_catalog().remove(0);
+    assert_eq!(entry.name, "embeddinggemma_2-cpu");
+    let talk = crate::api::text_models::text_model_catalog();
+    assert!(!talk.is_empty() && !talk.contains(&entry));
+    let root = tempfile::tempdir().unwrap();
+    let installed = || {
+        let root = root.path().to_str().unwrap().to_owned();
+        crate::api::text_models::text_model_installed(entry.clone(), root)
+    };
+    assert_eq!(installed(), None);
+    let folder = root.path().join(&entry.name);
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("model.onnx"), "x").unwrap();
+    let stamp = format!("{} 1", entry.sha256);
+    fs::write(folder.join(".assetant-sha256"), stamp).unwrap();
+    assert_eq!(installed(), folder.to_str().map(Into::into));
+}
+
 #[test]
 fn the_state_of_the_search_by_meaning_has_four_values() {
     let state = |model: Option<&str>, asked: Option<&str>, understood, failed: u64| {
@@ -792,7 +858,17 @@ fn the_state_of_the_search_by_meaning_has_four_values() {
             passages: 10,
             understood,
             failed: [("NaN".to_string(), failed)].into(),
+            is_outdated: false,
         };
+        let older = kataglyphis_knowledge::Meaning {
+            is_outdated: true,
+            ..meaning.clone()
+        };
+        // Points of the same model made in an older way have to be made anew too, whatever there is of them.
+        if model.is_some() && asked.is_some() {
+            let older = flat::meaning(older).state;
+            assert_eq!(older, KnowledgeMeaningState::OtherModel);
+        }
         flat::meaning(meaning).state
     };
     use KnowledgeMeaningState as S;

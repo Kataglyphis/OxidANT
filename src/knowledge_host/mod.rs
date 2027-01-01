@@ -8,7 +8,7 @@ mod question;
 mod tests;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError, RwLock};
 use std::time::Duration;
 
@@ -24,6 +24,7 @@ use crate::api::knowledge::{
     KnowledgePage, KnowledgeQuestion, KnowledgeSource, KnowledgeUnread, KnowledgeUnreadReason,
 };
 use crate::api::text::TextSource;
+use crate::api::text_models::{enabled::entry, TextModelEntry};
 
 use flat::{failure, refused};
 use jobs::{Jobs, Running, Watcher};
@@ -62,9 +63,7 @@ impl Host {
     fn open(asked: Asked) -> Result<Self, KnowledgeError> {
         let mut knowledge = Knowledge::open(&asked.dir)?;
         if let Some(meaning) = &asked.meaning {
-            let mut endpoint = Endpoint::new(&meaning.base_url);
-            endpoint.model = Some(meaning.model.clone());
-            knowledge = knowledge.with_meaning(LocalEmbedder::server(endpoint)?);
+            knowledge = knowledge.with_meaning(embedder(meaning)?);
         }
         Ok(Self::over(asked, knowledge, PAUSE))
     }
@@ -167,6 +166,16 @@ impl Host {
                 Ok(job.ended())
             })
     }
+}
+
+/// The model for meaning the app asked for: in this program with a folder, else in a server on this computer.
+fn embedder(meaning: &KnowledgeMeaningModel) -> Result<LocalEmbedder, KnowledgeError> {
+    if let Some(folder) = &meaning.model_dir {
+        return LocalEmbedder::inside(&meaning.model, Path::new(folder));
+    }
+    let mut endpoint = Endpoint::new(&meaning.base_url);
+    endpoint.model = Some(meaning.model.clone());
+    LocalEmbedder::server(endpoint)
 }
 
 /// Reads until nothing waits. A folder that went away is asked for again after `pause`, for a share comes back with its
@@ -406,6 +415,11 @@ pub(crate) fn page(file: u32, content: u32, passage: u32) -> Answer<KnowledgePag
 
 pub(crate) fn file(id: u32) -> Answer<KnowledgeFile> {
     ask_index(|knowledge| knowledge.file(id)).map(flat::file)
+}
+
+pub(crate) fn meaning_catalog() -> Vec<TextModelEntry> {
+    let models = kataglyphis_knowledge::meaning_catalog();
+    models.into_iter().map(entry).collect()
 }
 
 pub(crate) fn meaning() -> Answer<KnowledgeMeaning> {

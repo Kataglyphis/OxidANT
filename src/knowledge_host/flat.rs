@@ -234,7 +234,9 @@ pub(super) fn meaning(meaning: Meaning) -> KnowledgeMeaning {
     let failed: u64 = meaning.failed.values().sum();
     let state = match (&meaning.asked, &meaning.model) {
         (None, _) => KnowledgeMeaningState::Off,
-        (Some(asked), Some(model)) if asked != model => KnowledgeMeaningState::OtherModel,
+        (Some(asked), Some(model)) if asked != model || meaning.is_outdated => {
+            KnowledgeMeaningState::OtherModel
+        }
         (Some(_), Some(_)) if meaning.understood + failed >= meaning.passages => {
             KnowledgeMeaningState::Ready
         }

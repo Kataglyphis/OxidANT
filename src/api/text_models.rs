@@ -2,7 +2,7 @@
 
 use crate::frb_generated::StreamSink;
 
-/// One model of the compiled `llm.lock`; `name` is the directory its archive unpacks to.
+/// One model of the compiled `llm.lock` or `meaning.lock`; `name` is the directory its archive unpacks to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextModelEntry {
     pub name: String,
@@ -48,7 +48,7 @@ pub struct TextModelEvent {
     pub failure: Option<TextModelFailure>,
 }
 
-/// The models this build can download: the archive rows of OxidANT's `llm.lock`.
+/// The models that talk which this build can download: the archive rows of OxidANT's `llm.lock`.
 #[flutter_rust_bridge::frb(sync)]
 pub fn text_model_catalog() -> Vec<TextModelEntry> {
     enabled::catalog()
@@ -125,16 +125,18 @@ pub(crate) mod enabled {
         }
     }
 
+    /// A row of a lock as Dart sees it.
+    pub(crate) fn entry(m: LockedModel) -> TextModelEntry {
+        TextModelEntry {
+            name: m.name().unwrap_or_default().into(),
+            file: m.file,
+            sha256: m.sha256,
+            url: m.url,
+        }
+    }
+
     pub(super) fn catalog() -> Vec<TextModelEntry> {
-        download::catalog()
-            .into_iter()
-            .map(|m| TextModelEntry {
-                name: m.name().unwrap_or_default().into(),
-                file: m.file,
-                sha256: m.sha256,
-                url: m.url,
-            })
-            .collect()
+        download::catalog().into_iter().map(entry).collect()
     }
 
     pub(super) fn installed(entry: &TextModelEntry, root: &str) -> Option<String> {
