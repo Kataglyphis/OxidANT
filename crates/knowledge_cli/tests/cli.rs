@@ -1,7 +1,7 @@
 //! The program from the first folder to an answer, against a scripted model server.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -818,9 +818,19 @@ fn a_model_folder_that_is_none_is_named_and_costs_a_question_only_its_meaning() 
 
 #[test]
 fn the_real_model_in_a_folder_finds_what_no_word_does() {
-    let models = std::env::var_os("KATAGLYPHIS_LLM_MODELS").unwrap_or_default();
-    let folder = Path::new(&models).join(MODEL_FOLDER);
+    let beside_the_lock = || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/models");
+    let models = std::env::var_os("KATAGLYPHIS_LLM_MODELS").filter(|dir| !dir.is_empty());
+    let folder = models.map_or_else(beside_the_lock, PathBuf::from);
+    let folder = folder.join(MODEL_FOLDER);
     if !folder.join("model.onnx").is_file() {
+        // The riscv64 lane emulates its CPU, where this model takes many minutes; it does not fetch it.
+        let required = cfg!(not(target_arch = "riscv64"))
+            && std::env::var("KATAGLYPHIS_REQUIRE_MODEL").as_deref() == Ok("1");
+        assert!(
+            !required,
+            "no {}: scripts/linux/fetch-models.sh --meaning fetches it",
+            folder.display()
+        );
         eprintln!("SKIP: no {}", folder.display());
         return;
     }

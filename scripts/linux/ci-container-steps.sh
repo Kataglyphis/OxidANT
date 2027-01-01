@@ -81,6 +81,7 @@ case "$step" in
         bash "${SCRIPT_DIR}/fetch-models.sh"
         bash "${SCRIPT_DIR}/fetch-models.sh" --frames
         bash "${SCRIPT_DIR}/fetch-models.sh" --llm
+        bash "${SCRIPT_DIR}/fetch-models.sh" --meaning
         # Xvfb omits its readiness signal when xvfb-run is PID 1, so retain this parent shell.
         rc=0
         xvfb-run -a bash "$(antfrastructure_path "${RUST_DRIVERS}/cargo_test.sh")" "$@" || rc=$?
@@ -105,6 +106,7 @@ case "$step" in
         bash "${SCRIPT_DIR}/fetch-models.sh"
         bash "${SCRIPT_DIR}/fetch-models.sh" --frames
         bash "${SCRIPT_DIR}/fetch-models.sh" --llm
+        bash "${SCRIPT_DIR}/fetch-models.sh" --meaning
         # Not antfrastructure_exec, which replaces this shell: the per-crate floors run after it. 900 s bound a whole test program: sky_visibility's path tracing passed 300.
         WORKSPACE_ROOT="${WORKSPACE_ROOT:-$KATAGLYPHIS_REPO_ROOT}" xvfb-run -a bash "$(antfrastructure_path "${RUST_DRIVERS}/cargo_coverage.sh")" \
             --workspace --exclude-files "${COVERAGE_EXCLUDE}" "${COVERAGE_GENERATED}" --timeout 900 --fail-under 70 "$@"

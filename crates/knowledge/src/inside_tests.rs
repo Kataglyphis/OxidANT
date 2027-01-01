@@ -573,6 +573,14 @@ fn real_model() -> Option<PathBuf> {
     if folder.join("tokenizer.json").is_file() && has_onnx_runtime() {
         return Some(folder);
     }
+    // The riscv64 lane emulates its CPU, where this model takes many minutes; it does not fetch it.
+    let required = cfg!(not(target_arch = "riscv64"))
+        && std::env::var("KATAGLYPHIS_REQUIRE_MODEL").as_deref() == Ok("1");
+    assert!(
+        !required,
+        "no {}: scripts/linux/fetch-models.sh --meaning fetches it",
+        folder.display()
+    );
     eprintln!("SKIP: no {}", folder.display());
     None
 }
@@ -609,8 +617,8 @@ fn the_real_model_gives_the_points_of_its_contract() {
     let Some(folder) = real_model() else {
         return;
     };
-    let contract: Value =
-        serde_json::from_str(include_str!("../tests/text-embedding-v1.json")).unwrap();
+    let contract = include_str!("../../../third_party/ModelANT/contracts/text-embedding-v1.json");
+    let contract: Value = serde_json::from_str(contract).unwrap();
     let embedder = LocalEmbedder::inside(FOLDER, &folder).unwrap();
     for case in contract["cases"].as_array().unwrap() {
         let name = &case["name"];

@@ -10,7 +10,7 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 const MODEL: &str = "embeddinggemma_2-cpu";
 
-/// Where the archive of `meaning.lock` is unpacked, as the other models are. It is not released yet, so no lane has to have it.
+/// Where the archive of `meaning.lock` is unpacked, as the other models are.
 fn real_model() -> Option<PathBuf> {
     let beside_the_lock = || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/models");
     let models = std::env::var_os("KATAGLYPHIS_LLM_MODELS").filter(|dir| !dir.is_empty());
@@ -19,6 +19,14 @@ fn real_model() -> Option<PathBuf> {
     if folder.join("tokenizer.json").is_file() && ensure_ort_loaded().is_ok() {
         return Some(folder);
     }
+    // The riscv64 lane emulates its CPU, where this model takes many minutes; it does not fetch it.
+    let required = cfg!(not(target_arch = "riscv64"))
+        && std::env::var("KATAGLYPHIS_REQUIRE_MODEL").as_deref() == Ok("1");
+    assert!(
+        !required,
+        "no {} (scripts/linux/fetch-models.sh --meaning fetches it) or no ONNX Runtime",
+        folder.display()
+    );
     eprintln!("SKIP: no {} or no ONNX Runtime", folder.display());
     None
 }

@@ -9,6 +9,7 @@ Linux lanes run them (`bash scripts/linux/ci-container-steps.sh test`):
 scripts/linux/fetch-models.sh
 scripts/linux/fetch-models.sh --frames
 scripts/linux/fetch-models.sh --llm
+scripts/linux/fetch-models.sh --meaning
 KATAGLYPHIS_REQUIRE_GPU=1 KATAGLYPHIS_REQUIRE_MODEL=1 KATAGLYPHIS_REQUIRE_GST=1 \
   KATAGLYPHIS_REQUIRE_GTK=1 KATAGLYPHIS_REQUIRE_GENAI=1 xvfb-run -a cargo test --workspace --locked
 ```
@@ -501,8 +502,8 @@ on `crates/inference/tests/fixtures/two_cats.jpg` and checks that both cats are 
 dog or person. Without the model it skips. The `test` and `coverage` steps of `scripts/linux/ci-container-steps.sh`
 fetch it first (`scripts/linux/fetch-models.sh`) and set `KATAGLYPHIS_REQUIRE_MODEL=1`, so there a missing
 model fails. On Windows `Invoke-DebugTests.ps1`, `Test-RustAll.ps1` and the *Unit Tests* of
-`Build-Windows.ps1` fetch it (`Get-Models.ps1`) and require it, and `Stage-CrossTests.ps1` stages it for the
-arm64 device.
+`Build-Windows.ps1` fetch every test model and require it (`Get-TestModels.ps1`), and `Stage-CrossTests.ps1` stages it for
+the arm64 device.
 
 `crates/inference/tests/detection_frames.rs` measures how good the detector is, on 50 photos from Wikimedia
 Commons (CC0, public domain or CC BY). 29 show 47 cats: in the dark, against the light, far away, half hidden,

@@ -66,18 +66,11 @@ its open work is here.
       `KNOWN` in `crates/knowledge/src/local.rs` by what it shows; the points stay. Done
       when `--against` says that it finds more files than words alone, with p below 0.05, and a search on the computer that will
       serve takes under two seconds, the first one after a start too.
-- [ ] **Your own files: the model for meaning is not released** (S, ★★★). `resources/models/meaning.lock` names the archive of
-      ModelANT's future release `embeddinggemma_2-v1` with the hash of a build on Windows
-      ([docs/knowledge.md](docs/knowledge.md#the-model-for-meaning-inside-the-program)). Next: ModelANT builds it in the Linux
-      image and releases it with its licence and Google's Prohibited Use Policy, and the lock takes that hash. Then
-      the test steps fetch it (`fetch-models.sh --meaning`, `Get-Models.ps1 -Meaning`), and `inside_tests.rs` reads the contract from the ModelANT
-      gitlink instead of its copy. Done when an app's download works and a missing model fails the lanes' tests.
-- [ ] **Your own files: the model for meaning on other processors** (S, ★★). It was measured on one x64 desktop under Windows
-      ([docs/knowledge.md](docs/knowledge.md#the-model-for-meaning-inside-the-program)). Its weights are whole numbers of 8 bits,
-      which other kernels round in other ways. Next: run `the_real_model_gives_the_points_of_its_contract` and
-      `crates/knowledge/tests/memory.rs` and time `understand` on Linux x64, Windows ARM64 and Linux ARM64. On Linux also replace
-      the model's files during `understand`: where they are mapped, one that gets shorter ends the program. Under Windows the job
-      went on. Done when the guide has a row for each.
+- [ ] **Your own files: how fast the model for meaning is on other processors** (S, ★★). Its speed was measured on one x64 desktop
+      under Windows ([docs/knowledge.md](docs/knowledge.md#the-model-for-meaning-inside-the-program)). The lanes replay its contract
+      and its memory test on Linux x64, Linux ARM64, Windows x64 and Windows ARM64. Next: time `understand` on a Snapdragon and a
+      Raspberry Pi 5. On Linux also replace the model's files during `understand`: where they are mapped, one that gets shorter ends
+      the program. Under Windows the job went on. Done when the guide has a row for each.
 - [ ] **Your own files: a folder taken out while points are made stays until the end** (S, ★★). Nobody finds it any more, but
       `waiting` in `crates/knowledge/src/understand.rs` still gives its passages to the model, and its text is erased after the
       job, which may take hours. Next: leave out passages that only removed sources hold, and let the app stop the making of the

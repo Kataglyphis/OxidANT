@@ -19,8 +19,10 @@ on 2026-09-15, verbatim. Nothing was deleted.
   `KnowledgeMeaningModel.model_dir` take the unpacked folder of EmbeddingGemma 2. It gives as many right answers as the same
   model in a server ([figures](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/knowledge.md#the-model-for-meaning-inside-the-program)).
 - `knowledge_meaning_catalog()` lists the models for it, from `resources/models/meaning.lock`. An app fetches one with the
-  calls it has for language models. `text_model_catalog()` does not list them. ModelANT has not released the archive yet.
-- `fetch-models.sh --meaning` and `Get-Models.ps1 -Meaning` fetch and unpack that archive.
+  calls it has for language models. `text_model_catalog()` does not list them. ModelANT released the archive as
+  `embeddinggemma_2-v1`.
+- `fetch-models.sh --meaning` and `Get-Models.ps1 -Meaning` fetch and unpack that archive. The test steps do so on Linux x64,
+  Linux ARM64, Windows x64 and Windows ARM64, and there a missing model fails.
 - `knowledge read` says why files are left waiting: one written in the last two minutes may still be on its way.
 - The making of the points goes behind every other work on the computer, and waits for a question after the stretch at hand. A
   stop waits for no stretch. With a server it waits after each 16 passages, as before.

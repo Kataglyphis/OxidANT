@@ -165,8 +165,7 @@ function Invoke-CargoBuildStep {
 
   if (-not $SkipTests -and -not $layout.IsCross) {
     Invoke-BuildStep -Context $context -StepName 'Unit Tests' -Critical -Script {
-      # The model is fetched above, so a missing one fails instead of skipping; 0 opts out.
-      if (-not $env:KATAGLYPHIS_REQUIRE_MODEL) { $env:KATAGLYPHIS_REQUIRE_MODEL = '1' }
+      & (Join-Path $workspacePath 'scripts\windows\Get-TestModels.ps1')
       $testParams = @('test', '--all', '--verbose')
       Invoke-BuildExternal -Context $context -File 'cargo' -Parameters $testParams | Out-Null
     } | Out-Null
@@ -532,10 +531,9 @@ try {
 
   if ($Clean) { Invoke-CleanStep }
 
-  # Models are not tracked; the real-model tests, the bundle, the MSIX and the MSI take them from resources\models.
+  # Models are not tracked; the bundle, the MSIX and the MSI take them from resources\models.
   Invoke-BuildStep -Context $context -StepName 'Fetch Models' -Critical -Script {
     & (Join-Path $workspacePath 'scripts\windows\Get-Models.ps1')
-    & (Join-Path $workspacePath 'scripts\windows\Get-Models.ps1') -Frames
   } | Out-Null
 
   if (-not $SkipBuild) {

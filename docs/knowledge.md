@@ -656,5 +656,6 @@ bridge. The names say what breaks:
 `the_sign_test_is_exact_and_two_sided`, `a_number_of_files_reaches_the_page_without_a_model`,
 `of_two_lines_that_are_as_likely_none_is_marked`, `a_mark_counts_letters_as_dart_does`.
 
-`inside_tests.rs` replays ModelANT's contract on the real model for meaning. It is skipped with a line that says so unless
-`KATAGLYPHIS_LLM_MODELS` names the directory that holds `embeddinggemma_2-cpu`.
+`inside_tests.rs` replays ModelANT's contract on the real model for meaning. The model lies beside `meaning.lock`, or in the
+directory that `KATAGLYPHIS_LLM_MODELS` names. Without it these tests print `SKIP`, or fail under `KATAGLYPHIS_REQUIRE_MODEL=1`,
+as in every lane but riscv64, which does not fetch it.

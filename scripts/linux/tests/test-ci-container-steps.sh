@@ -15,6 +15,9 @@ assert sys.argv[1] == "--lock"
 if sys.argv[2].endswith("resources/models/llm.lock"):
     assert sys.argv[3] == "--extract"
     print("FETCHED-LLM", flush=True)
+elif sys.argv[2].endswith("resources/models/meaning.lock"):
+    assert sys.argv[3] == "--extract"
+    print("FETCHED-MEANING", flush=True)
 elif sys.argv[2].endswith("crates/inference/tests/frames/frames.lock"):
     assert sys.argv[3] == "--extract"
     print("FETCHED-FRAMES", flush=True)
@@ -149,8 +152,9 @@ t_case "genai.rs's GenAI signatures are checked against the header before the te
 t_assert_grep "${work}/out" '^check-genai-signatures: OK, [0-9]+ bound GenAI signatures match'
 t_case "the text contract's language model is fetched and unpacked before the tests"
 t_assert_grep "${work}/out" '^FETCHED-LLM$'
-t_case "the detector's labelled photos are fetched too"
+t_case "the detector's labelled photos and the model for the search by meaning are fetched too"
 t_assert_grep "${work}/out" '^FETCHED-FRAMES$'
+t_assert_grep "${work}/out" '^FETCHED-MEANING$'
 t_case "arguments, including spaces and an empty value, reach the driver"
 t_assert_grep "${work}/out" '^ARG=--package$'
 t_assert_grep "${work}/out" '^ARG=two words$'
@@ -216,6 +220,7 @@ t_assert_grep "${work}/out" '^XVFB$'
 t_assert_grep "${work}/out" '^FETCHED$'
 t_assert_grep "${work}/out" '^FETCHED-LLM$'
 t_assert_grep "${work}/out" '^FETCHED-FRAMES$'
+t_assert_grep "${work}/out" '^FETCHED-MEANING$'
 t_assert_grep "${work}/out" '^DRIVER$'
 t_assert_grep "${work}/out" '^crates/gui .*100.0 % .*floor +39 % +ok$'
 t_case "coverage warns about floor slack over 3 points without failing"
@@ -292,7 +297,8 @@ done
 riscv_target='--locked --target riscv64gc-unknown-linux-gnu'
 contract_name=every_contract_case_decodes_to_its_expected_ids
 (unset KATAGLYPHIS_REQUIRE_MODEL KATAGLYPHIS_REQUIRE_GENAI ORT_MLAS_RISCV_FORCE_SCALAR; run_step riscv64-test 0)
-t_case "riscv64 fetches both locks and keeps every workspace test on RVV with the model required"
+t_case "riscv64 fetches the detector and the language models, not the one for meaning, and keeps every workspace test on RVV with the model required"
+t_assert_no_grep "${work}/out" '^FETCHED-MEANING$'
 t_assert_grep "${work}/rc" '^0$'
 t_assert_grep "${work}/out" '^CROSS-ENV$'
 t_assert_grep "${work}/out" '^FETCHED$'

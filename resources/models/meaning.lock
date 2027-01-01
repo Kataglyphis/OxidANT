@@ -1,4 +1,4 @@
 # The models for the search by meaning that run inside the program (crates/knowledge), never bundled: an app fetches one
 # when a person asks for it. They give points, not answers, so they stand apart from llm.lock. Built and released by ModelANT.
 # sha256                                                          file                         url
-c3cddda788f50d807e1b7fc6d4f9eabecade54823edaef660ba3580d0743a81e  embeddinggemma_2-cpu.tar.xz  https://github.com/Kataglyphis/ModelANT/releases/download/embeddinggemma_2-v1/embeddinggemma_2-cpu.tar.xz
+e5946212a2a40777041a30bc56476fb4c79c4b3721e5a041e364382d702b997a  embeddinggemma_2-cpu.tar.xz  https://github.com/Kataglyphis/ModelANT/releases/download/embeddinggemma_2-v1/embeddinggemma_2-cpu.tar.xz

@@ -5,7 +5,7 @@ Describe 'Get-Models.ps1 leaves -dml rows to -IncludeDirectML' {
   BeforeAll {
     $script:root = Join-Path $TestDrive 'repo'
     $scripts = New-Item -ItemType Directory -Force -Path (Join-Path $root 'scripts/windows')
-    Copy-Item -Path (Join-Path $PSScriptRoot '../*') -Include 'Get-Models.ps1', 'Resolve-BuildModule.ps1' -Destination $scripts
+    Copy-Item -Path (Join-Path $PSScriptRoot '../*') -Include 'Get-Models.ps1', 'Get-TestModels.ps1', 'Resolve-BuildModule.ps1' -Destination $scripts
     $modules = New-Item -ItemType Directory -Force -Path (Join-Path $root 'third_party/ANTfrastructure/windows/scripts/modules')
     $hub = if ($env:ANTFRASTRUCTURE_DIR) { $env:ANTFRASTRUCTURE_DIR } else { Join-Path $PSScriptRoot '../../../third_party/ANTfrastructure' }
     Copy-Item -LiteralPath (Join-Path $hub 'windows/scripts/modules/WindowsDataLock.Common.psm1') -Destination $modules
@@ -46,6 +46,28 @@ Describe 'Get-Models.ps1 leaves -dml rows to -IncludeDirectML' {
       $joined = $args -join ' '
       $args -contains '--extract' -and $args -notcontains '--only' -and $joined -match 'models[\\/]meaning\.lock' -and
         $joined -match '--dest \S*target[\\/]llm-models'
+    }
+  }
+  It 'fetches all four locks for the tests and names the language models and the one for meaning to them' {
+    foreach ($lock in 'resources/models/models.lock', 'resources/models/llm.lock', 'resources/models/meaning.lock', 'crates/inference/tests/frames/frames.lock') {
+      $copy = Join-Path $root $lock
+      New-Item -ItemType Directory -Force -Path (Split-Path -Parent $copy) | Out-Null
+      Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../../../$lock") -Destination $copy
+    }
+    $before = $env:KATAGLYPHIS_LLM_MODELS, $env:KATAGLYPHIS_REQUIRE_MODEL
+    try {
+      $env:KATAGLYPHIS_LLM_MODELS, $env:KATAGLYPHIS_REQUIRE_MODEL = $null, $null
+      & (Join-Path $root 'scripts/windows/Get-TestModels.ps1')
+      $env:KATAGLYPHIS_LLM_MODELS | Should -Match 'target[\\/]llm-models$'
+      $env:KATAGLYPHIS_REQUIRE_MODEL | Should -Be '1'
+    } finally {
+      $env:KATAGLYPHIS_LLM_MODELS, $env:KATAGLYPHIS_REQUIRE_MODEL = $before
+    }
+    Should -Invoke python -Times 4 -Exactly
+    foreach ($lock in 'llm', 'meaning') {
+      Should -Invoke python -Times 1 -Exactly -ParameterFilter {
+        ($args -join ' ') -match "models[\\/]$lock\.lock --dest \S*target[\\/]llm-models" -and $args -notcontains '--only'
+      }
     }
   }
   It 'takes the photos from frames.lock and unpacks them with -Frames' {
