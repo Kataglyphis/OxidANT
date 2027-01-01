@@ -68,13 +68,19 @@ its open work is here.
       serve takes under two seconds, the first one after a start too.
 - [ ] **Your own files: how fast the model for meaning is on other processors** (S, ★★). Its speed was measured on one x64 desktop
       under Windows ([docs/knowledge.md](docs/knowledge.md#the-model-for-meaning-inside-the-program)). The lanes replay its contract
-      and its memory test on Linux x64, Linux ARM64, Windows x64 and Windows ARM64. Next: time `understand` on a Snapdragon and a
+      and its memory test on Linux x64, Linux ARM64, Windows x64 and Windows ARM64. In the app a Snapdragon X made the points of
+      about 9 passages a second and searched in 0.10 to 0.14 s (2027-01-01). Next: time `understand` there alone, and on a
       Raspberry Pi 5. On Linux also replace the model's files during `understand`: where they are mapped, one that gets shorter ends
       the program. Under Windows the job went on. Done when the guide has a row for each.
 - [ ] **Your own files: a folder taken out while points are made stays until the end** (S, ★★). Nobody finds it any more, but
       `waiting` in `crates/knowledge/src/understand.rs` still gives its passages to the model, and its text is erased after the
       job, which may take hours. Next: leave out passages that only removed sources hold, and let the app stop the making of the
       points, erase, and go on. Done when a test removes a source during `understand` and its text is gone before the job ends.
+- [ ] **Your own files: say which word of a question stands in no file** (S, ★★★). Of 11 questions whose answer stands in no file
+      Qwen3-0.6B guessed at 8 on 2027-01-01: "the new bicycle costs 96 euros", from a mail about electricity. As a doubt this rule
+      took back too many right answers ([docs/knowledge.md](docs/knowledge.md#the-line-behind-an-answer-and-the-doubt)). Next: a note
+      beside the answer instead ("bicycle" stands in none of these files), with words alone and with meaning. Done when it stands at
+      most of such guesses and at few right answers, on archives it was not made with.
 - [ ] **Your own files: meaning loses answers about the newest** (S, ★★). Of 31 such questions words alone answer 27 and the model
       inside 25 ([docs/knowledge.md](docs/knowledge.md#the-model-for-meaning-inside-the-program)). Of the two it loses, one
       has the right file at place four instead of one, the other at place one and is misread. Next: see what pushes the first one

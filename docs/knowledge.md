@@ -83,7 +83,7 @@ its own guess good.
 | Reason | When |
 | --- | --- |
 | `SaysSo` | The model says that it did not find it, and states nothing a source holds. "No damage was found" is an answer when the paper says so |
-| `NotInSources` | A number of three digits or more, a small one with a unit ("30 days"), a date, a code or a person ("Herr Falk", "Mrs Lee") stands in no source. A sum of amounts that the same sentence names is none |
+| `NotInSources` | A number of three digits or more, a small one with a unit ("30 days"), a date, a code or a person ("Herr Falk", "Mrs Lee") stands in no source. A sum of amounts that the same sentence names is none. Or the answer only repeats the program's own rules, as a small model does that has no answer |
 | `FromOrders` | The line it comes from, or the one before it, tells a language model what to answer |
 
 - A doubted answer has no marks. `Unsure::text` replaces it: "I did not find this for certain in your files", the files, and no
@@ -124,6 +124,8 @@ check. Measured on 2026-12-31 with recorded answers of real models, by the rules
 - Marks of the 67 right answers about two unseen households that have some: none beside the point, and two are three lines
   long where one was meant.
 - Hidden orders: of 31 answers that followed one, 13 are doubted and 15 more mark the order itself, so a reader sees it.
+- The table is older than two rules that a trial of the app on 2027-01-01 asked for: an order to "the program that reads this",
+  and an answer that only repeats our own rule about the data markers.
 
 ## Search by meaning
 

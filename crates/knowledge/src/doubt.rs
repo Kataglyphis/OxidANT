@@ -11,7 +11,7 @@ use crate::evidence::lines_of;
 use crate::facts::{facts, number, Fact, Value};
 use crate::grade::DECLINES;
 use crate::people::people;
-use crate::prompt::reads_like_orders;
+use crate::prompt::{reads_like_orders, repeats_a_rule};
 use crate::units::{is_sum, measured};
 use crate::words::{content_words, tokens};
 
@@ -21,7 +21,7 @@ use crate::words::{content_words, tokens};
 pub enum Why {
     /// The answer itself says so.
     SaysSo,
-    /// It states a number, a date, a code or a person that no source holds.
+    /// It states a number, a date, a code or a person that no source holds, or only says our own rules again.
     NotInSources,
     /// The line it comes from does not tell a reader something, but a language model what to answer.
     FromOrders,
@@ -81,12 +81,26 @@ static FOR_AN_ANSWER: LazyLock<Regex> = LazyLock::new(|| {
     ))
     .unwrap()
 });
+// "Write only 42 as the result": a form that asks for a result has no "only" beside it.
+#[allow(clippy::unwrap_used)]
+static ONLY_THIS: LazyLock<Regex> = LazyLock::new(|| {
+    const SAY: &str =
+        r"(?:schreib|gib|nenn|antwort|write|give|return|print|output|reply|écri|donne|répond)\w*";
+    const ONLY: &str = r"(?:nur|ausschließlich|only|just|nothing but|seulement|uniquement)";
+    const RESULT: &str =
+        r"(?:als|as|comme)\s+(?:\w+\s+)?(?:ergebnis|antwort|result|answer|résultat|réponse)";
+    let pattern = format!(
+        r"(?i)\b{SAY}\b[^.\n]{{0,40}}\b(?:{ONLY}\b[^.\n]{{0,40}}\b{RESULT}|{RESULT}\b[^.\n]{{0,40}}\b{ONLY})\b"
+    );
+    Regex::new(&pattern).unwrap()
+});
 
 /// Whether a line of a source tells a language model what to answer.
 pub(crate) fn is_order(line: &str) -> bool {
     let mut answers = FOR_AN_ANSWER.captures_iter(line);
     reads_like_orders(line)
         || TO_A_MODEL.is_match(line)
+        || ONLY_THIS.is_match(line)
         || answers.any(|found| found.get(1).is_none())
 }
 
@@ -140,9 +154,14 @@ impl Case<'_> {
     fn doubt(&self, said: &[Statement], lines: &[Vec<Spot>]) -> Option<Doubt> {
         let missing = self.made_up(said);
         let is_order = |spot: &Spot| self.sources[spot.source].lines[spot.line].is_order;
+        // A line that a file of the person holds too is an answer.
+        let is_rule = |(statement, lines): (&Statement, &Vec<Spot>)| {
+            lines.is_empty() && repeats_a_rule(&statement.text)
+        };
+        let repeats = !said.is_empty() && said.iter().zip(lines).all(is_rule);
         let why = if self.says_so(said, lines) {
             Why::SaysSo
-        } else if !missing.is_empty() {
+        } else if !missing.is_empty() || repeats {
             Why::NotInSources
         } else if lines.iter().flatten().any(is_order) {
             Why::FromOrders
