@@ -1,6 +1,8 @@
 //! The editor's inspectors, in the C++ namespace `kataglyphis::oxidant::edits`: what of a loaded scene can be edited,
 //! the edits, and what the engine draws with them, all `kataglyphis_assets::edits`'.
 
+use std::ops::RangeInclusive;
+
 use kataglyphis_assets::edits::{self as core, Control, LightFactors, LightValues, MaterialValues};
 use kataglyphis_assets::flat::FlatMaterial;
 use kataglyphis_assets::scene::CpuLightKind;
@@ -366,15 +368,20 @@ impl SceneEdits {
     }
 }
 
-fn shown<V: Copy>(row: &core::EditRow<V>, values: &V) -> ffi::EditRow {
-    let (is_color, range, decimals, suffix) = match &row.control {
+/// Whether it is a color, then the range, decimals and suffix. Not in `shown`: coverage counts a generic function's pattern lines.
+fn parts(control: &Control) -> (bool, RangeInclusive<f32>, usize, &'static str) {
+    match control {
+        Control::Color => (true, 0.0..=1.0, 0, ""),
         Control::Slider {
             range,
             decimals,
             suffix,
         } => (false, range.clone(), *decimals, *suffix),
-        Control::Color => (true, 0.0..=1.0, 0, ""),
-    };
+    }
+}
+
+fn shown<V: Copy>(row: &core::EditRow<V>, values: &V) -> ffi::EditRow {
+    let (is_color, range, decimals, suffix) = parts(&row.control);
     ffi::EditRow {
         label: row.label.to_owned(),
         tooltip: row.tooltip.unwrap_or_default().to_owned(),
