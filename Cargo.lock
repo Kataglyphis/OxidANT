@@ -5936,6 +5936,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sysinfo 0.40.5",
  "tempfile",
  "tokenizers 1.0.1",
  "unicode-normalization",
@@ -6022,6 +6023,7 @@ dependencies = [
  "libloading 0.9.1",
  "log",
  "ort",
+ "sysinfo 0.40.5",
 ]
 
 [[package]]

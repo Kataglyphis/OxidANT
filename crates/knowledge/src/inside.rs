@@ -256,7 +256,13 @@ pub(crate) struct Model {
     recipe: &'static Recipe,
     tokenizer: Tokenizer,
     session: ModelSession,
+    /// Held for a text of more than [`LARGE`] tokens.
+    one_large: Mutex<()>,
 }
+
+/// A text takes memory with the square of its tokens. Ordinary stretches have up to 800; one without words, as a PDF with
+/// broken fonts gives it, has 5,000 and takes 2.5 GB. So such texts go one at a time and give their memory back.
+const LARGE: usize = 1_024;
 
 /// Every thread that asks computes its own text, so ONNX Runtime needs no threads. The texts differ in length, so a plan
 /// for the memory of one fits no other.
@@ -271,7 +277,7 @@ const SETTINGS: Settings = Settings {
 
 impl Model {
     pub(crate) fn load(recipe: &'static Recipe, folder: &Path) -> Result<Self, TextError> {
-        // First: ONNX Runtime maps the numbers into memory, and a file that is too short would end the program.
+        // First: ONNX Runtime may map the numbers into memory, and then a file that is too short would end the program.
         for part in recipe.parts {
             has_its_length(folder, part)?;
         }
@@ -288,6 +294,7 @@ impl Model {
                 recipe,
                 tokenizer: tokenizer?,
                 session: session?,
+                one_large: Mutex::default(),
             })
         })
     }
@@ -315,7 +322,16 @@ impl Points for Model {
             shape: &shape,
         };
         let failed = |why: String| TextError::GenerationFailed(why);
-        let outputs = self.session.run(&[input(IDS, &ids), input(MASK, &mask)]);
+        let inputs = [input(IDS, &ids), input(MASK, &mask)];
+        let outputs = if ids.len() > LARGE {
+            let _alone = self
+                .one_large
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            self.session.run_large(&inputs)
+        } else {
+            self.session.run(&inputs)
+        };
         let outputs = outputs.map_err(|e| failed(format!("{e:?}")))?;
         let names = self.session.output_names();
         let at = names.iter().position(|name| name == POINT);

@@ -309,6 +309,20 @@ impl ModelSession {
 
     /// Runs the model on `inputs`, all of one type and borrowed, never copied, and returns every output.
     pub fn run<T: Number>(&self, inputs: &[Input<T>]) -> Result<Outputs, RunError> {
+        self.run_and(inputs, false)
+    }
+
+    /// [`Self::run`] for an input much larger than the usual ones: what the run took of the processor's memory goes back to
+    /// the system, which a session else keeps until it is dropped. The next run takes its memory anew.
+    pub fn run_large<T: Number>(&self, inputs: &[Input<T>]) -> Result<Outputs, RunError> {
+        self.run_and(inputs, true)
+    }
+
+    fn run_and<T: Number>(
+        &self,
+        inputs: &[Input<T>],
+        gives_back: bool,
+    ) -> Result<Outputs, RunError> {
         let mut tensors = Vec::with_capacity(inputs.len());
         for input in inputs {
             let elements = input
@@ -325,8 +339,8 @@ impl ModelSession {
         let _alone = runs_one_by_one(self.device)
             .then(|| self.alone.lock().unwrap_or_else(PoisonError::into_inner));
         let started = Instant::now();
-        let values =
-            run_shared(&self.session, &tensors).map_err(|why| RunError::Run(why.to_string()))?;
+        let values = run_shared(&self.session, &tensors, gives_back)
+            .map_err(|why| RunError::Run(why.to_string()))?;
         let took = started.elapsed();
         if values
             .iter()

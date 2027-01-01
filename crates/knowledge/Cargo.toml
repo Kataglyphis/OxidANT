@@ -38,6 +38,8 @@ windows-sys = { version = "0.101", features = ["Win32_System_Power", "Win32_Syst
 libc = "0.2"
 
 [dev-dependencies]
+# What the model for meaning keeps of the computer's memory.
+sysinfo = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

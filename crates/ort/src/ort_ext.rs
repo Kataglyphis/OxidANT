@@ -7,7 +7,7 @@ use std::ptr::NonNull;
 
 use anyhow::{bail, Context, Result};
 use ort::ep::ArbitrarilyConfigurableExecutionProvider;
-use ort::session::Session;
+use ort::session::{RunOptions, Session};
 use ort::value::{DynValue, PrimitiveTensorElementType, TensorRef};
 use ort::AsPointer;
 
@@ -122,10 +122,12 @@ impl Provider for Dnnl {
 }
 
 /// Every output of one run, without `Session::run`'s exclusive borrow: ONNX Runtime documents `Run` as safe from several
-/// threads, and the C++ engine ran it so on every provider but DirectML, for which the caller holds a lock.
+/// threads, and the C++ engine ran it so on every provider but DirectML, for which the caller holds a lock. `gives_back`
+/// frees what the session keeps of its memory on the processor for the next run.
 pub(crate) fn run_shared<T: PrimitiveTensorElementType + Debug>(
     session: &Session,
     inputs: &[(&str, TensorRef<'_, T>)],
+    gives_back: bool,
 ) -> ort::Result<Vec<DynValue>> {
     let c_names = |names: Vec<&str>| -> ort::Result<Vec<CString>> {
         names
@@ -141,11 +143,15 @@ pub(crate) fn run_shared<T: PrimitiveTensorElementType + Debug>(
     let (input_pointers, output_pointers) = (pointers(&input_names), pointers(&output_names));
     let tensors: Vec<_> = inputs.iter().map(|(_, tensor)| tensor.ptr()).collect();
     let mut outputs = vec![std::ptr::null_mut(); output_names.len()];
-    // SAFETY: the session, the names and the tensors outlive the call, and each array is as long as the count beside it.
+    let mut options = RunOptions::new()?;
+    if gives_back {
+        options.set("memory.enable_memory_arena_shrinkage", "cpu:0")?;
+    }
+    // SAFETY: the session, the options, the names and the tensors outlive the call, and each array is as long as the count beside it.
     let status = unsafe {
         (ort::api().Run)(
             session.ptr().cast_mut(),
-            std::ptr::null(),
+            options.ptr(),
             input_pointers.as_ptr(),
             tensors.as_ptr(),
             tensors.len(),

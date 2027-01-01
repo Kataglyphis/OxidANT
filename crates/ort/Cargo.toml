@@ -24,5 +24,9 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 ort = { workspace = true, features = ["directml"] }
 
+[dev-dependencies]
+# What a session keeps of the computer's memory.
+sysinfo = { workspace = true }
+
 [lints]
 workspace = true
