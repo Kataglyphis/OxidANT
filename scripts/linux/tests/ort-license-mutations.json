@@ -681,6 +681,14 @@
   "why": "A failed rustdoc build fails the logging step."
  },
  {
+  "id": "consumer.oxidant-cache-report-status",
+  "target": "scripts/linux/ci-container-steps.sh",
+  "find": "    exit \"${rc}\"\nfi\n# A full disk",
+  "replace": "    exit 0\nfi\n# A full disk",
+  "test": "bash scripts/linux/tests/test-ci-container-steps.sh",
+  "why": "The compiler cache report after a step must keep a red step red."
+ },
+ {
   "id": "consumer.oxidant-backend-parity-wired",
   "target": "scripts/linux/ci-container-steps.sh",
   "find": "exec bash \"${SCRIPT_DIR}/check-backend-parity.sh\"",

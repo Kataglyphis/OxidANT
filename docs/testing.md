@@ -363,7 +363,7 @@ wasm32 (release, `wasm-bindgen --target web` pinned to `Cargo.lock`) and runs
    runs the same cases through the same exports on the host. Tensors, mappings and detections compare by their
    bits, refusals by kind and text, the class names by their hash. One difference fails the step.
 
-Both Linux lanes run it right after `fmt-clippy`. It needs `node`, which the image has, and installs the
+Both Linux lanes run it after the tests. It needs `node`, which the image has, and installs the
 pinned `wasm-bindgen-cli` into `CARGO_HOME` when it is missing. `cargo test -p kataglyphis_vision_core_web`
 checks the exports against `vision_core` on the host, and the class names against `kataglyphis_core::coco::NAMES`.
 
@@ -485,7 +485,7 @@ The Linux lanes' *Run benchmarks* step (`ci-container-steps.sh bench`) fetches t
 `[[bench]]` targets: `cargo bench --workspace --locked --bench '*'`, since `--benches` also runs every library's
 unit tests. It runs in the *Benchmarks* job, on its own runner with its own sccache key (`<arch>-bench`). The
 bench profile builds every dependency with `panic=unwind`, unlike the release build's `abort`, and the build
-job's 1.5 GB cache evicted those entries. The hub's `bench-history` action then puts the table in the run's
+job's cache evicted those entries. The hub's `bench-history` action then puts the table in the run's
 summary, each mean against the median of the default branch's last 20 runs on that arch. Its keys are
 `criterion-x64` and `criterion-arm64` (artifacts `bench-history-criterion-<arch>`, kept 90 days). More than
 25 % slower warns. A gated mean that doubles fails the lane once 3 earlier runs exist, and such a run is

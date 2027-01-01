@@ -17,17 +17,13 @@ tokens are the hub's [branch-and-release-strategy.md](../third_party/ANTfrastruc
 | `release.yml` | By hand on `develop`: a release candidate. Every push to `main`: `v<version>` from it, or every lane first |
 | `retry-disk-refusal.yml` | Re-runs one job refused for runner disk; never `On request`, `release.yml` or a GPU candidate lane |
 | `docs.yml` | The docs site: the README, the guides and rustdoc |
-| `lint-gates.yml` | The hub's lint gates, PowerShell lint, script suites and generated-artifact checks |
-| `powershell-quality.yml` | PowerShell complexity, strict on every push and PR |
-| `python-static.yml` | Strict Ruff and ty |
+| `lint-gates.yml` | One job for the hub's lint gates, the script suites, Python, PowerShell, the lockfile audit, the Renovate entry point and the submodule pins; one for the generated-artifact checks |
 | `python-refactor.yml` | On-demand refactor preview; uploads a patch and publishes nothing |
 | `code-quality-report.yml` | `quality-report.sh`, nightly, on a push to `main` and by hand |
-| `security-audit.yml` | The hub's lockfile audit over `Cargo.lock` |
+| `security-audit.yml` | Mondays and by hand: every finding of the lockfile audit over `Cargo.lock` |
 | `ort-license-mutations.yml` | The package-license and ORT mutation recipes in the image, nightly, on a push to `main` and by hand |
 | `rust-mutants.yml` | Sundays and by hand: the `cargo mutants` groups of [testing.md](testing.md#coverage-and-mutation-testing), nothing gated |
 | `settings-sweep.yml` | Sundays and by hand: the renderer's all-maximum settings sweep on lavapipe |
-| `renovate-entrypoint.yml` | Checks the Renovate wrapper and config; runs no upgrade |
-| `submodule-pins.yml` | The hub's pin suite when a gitlink moves |
 | `linux-gpu-candidates.yml`, `windows-gpu-candidates.yml` | By hand, on `[ci gpu]` and for a release: the GPU packages, unverified ([packaging.md](packaging.md#gpu-package-candidates)) |
 | `gpu-receipt.yml` | Files the receipt of a check on the owner's GPU ([packaging.md](packaging.md#from-a-candidate-to-a-release)) |
 
@@ -38,7 +34,9 @@ CI runs in the family's three tiers
 Runner slots are what is scarce, so a PR gets the cheap signal and the heavy work runs once a night.
 
 - Tier 1, every PR and every push to `develop`. The gates, and one Linux x64 build: the ORT check,
-  the debug build, cargo audit and deny, fmt and clippy, the [quick tests](../third_party/ANTfrastructure/docs/quick-and-full-tests.md) and the three wasm parity checks.
+  the debug build, cargo audit and deny, the [quick tests](../third_party/ANTfrastructure/docs/quick-and-full-tests.md) and the three wasm parity checks.
+  Fmt and clippy, the Windows target's included, run beside it in the job `lint`.
+  Your own machine can run both first, and GitHub then skips them ([the build on your machine](#the-build-on-your-machine)).
   `scripts/nightly-tests.txt` names the slow tests that wait for the night.
   It and the riscv64 lane build with line tables only and no incremental caches: full debug info filled the runner's disk.
   The `docs.yml` PR run builds the guides without rustdoc. `reusable-linux.yml` takes `full: false` for this.
@@ -52,11 +50,23 @@ Runner slots are what is scarce, so a PR gets the cheap signal and the heavy wor
 
 `rust-mutants.yml`, `settings-sweep.yml`, both arm64 lanes and the riscv64 lane run every Sunday.
 
+## The build on your machine
+
+`prove-lane.sh` runs the pull request's Linux x64 jobs in the CI image and signs a receipt. GitHub finds the receipt and
+skips both jobs. On a busy machine it starts nothing, and GitHub builds as usual
+([hub lane-receipts.md](../third_party/ANTfrastructure/docs/lane-receipts.md)):
+
+```bash
+git merge origin/develop
+bash third_party/ANTfrastructure/linux/scripts/prove-lane.sh --push
+git push
+```
+
 ## Lanes
 
-**Security audit lane.** `.github/workflows/security-audit.yml` calls the hub's reusable `security-audit.yml` on push, pull request, Mondays and dispatch. It scans `Cargo.lock` with the hub-pinned osv-scanner, records `cargo_security_checks.sh` for each `Cargo.lock`, fails a push or PR that adds a HIGH or CRITICAL advisory absent from the base commit, lists every finding on the weekly and dispatched runs, and uploads `security-audit.json`. `osv-scanner.toml` lists the advisories the owner accepted, each with its reason; the reports leave them out. Locally: `bash third_party/ANTfrastructure/linux/scripts/security-audit.sh`. The lint gates enforce the hub's `sha-pin` workflow convention (`workflow-conventions` in `quality-report.toml`): every third-party `uses:` names a 40-hex commit SHA.
+**Security audit.** `lint-gates.yml` runs it on push and pull request, `security-audit.yml` on Mondays and by hand. It scans `Cargo.lock` with the hub-pinned osv-scanner, records `cargo_security_checks.sh` for each `Cargo.lock`, fails a push or PR that adds a HIGH or CRITICAL advisory absent from the base commit, lists every finding on the weekly and dispatched runs, and uploads `security-audit.json`. `osv-scanner.toml` lists the advisories the owner accepted, each with its reason; the reports leave them out. Locally: `bash third_party/ANTfrastructure/linux/scripts/security-audit.sh`. The lint gates enforce the hub's `sha-pin` workflow convention (`workflow-conventions` in `quality-report.toml`): every third-party `uses:` names a 40-hex commit SHA.
 
-**Python static analysis is strict.** `.github/workflows/python-static.yml` calls the hub's reusable `python-static.yml` with `strict: true` on push, PR and dispatch: one Ruff finding or ty diagnostic in a tracked `.py` file fails the lane. Locally: `bash third_party/ANTfrastructure/linux/scripts/python-static.sh --root "$PWD" --strict`. Fix a finding in the code; never add a suppression, and give a script with a shebang the executable mode.
+**Python static analysis is strict.** `lint-gates.yml` passes `python-static: strict`: one Ruff finding or ty diagnostic in a tracked `.py` file fails the lane. Locally: `bash third_party/ANTfrastructure/linux/scripts/python-static.sh --root "$PWD" --strict`. Fix a finding in the code; never add a suppression, and give a script with a shebang the executable mode.
 
 A GPU package stays unverified until a release promotes it. Its upload belongs to one attempt of one run and is never overwritten. The promotion wants two receipts for exactly these bytes, from a clean host and from the owner's GPU ([packaging.md](packaging.md#from-a-candidate-to-a-release)).
 
@@ -66,10 +76,8 @@ workflows; the fourth runs its suite for tracked artifacts and this repo's own P
 
 | Lane (display name) | Workflow | Runs when | Image and runner |
 | --- | --- | --- | --- |
-| Lint gates | `lint-gates.yml` (job `lint-gates`) | every push/PR to `main`/`develop` | none — the hub's reusable `lint-gates.yml` with the flags of `quality-report.toml`'s `[lint-gates]` table; the same aggregator `bash scripts/linux/run-lint-gates.sh` runs locally. Then `bash scripts/linux/pre-push-checks.sh --lane` (`script-suites: true`): every suite in a `tests/` folder below `scripts/`, those of the GPU-candidate scripts among them |
-| Lint gates | `lint-gates.yml` (job `powershell-lint`) | same | none — the hub's reusable `python-ci-windows.yml` with `build-python-package: false`, `lint-powershell: true`, `lint-path: scripts`, and no `secrets:` block; `Invoke-Lint.ps1 -Path scripts -FailOnAnalyzer` on `windows-2025` |
+| Lint gates | `lint-gates.yml` (job `lint-gates`) | every push/PR to `main`/`develop` | none — the hub's reusable `lint-gates.yml` with the flags of `quality-report.toml`'s `[lint-gates]` table; the same aggregator `bash scripts/linux/run-lint-gates.sh` runs locally. Then `bash scripts/linux/pre-push-checks.sh --lane` (`script-suites: true`): every suite in a `tests/` folder below `scripts/`, those of the GPU-candidate scripts among them. Last the small checks: Python, PowerShell, the lockfile audit, the Renovate entry point and the submodule pins |
 | Lint gates | `lint-gates.yml` (job `generated-artifacts`) | same | none — the hub's `third_party/ANTfrastructure/shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1`, then every suite in `scripts/windows/tests/`, both under the hub's `PESTER_VERSION` on `windows-2025` |
-| Submodule pins | `submodule-pins.yml` | push/PR to `main`/`develop` touching `.gitmodules`, `third_party/**` or itself | none — the hub's reusable `submodule-pins.yml` (`Submodule.Pins.Tests.ps1`, Pester 3.4.0, `windows-2025`) |
 | Linux x64 · build + test | `linux-x64.yml` → `reusable-linux.yml` | tier 1 on every push to `develop` and PR; the full lane nightly, by `workflow_dispatch` and on `main` through `release.yml` | family Linux CI image, inherited; `ubuntu-26.04` |
 | Linux arm64 · build + test | `linux-arm64.yml` → `reusable-linux.yml` | on request: `[ci arm64]` or `[ci linux]` in a commit message (`on-request.yml`), or `workflow_dispatch` | same image (a multi-arch index); native `ubuntu-26.04-arm`, no QEMU |
 | Linux riscv64 · cross build + test | `linux-riscv64.yml` → the hub's reusable `container-ci-riscv64.yml` | on request (`[ci riscv64]`, `[ci linux]`), and the weekly GPU run | family Linux CI image (amd64) on `ubuntu-26.04`, plus a sysroot exported from the image's riscv64 child; the tests run under QEMU |
@@ -95,7 +103,8 @@ under *On request*.
 `gh workflow run release.yml --ref develop -f candidate=true` built for the same commit
 ([how](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/release-build-once.md)). Without one, every lane runs first, the web demo included. It has the Linux packages for both arches (each flatpak named for its arch), the Windows MSI, MSIX
 and portable zip for x64 and arm64, and the promoted GPU packages. A `SHA256SUMS` and the version's
-`## [<version>]` CHANGELOG section go with them. The version check and the release job are the hub's
+`## [<version>]` CHANGELOG section go with them;
+[`changelog_entries.py join`](../third_party/ANTfrastructure/docs/changelog-entries.md#join-them) writes that section. The version check and the release job are the hub's
 [`release-publish.yml`](../third_party/ANTfrastructure/docs/branch-and-release-strategy.md#the-reusable-release-workflow),
 whose collector picks the files by the `collect:` options in `release.yml`. The version lives in `Cargo.toml`'s `[workspace.package]` alone. `gh workflow run release.yml --ref develop -f
 dry-run=true` is the full round a merge needs, and publishes nothing.
@@ -234,14 +243,12 @@ actions' default, which `verify_ci_image_refs.py` grades against `versions.env` 
 ANTfrastructure's own build (check A); check D fails this repo's lint gate if the
 reference is re-typed into a workflow, a script, or a comment.
 
-**PowerShell is graded too, with the analyzer enforcing.** The job calls the hub's `python-ci-windows.yml` with `build-python-package: false`, so it runs the family's PowerShell lint without a Python package build. `Invoke-Lint.ps1` makes two passes: a parse + AST-trap gate that is always fatal, and PSScriptAnalyzer, which `-FailOnAnalyzer` makes fatal too: this tree has no analyzer finding, so a new one fails the job. `-Path scripts` is walked recursively, and the hub's `PSScriptAnalyzerSettings.psd1` is resolved against the *script's* own location: the ruleset is consumed by reference and nothing is copied in here.
+**PowerShell is graded too, with the analyzer enforcing.** The input `powershell-path: scripts` of the hub's `lint-gates.yml` runs the family's PowerShell lint, on Linux. `Invoke-Lint.ps1` makes two passes: a parse + AST-trap gate that is always fatal, and PSScriptAnalyzer, which `-FailOnAnalyzer` makes fatal too: this tree has no analyzer finding, so a new one fails the job. `-Path scripts` is walked recursively, and the hub's `PSScriptAnalyzerSettings.psd1` is resolved against the *script's* own location: the ruleset is consumed by reference and nothing is copied in here.
 
-**PowerShell complexity is strict on every push and PR.** `powershell-quality.yml` calls the
-hub's reusable scanner over `scripts` with `strict: true`, uploads JSON from ignored `logs/`, and
-keeps parser and analyzer failures fatal. A unit over 15 cyclomatic, 5 nesting or 80 function lines
+**PowerShell complexity is strict on every push and PR.** The same input runs the hub's scanner over
+`scripts` and keeps parser and analyzer failures fatal. A unit over 15 cyclomatic, 5 nesting or 80 function lines
 fails the job, with no exception list: `Build-Windows.ps1` runs each build step from a named
-function for that reason. Split code into functions; never raise a limit. A manual dispatch without
-`strict` only measures.
+function for that reason. Split code into functions; never raise a limit.
 
 **Nothing generated may be tracked.** The hub's `third_party/ANTfrastructure/shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1` runs `Get-TrackedIgnoredFile` and `Get-TrackedGeneratedArtifact` over this root; only the generated-output pathspecs are local, one per line in `scripts/windows/generated-artifacts.txt`. Locally, from the repo root: `Invoke-Pester -Path third_party/ANTfrastructure/shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1`. A `.gitignore` rule stops a file from being *added* and does nothing once a path is in the index: untrack it with `git rm --cached`. Mind the pathspec form: `'**/__pycache__/*'` matches, `'**/__pycache__/'` matches **nothing**, and the suite refuses it.
 
@@ -302,8 +309,12 @@ half, `bash scripts/linux/ci-container-steps.sh riscv64-test`, runs `cargo test 
 - **The arm64 lane runs natively on `ubuntu-26.04-arm`**, on request; `:latest` is a multi-arch index.
 - **Linux artifacts are named by `VERSION`, not by `github.ref_name`.** On a pull request the ref name is `<number>/merge`, `upload-artifact` refuses a `/` in a name, so a `/` in the name fails *Upload all artifacts* with the build, tests and package green.
 - **Every container step of the Linux lanes is one named step of `scripts/linux/ci-container-steps.sh`**; `reusable-linux.yml` runs exactly `bash scripts/linux/ci-container-steps.sh <step>`, so reproduce one the same way inside the image. Packaging is the exception: `scripts/linux/package-linux.sh`, run `--privileged` for flatpak-builder.
-- The x64 lane runs the Windows type check on every push, as one step after fmt-clippy. It installs nothing,
+- The x64 lane runs the Windows type check on every push, after fmt-clippy in the job `lint`. It installs nothing,
   and the arm64 lane skips it.
+- `lint` keeps its own compiler cache, `<arch>-lint`: clippy's objects are of no use to the build job, and the two
+  together outgrow one cache. Every container step ends with its cache counts, and a line that says
+  `cache full` means the cap is too small for that job. The `size` input of `.github/actions/cargo-cache` sets it, and the
+  build job takes 2500M.
 - The docs site is `docs.yml`'s, not a lane's. The nightly run checks it after a red lane too, and then does not publish it. How the
   site is built and checked: the hub's [docs sites](../third_party/ANTfrastructure/docs/docs-sites.md). Two rules
   are this repository's:

@@ -56,7 +56,9 @@ each topic to its owning page. When this file contradicts the hub, the hub wins.
   exception: the lanes read `versions.env` through the hub's actions at `@develop`.
 - Read `RUST_VERSION`, `CARGO_AUDIT_VERSION` and `CARGO_DENY_VERSION` from the hub's `versions.env`; never
   copy them. Write no CI image reference: `verify_ci_image_refs.py` fails one.
-- `submodule-pins.yml` runs the hub's `Submodule.Pins.Tests.ps1` when a gitlink moves.
+- `lint-gates.yml` runs the hub's `Submodule.Pins.Tests.ps1`.
+- A change adds a file to `changelog.d/` and leaves `CHANGELOG.md` alone
+  ([how](third_party/ANTfrastructure/docs/changelog-entries.md)).
 - Move `third_party/ModelANT` with the contract it carries; keep it aligned with the C++ consumers.
 
 A rename, a `[lib] name` change or a bridge file change goes into every consumer in the same change
@@ -142,9 +144,9 @@ For a CI-image row, prefix the command with `bash scripts/linux/run-in-container
 - Workflows, each described in [docs/ci.md](docs/ci.md#workflows): `linux-x64.yml`, `linux-arm64.yml`,
   `linux-riscv64.yml`, `reusable-linux.yml`, `windows-x64.yml`, `windows-arm64-cross.yml`, `on-request.yml`,
   `web-browser.yml`, `release.yml`, `retry-disk-refusal.yml`, `docs.yml`, `lint-gates.yml`,
-  `powershell-quality.yml`, `python-static.yml`, `python-refactor.yml`, `code-quality-report.yml`,
+  `python-refactor.yml`, `code-quality-report.yml`,
   `security-audit.yml`, `ort-license-mutations.yml`, `rust-mutants.yml`, `settings-sweep.yml`,
-  `renovate-entrypoint.yml`, `submodule-pins.yml`, `linux-gpu-candidates.yml`, `windows-gpu-candidates.yml`,
+  `linux-gpu-candidates.yml`, `windows-gpu-candidates.yml`,
   `gpu-receipt.yml`. Also `nightly.yml` and `codeql.yml`.
 
 ## 6. Docs owned by this repo

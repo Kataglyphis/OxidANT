@@ -14,6 +14,10 @@ inputs:
       check that the output is not empty, so a red build saves what it compiled.
     required: false
     default: ''
+  size:
+    description: 'The most sccache may keep. Below what one run writes, it evicts every entry before the next run reads it.'
+    required: false
+    default: '1500M'
 
 outputs:
   docker-args:
@@ -36,7 +40,7 @@ runs:
         mounts: 'cargo-home:/tmp/cargo-home sccache:/var/cache/sccache'
         env: >-
           CARGO_HOME=/tmp/cargo-home
-          SCCACHE_CACHE_SIZE=1500M
+          SCCACHE_CACHE_SIZE=${{ inputs.size }}
           RUSTC_WRAPPER=/workspace/third_party/ANTfrastructure/linux/scripts/01-core/sccache-launcher.sh
 
     # registry/src and git checkouts re-extract from registry/cache in seconds, so they stay out of the archive.

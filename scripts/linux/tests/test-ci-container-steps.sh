@@ -116,6 +116,8 @@ pathlib.Path(sys.argv[2]).write_text("\n".join(declared) + "\n", encoding="utf-8
 PY
 export KATAGLYPHIS_GENAI_HEADER="${work}/ort_genai_c.h"
 
+# The image sets it, and only the cache report cases want it.
+unset RUSTC_WRAPPER
 run_step() {
     local step="$1" driver_rc="$2" rc=0
     shift 2
@@ -253,6 +255,34 @@ t_assert_grep "${work}/logs/code-quality/rustdoc.txt" '^DOCCOLOR=never$'
 CI_DOC_RC=9 run_step rustdoc-log 0
 t_case "a failed rustdoc build fails the logging step"
 t_assert_grep "${work}/rc" '^9$'
+
+mkdir -p "${work}/hub/linux/scripts/01-core"
+for lib in compiler-cache.sh compiler-cache-utils.sh; do
+    cp "$(antfrastructure_path "linux/scripts/01-core/${lib}")" "${work}/hub/linux/scripts/01-core/"
+done
+cat > "${work}/bin/sccache" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+    '--show-stats --stats-format json') printf '{"cache_size":1000,"max_cache_size":1000}\n' ;;
+    --show-stats) printf 'Compile requests                    40\nCache hits                           4\n' ;;
+    *) exit 95 ;;
+esac
+SH
+chmod +x "${work}/bin/sccache"
+RUSTC_WRAPPER=launcher run_step rustdoc-log 0
+t_case "a step behind the compiler cache prints its hits, and says when a full cache served too few"
+t_assert_grep "${work}/rc" '^0$'
+t_assert_grep "${work}/out" '^compiler cache after rustdoc-log:$'
+t_assert_grep "${work}/out" '^Cache hits +4$'
+t_assert_grep "${work}/out" 'WARNING: sccache: cache full .* with 4 hits in 40 compile requests'
+RUSTC_WRAPPER=launcher CI_DOC_RC=9 run_step rustdoc-log 0
+t_case "the cache report keeps a red step red"
+t_assert_grep "${work}/rc" '^9$'
+t_assert_grep "${work}/out" '^compiler cache after rustdoc-log:$'
+run_step rustdoc-log 0
+t_case "a step without the cache prints no report"
+t_assert_no_grep "${work}/out" '^compiler cache after'
+
 riscv_target='--locked --target riscv64gc-unknown-linux-gnu'
 contract_name=every_contract_case_decodes_to_its_expected_ids
 (unset KATAGLYPHIS_REQUIRE_MODEL KATAGLYPHIS_REQUIRE_GENAI ORT_MLAS_RISCV_FORCE_SCALAR; run_step riscv64-test 0)
