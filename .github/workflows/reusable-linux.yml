@@ -45,6 +45,8 @@ env:
     -e CARGO_TERM_COLOR=always -e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_DEV_DEBUG=line-tables-only
   # One build job compiles 1213 crates, about 2 GB; at 1500M only the last 935 stayed and no run had a hit (run 53008328870).
   CARGO_CACHE_SIZE: 2500M
+  # For what a pull request never compiles: its 1543 objects pushed the build's own out of the cache each night (run 53069058634).
+  NO_COMPILER_CACHE: -e RUSTC_WRAPPER=
 
 jobs:
   build:
@@ -143,7 +145,7 @@ jobs:
         if: inputs.full
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }} ${{ env.NO_COMPILER_CACHE }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh rustdoc-log'
 
       # Tests and docs fill the 145 GB runner; the release build reads none of them, and ostree wants 3 % free (run 46140341300).
@@ -158,7 +160,7 @@ jobs:
         if: inputs.full
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }} ${{ env.NO_COMPILER_CACHE }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh release'
 
       # --privileged: flatpak-builder runs its build under bubblewrap. The CLI travels with its GStreamer, ORT, model and glibc.
@@ -293,12 +295,11 @@ jobs:
         uses: ./.github/actions/cargo-cache
         with:
           key: ${{ inputs.arch }}-cargo
-          size: ${{ env.CARGO_CACHE_SIZE }}
 
       - name: Run coverage
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }} ${{ env.NO_COMPILER_CACHE }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh coverage'
 
       - name: Upload the coverage reports

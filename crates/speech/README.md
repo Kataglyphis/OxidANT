@@ -8,7 +8,8 @@ and prints the text. The crate downloads nothing, and no GPU is used.
 
 Three files of the official [`openai/whisper-base`](https://huggingface.co/openai/whisper-base)
 repository, kept in one directory: `${XDG_CACHE_HOME:-$HOME/.cache}/kataglyphis/whisper/base`
-by default. `STT_MODEL_DIR` or `--model-dir` points at another directory.
+by default, and `%LOCALAPPDATA%\kataglyphis\whisper\base` on a Windows PC that sets neither variable.
+`STT_MODEL_DIR` or `--model-dir` points at another directory.
 
 | File | Size | Checked against |
 | --- | --- | --- |

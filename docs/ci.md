@@ -314,7 +314,8 @@ half, `bash scripts/linux/ci-container-steps.sh riscv64-test`, runs `cargo test 
 - `lint` keeps its own compiler cache, `<arch>-lint`: clippy's objects are of no use to the build job, and the two
   together outgrow one cache. Every container step ends with its cache counts, and a line that says
   `cache full` means the cap is too small for that job. The `size` input of `.github/actions/cargo-cache` sets it, and the
-  build job takes 2500M.
+  build job takes 2500M. The rustdoc log, the release build and coverage compile without the cache
+  (`NO_COMPILER_CACHE`). No pull request reads their objects. They would push out the ones it reads.
 - The docs site is `docs.yml`'s, not a lane's. The nightly run checks it after a red lane too, and then does not publish it. How the
   site is built and checked: the hub's [docs sites](../third_party/ANTfrastructure/docs/docs-sites.md). Two rules
   are this repository's:
