@@ -6,6 +6,9 @@ BeforeAll {
   $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script:source).Path, [ref]$null, [ref]$null)
   $assignment = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and "$($node.Left)" -eq '$onWarp' }, $true)
   $script:onWarp = @($assignment.Right.FindAll({ param($node) $node -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true).Value)
+  $tables = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and "$($node.Left)" -in '$longOnWarp', '$longOnLavapipe' }, $true)
+  $script:long = @{}
+  foreach ($table in $tables) { $script:long["$($table.Left)"] = $table.Right.Expression.SafeGetValue() }
 
   function New-HostTestFixture([string[]]$Program) {
     $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
@@ -87,6 +90,17 @@ Describe 'The renderer tests of the Windows x64 host' {
     foreach ($backend in 'dx12', 'vulkan') { ($split[$backend] | Sort-Object) -join "`n" | Should -Be (($whole[$backend] | Sort-Object) -join "`n") }
   }
 
+  It 'gives the four longest programs to four different parts, wherever they stand in the list' {
+    $longest = @($script:long['$longOnLavapipe'].GetEnumerator() | Sort-Object -Descending Value | Select-Object -First 4 -ExpandProperty Key)
+    # Three short ones after each long one: counted off by position, one part would get all four.
+    $program = foreach ($name in $longest) { $name; 1..3 | ForEach-Object { "short_${name}_$_" } }
+    $root = New-HostTestFixture -Program ($program + $script:onWarp)
+    foreach ($part in 0..3) {
+      Invoke-Fixture $root @{ Part = $part; Parts = 4 }
+      @((Get-Call $root 'vulkan').entries | Where-Object { $_.exe -match "\\($($longest -join '|'))-" }).Count | Should -Be 1
+    }
+  }
+
   It 'refuses a part that does not exist, before any test runs' {
     $root = New-HostTestFixture -Program ($script:onWarp + 'glass_shadows')
     { Invoke-Fixture $root @{ Part = 3; Parts = 3 } } | Should -Throw 'Part 3 of 3 does not exist*'
@@ -94,8 +108,13 @@ Describe 'The renderer tests of the Windows x64 host' {
   }
 
   It 'lists only programs that this repository has' {
-    foreach ($name in $script:onWarp) {
-      Test-Path -LiteralPath (Join-Path $PSScriptRoot "..\..\..\crates\webgpu_renderer\tests\$name.rs") -PathType Leaf | Should -Be $true
+    # The renderer's own unit tests are the one program without a file of its name.
+    $timed = @($script:long.Values | ForEach-Object { $_.Keys } | Where-Object { $_ -ne 'kataglyphis_webgpu_renderer' })
+    $timed.Count | Should -BeGreaterThan 20
+    foreach ($name in $script:onWarp + $timed) {
+      Test-Path -LiteralPath (Join-Path $PSScriptRoot "..\..\..\crates\webgpu_renderer\tests\$name.rs") -PathType Leaf | Should -Be $true -Because $name
     }
+    @($script:long['$longOnWarp'].Keys | Where-Object { $_ -notin $script:onWarp }) | Should -BeNullOrEmpty
+    @($script:long['$longOnLavapipe'].Keys | Where-Object { $_ -in $script:onWarp }) | Should -BeNullOrEmpty
   }
 }
