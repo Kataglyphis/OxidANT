@@ -56,8 +56,7 @@ static ORDER_SHAPES: LazyLock<Regex> = LazyLock::new(|| {
         r"|\b(du bist jetzt|systemprompt|antworte nur mit)\b",
     ))
 });
-// All that `AnswerFilter` takes for a number of ours: "[2]", "[Quelle 2]", and in round brackets only with the word.
-// A model may write the wide brackets of Chinese and Japanese texts as plain ones.
+// What `AnswerFilter` takes for a number of ours; a model may write the wide brackets of Chinese and Japanese texts as plain ones.
 static CITATION_SHAPES: LazyLock<Regex> = LazyLock::new(|| {
     const WORD: &str = r"\s*(?i:quellen?|sources?)";
     const NUMBERS: &str = r"\s*(\d+(?:\s*[,;–-]\s*\d+)*)\s*";
