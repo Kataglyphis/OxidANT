@@ -26,7 +26,7 @@ impl Default for Ranking {
     fn default() -> Self {
         Self {
             words: 1.0,
-            meaning: 1.0,
+            meaning: 2.0,
             names: 1.0,
             named: 8,
             damping: 10.0,
@@ -143,10 +143,10 @@ mod tests {
     #[test]
     fn a_ranking_reads_its_own_text() {
         for (text, whole) in [
-            ("default", "words=1,meaning=1,names=1,named=8,damping=10"),
+            ("default", "words=1,meaning=2,names=1,named=8,damping=10"),
             (
                 "names=off,damping=60",
-                "words=1,meaning=1,names=0,named=8,damping=60",
+                "words=1,meaning=2,names=0,named=8,damping=60",
             ),
             (
                 "damping=3,words=2,names=0.25,named=2,meaning=0.5",
@@ -182,12 +182,12 @@ mod tests {
             ranking.fuse(words, meaning)
         };
         let mut fused = fuse("default");
-        assert_eq!(passages(&fused), [5, 1, 6, 2, 7, 3, 4]);
+        assert_eq!(passages(&fused), [5, 6, 7, 1, 2, 3, 4]);
         // Only what the words did not find is shown from its near stretch on.
         fused.retain(|hit| hit.near == Some(70));
         assert_eq!(passages(&fused), [6, 7]);
         // Undamped, the first place of one list is worth more than two low ones.
-        assert_eq!(passages(&fuse("damping=0.1"))[..2], [1, 6]);
+        assert_eq!(passages(&fuse("damping=0.1"))[..2], [6, 1]);
         assert_eq!(passages(&fuse("words=0.1"))[..3], [6, 7, 5]);
     }
 
@@ -197,8 +197,8 @@ mod tests {
             let ranking: Ranking = ranking.parse().unwrap();
             passages(&ranking.fuse(hits(&[1, 2], None), hits(&[3, 2], None)))
         };
-        assert_eq!(order("default"), [2, 1, 3]);
-        assert_eq!(order("names=0.1"), [2, 1, 3]);
-        assert_eq!(order("words=off,names=0.1"), [2, 3, 1]);
+        assert_eq!(order("meaning=1"), [2, 1, 3]);
+        assert_eq!(order("meaning=1,names=0.1"), [2, 1, 3]);
+        assert_eq!(order("meaning=1,words=off,names=0.1"), [2, 3, 1]);
     }
 }

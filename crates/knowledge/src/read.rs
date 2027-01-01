@@ -47,7 +47,7 @@ const STACK_BYTES: usize = 16 << 20;
 /// The times and numbers a reading keeps to; an app uses the defaults.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pace {
-    /// Files read side by side; `0` takes half the processors, at most four.
+    /// Files read and points made side by side; `0` takes half the processors, at most four.
     pub workers: usize,
     /// A parser without a finished page for this long is given up.
     pub page_limit: Duration,
@@ -61,6 +61,15 @@ pub struct Pace {
     pub model_wait: Duration,
     /// The longest a question waits for the model for meaning; then its words alone must do.
     pub question_wait: Duration,
+}
+
+impl Pace {
+    pub(crate) fn threads(&self) -> usize {
+        match self.workers {
+            0 => std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(1, 4)),
+            workers => workers,
+        }
+    }
 }
 
 impl Default for Pace {
@@ -777,11 +786,7 @@ impl Knowledge {
         let (fresh, tasks): (VecDeque<Task>, VecDeque<Task>) =
             tasks.into_iter().partition(uploading);
         shift.report.left_waiting += fresh.len() as u64;
-        let workers = match self.pace.workers {
-            0 => std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(1, 4)),
-            workers => workers,
-        };
-        let ended = shift.work(tasks, workers)?;
+        let ended = shift.work(tasks, self.pace.threads())?;
         if ended != Ended::Done {
             return Ok(ended);
         }

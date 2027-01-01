@@ -74,8 +74,8 @@ impl fmt::Display for KnowledgeError {
             ),
             Self::MeaningFails(m) => write!(
                 f,
-                "the model for meaning keeps failing, and what it understood is kept: see to its server and start \
-                 `understand` again ({m})"
+                "the model for meaning keeps failing, and what it understood is kept: see to it and start `understand` \
+                 again ({m})"
             ),
             Self::NothingUnderstood => {
                 write!(f, "no passage was understood yet: start `understand` first")

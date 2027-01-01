@@ -75,9 +75,9 @@ fn words_and_meaning_each_stand_alone() {
     let lab = read(&files, &[]).with_meaning(model.embedder("m"));
     lab.knowledge.understand(&Control::default()).unwrap();
     let places = |ranking: &str| places(&lab, ranking, "Allianz Blechschaden");
-    assert_eq!(places("default"), ["words", "meaning"]);
+    assert_eq!(places("default"), ["meaning", "words"]);
     assert_eq!(places("words=off"), ["meaning"]);
-    assert_eq!(places("words=0.5"), ["meaning", "words"]);
+    assert_eq!(places("meaning=1"), ["words", "meaning"]);
     assert_eq!(places("words=0,meaning=0"), [""; 0]);
 }
 

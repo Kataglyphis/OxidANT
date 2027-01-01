@@ -7,13 +7,13 @@ use std::time::Duration;
 use rusqlite::{params, Connection, OpenFlags, Transaction, TransactionBehavior};
 
 use crate::kinds::State;
-use crate::{meaning, Knowledge, KnowledgeError};
+use crate::{meaning, title, Knowledge, KnowledgeError};
 
 pub const INDEX_FILE: &str = "index.sqlite";
 const JOB_FILE: &str = "job.lock";
 /// "KNOW": tells our file from any other SQLite database.
 const APPLICATION_ID: i32 = 0x4b4e_4f57;
-const SCHEMA_VERSION: i32 = 2;
+const SCHEMA_VERSION: i32 = 3;
 /// Another connection's short write is waited for, never reported.
 const BUSY_WAIT: Duration = Duration::from_secs(5);
 /// SQLite itself asks only every 100 ms after a while, and would miss the short time between two turns of an erasing.
@@ -150,7 +150,7 @@ pub fn open(path: &Path) -> Result<Connection, KnowledgeError> {
     db.pragma_update(None, "secure_delete", true)?;
     db.pragma_update(None, "temp_store", "MEMORY")?;
     if version != SCHEMA_VERSION {
-        // Layout 2 changes no table there was: what was read stays read.
+        // No layout takes anything away: what was read stays read, and points stay where they are.
         let tx = db.transaction()?;
         // Another program may have done it since the version was read.
         let now: i32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -158,9 +158,12 @@ pub fn open(path: &Path) -> Result<Connection, KnowledgeError> {
             tx.execute_batch(SCHEMA)?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)?;
         }
-        if now != SCHEMA_VERSION {
+        if now < 2 {
             tx.execute_batch(FILES_OF_A_TEXT)?;
             tx.execute_batch(meaning::SCHEMA)?;
+        }
+        if now < 3 {
+            tx.execute_batch(title::SCHEMA)?;
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         tx.commit()?;
@@ -238,6 +241,7 @@ pub(crate) fn erase_part(
     }
     for sql in [
         "DELETE FROM page_todo WHERE content_id = ?1",
+        "DELETE FROM meaning_title WHERE content_id = ?1",
         "DELETE FROM content WHERE id = ?1",
     ] {
         tx.prepare_cached(sql)?.execute([content])?;

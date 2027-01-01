@@ -17,6 +17,8 @@ const PASSAGES: i64 = 3_000_000;
 /// The most a passage gets.
 const POINTS: usize = 3;
 const NUMBERS: usize = 1_024;
+/// It wants a title, so each point names the file it was made with.
+const MODEL: &str = "embeddinggemma-2";
 /// One passage of a thousand is about one of these.
 const TOPICS: [&str; 4] = ["Auto", "Miete", "Impfung", "Urlaub"];
 const WORDS_PER_PASSAGE: usize = 200;
@@ -66,6 +68,15 @@ fn content_of(passage: i64) -> i64 {
     }
 }
 
+/// Its only file, as `write_texts` calls it.
+fn path_of(content: i64) -> String {
+    let file = 5 * content;
+    format!(
+        "Archiv/Ordner {}/Aufnahme vom Sommer {file}.jpg",
+        file % 5_000
+    )
+}
+
 fn write_texts(db: &mut Connection, dice: &mut Dice) {
     let tx = db.transaction().unwrap();
     tx.execute_batch(&format!(
@@ -113,6 +124,7 @@ fn write_points(db: &mut Connection, dice: &mut Dice, model: &crate::meaning::Me
             let batch = (first..(first + 16).min(PASSAGES + 1)).map(|passage| Pointed {
                 passage,
                 content: content_of(passage),
+                path: Some(path_of(content_of(passage))),
                 points: (0..POINTS)
                     .map(|at| match passage % 1_000 {
                         0 => (
@@ -153,7 +165,7 @@ fn a_search_among_three_million_passages() {
     eprintln!("texts written in {:?}", start.elapsed());
     let server = Model::start();
     server.manner().numbers = NUMBERS;
-    let model = server.embedder("m").model().unwrap();
+    let model = server.embedder(MODEL).model().unwrap();
     write_points(&mut db, &mut dice, &model);
     eprintln!("points written in {:?}", start.elapsed());
     db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
@@ -164,7 +176,7 @@ fn a_search_among_three_million_passages() {
     let words = Knowledge::open(dir.path()).unwrap();
     let both = Knowledge::open(dir.path())
         .unwrap()
-        .with_meaning(server.embedder("m"));
+        .with_meaning(server.embedder(MODEL));
     let time = |what: &str, work: &dyn Fn()| {
         let start = Instant::now();
         work();
@@ -187,6 +199,11 @@ fn a_search_among_three_million_passages() {
         time("the same again", &search);
         time("the same by words alone", &|| {
             words.find(&asked, None).unwrap();
+        });
+        // It looks at the path of every text.
+        time("how much is understood", &|| {
+            let meaning = both.meaning().unwrap();
+            assert_eq!(meaning.understood, PASSAGES.unsigned_abs());
         });
     }
 }

@@ -490,7 +490,7 @@ fn message_json(m: &ChatMessage) -> serde_json::Value {
 
 /// `vector` scaled to length 1, or `None` when it has no direction: empty, all zero or not finite.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn unit_length(vector: Vec<f32>) -> Option<Vec<f32>> {
+pub fn unit_length(vector: Vec<f32>) -> Option<Vec<f32>> {
     let norm = vector.iter().map(|v| v * v).sum::<f32>().sqrt();
     (norm.is_finite() && norm > 0.0).then(|| vector.into_iter().map(|v| v / norm).collect())
 }

@@ -36,11 +36,15 @@ mod exam_tests;
 pub mod extract;
 mod facts;
 pub mod files;
+mod gate;
 mod grade;
 #[cfg(test)]
 mod grade_tests;
 #[cfg(test)]
 mod household_tests;
+mod inside;
+#[cfg(test)]
+mod inside_tests;
 mod intake;
 mod kin;
 pub mod kinds;
@@ -84,6 +88,9 @@ mod stretch;
 mod tell;
 #[cfg(test)]
 mod tests;
+mod title;
+#[cfg(test)]
+mod title_tests;
 mod turns;
 mod understand;
 mod units;
@@ -111,6 +118,7 @@ pub use doubt::Why;
 pub use error::KnowledgeError;
 pub use evidence::Evidence;
 pub use grade::{Expected, Graded, Miss};
+pub use inside::meaning_catalog;
 pub use kinds::{Kind, State, Unread};
 pub use local::{LocalEmbedder, LocalModel};
 pub use meaning::Meaning;
@@ -157,7 +165,7 @@ impl Default for Limits {
 pub struct Control {
     cancel: CancelToken,
     seen: AtomicU64,
-    paused: AtomicBool,
+    paused: Arc<AtomicBool>,
 }
 
 impl Control {

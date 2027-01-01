@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use kataglyphis_text::endpoint::Endpoint;
 use serde_json::{json, Value};
 
-use crate::meaning::BLOCK;
+use crate::meaning::{keep, Asked, Pointed, BLOCK};
 use crate::prompt::fit;
 use crate::tests::Lab;
 use crate::{Ask, Control, KnowledgeError, LocalEmbedder, Meaning, NewSource, Understood};
@@ -40,12 +40,14 @@ pub(crate) struct Manner {
     /// Where it hands its texts on to.
     remote_host: &'static str,
     /// Refuses a request that holds this, as Ollama does when a point is no number; an empty word is in every request.
-    breaks_on: Option<&'static str>,
+    pub(crate) breaks_on: Option<&'static str>,
     /// So many requests from now on fail, whatever they hold.
     fails: usize,
     requests: usize,
+    /// Stopped with the first request after `texts` holds something.
+    pub(crate) stops: Option<Arc<Control>>,
     /// Every text it gave a point for.
-    texts: Vec<String>,
+    pub(crate) texts: Vec<String>,
 }
 
 /// A model server that answers as often as it is asked.
@@ -66,6 +68,7 @@ impl Model {
                 breaks_on: None,
                 fails: 0,
                 requests: 0,
+                stops: None,
                 texts: Vec::new(),
             })),
         };
@@ -134,6 +137,9 @@ fn embed(manner: &mut Manner, input: &[Value]) -> (u16, Value) {
         manner.fails = manner.fails.saturating_sub(1);
         return (500, json!({ "error": "unsupported value: NaN" }));
     }
+    if let Some(control) = manner.stops.iter().find(|_| !manner.texts.is_empty()) {
+        control.stop();
+    }
     manner.texts.extend(input.iter().map(ToString::to_string));
     let numbers = manner.numbers;
     let points = input.iter().enumerate();
@@ -156,7 +162,7 @@ const FILES: [(&str, &str); 4] = [
 /// Asks for the first of them in none of its words.
 const CAR: &str = "Was zahlen wir für die Versicherung bei Blechschaden?";
 
-fn read(files: &[(&str, &str)]) -> Lab {
+pub(crate) fn read(files: &[(&str, &str)]) -> Lab {
     let lab = Lab::new();
     files.iter().for_each(|(path, text)| lab.write(path, text));
     lab.look(lab.add());
@@ -174,11 +180,11 @@ fn letters(count: usize) -> Lab {
     lab
 }
 
-fn understand(lab: &Lab) -> Result<Understood, KnowledgeError> {
+pub(crate) fn understand(lab: &Lab) -> Result<Understood, KnowledgeError> {
     lab.knowledge.understand(&Control::default())
 }
 
-fn done(passages: u64, failed: u64) -> Result<Understood, KnowledgeError> {
+pub(crate) fn done(passages: u64, failed: u64) -> Result<Understood, KnowledgeError> {
     Ok(Understood {
         passages,
         failed,
@@ -186,7 +192,7 @@ fn done(passages: u64, failed: u64) -> Result<Understood, KnowledgeError> {
     })
 }
 
-fn meaning(lab: &Lab) -> Meaning {
+pub(crate) fn meaning(lab: &Lab) -> Meaning {
     lab.knowledge.meaning().unwrap()
 }
 
@@ -196,7 +202,7 @@ fn understood(model: &Model, files: &[(&str, &str)]) -> Lab {
     lab
 }
 
-fn paths(lab: &Lab, question: &str) -> Vec<String> {
+pub(crate) fn paths(lab: &Lab, question: &str) -> Vec<String> {
     let found = lab.knowledge.find(question, None).unwrap();
     assert_eq!(found.words_only, None);
     let places = found.places.into_iter();
@@ -339,7 +345,7 @@ fn points_are_found_in_every_block() {
     for block in 1..5 {
         // As if a block of points had come in between.
         let points = lab.knowledge.writer().execute(
-            "INSERT INTO meaning VALUES (?1, 1, 0, zeroblob(64))",
+            "INSERT INTO meaning VALUES (?1, 1, 0, zeroblob(64), NULL)",
             [block * BLOCK + 7],
         );
         assert_eq!(points, Ok(1));
@@ -406,6 +412,7 @@ fn a_stopped_run_goes_on_and_asks_for_no_point_twice() {
         passages: 40,
         understood: 40,
         failed: BTreeMap::new(),
+        is_outdated: false,
     };
     assert_eq!(meaning(&lab), whole);
 }
@@ -493,6 +500,43 @@ fn a_model_that_takes_none_of_the_passages_is_stopped_and_the_next_run_goes_on()
     assert!(matches!(failed, KnowledgeError::MeaningFails(_)));
     assert_eq!(meaning(&lab).failed.values().sum::<u64>(), 50);
     assert_eq!(understand(&lab), done(0, 10));
+}
+
+#[test]
+fn the_nearest_point_is_not_lost_among_many_with_the_same_signs() {
+    const NUMBERS: usize = 64;
+    let (server, lab) = (Model::start(), letters(2));
+    let model = server.embedder("m").model().unwrap();
+    let near = vec![0.125; NUMBERS];
+    let question = Asked {
+        point: near.clone(),
+        near_enough: 0.9,
+    };
+    // Its signs say as much as those of the nearest, and it stands before it.
+    let mut far = near.clone();
+    far[1..].fill(0.01);
+    let points = [vec![(0, far); 999], vec![(0, near)]];
+    let number = |column, at| {
+        lab.count(&format!(
+            "SELECT {column} FROM passage ORDER BY id LIMIT 1 OFFSET {at}"
+        ))
+    };
+    let texts = points.into_iter().enumerate();
+    let texts = texts.map(|(at, points)| Pointed {
+        passage: number("id", at),
+        content: number("content_id", at),
+        path: None,
+        points,
+    });
+    let texts: Vec<_> = texts.collect();
+    let mut db = lab.knowledge.batch_writer();
+    let tx = db.transaction().unwrap();
+    keep(&tx, &model, &texts).unwrap();
+    tx.commit().unwrap();
+    drop(db);
+    let [papers, _] = lab.knowledge.nearest(&question).unwrap();
+    let found: Vec<_> = papers.iter().map(|near| near.passage).collect();
+    assert_eq!(found, [texts[1].passage]);
 }
 
 #[test]
@@ -627,7 +671,7 @@ fn the_recommended_model_gets_its_words_with_and_without_a_tag() {
         assert_eq!(understand(&lab), done(1, 0));
         paths(&lab, CAR);
         let asked = [
-            format!("title: none | text: {}", FILES[0].1),
+            format!("title: Ordner, a | text: {}", FILES[0].1),
             format!("task: search result | query: {CAR}"),
         ];
         assert_eq!(model.manner().texts, asked, "{name}");
@@ -752,7 +796,8 @@ fn an_index_of_the_first_layout_keeps_what_was_read() {
     {
         let db = lab.knowledge.writer();
         db.execute_batch(
-            "DROP TABLE meaning_failed; DROP TABLE meaning_signs; DROP TABLE meaning; DROP TABLE meaning_model;
+            "DROP TABLE meaning_title; DROP TABLE meaning_failed; DROP TABLE meaning_signs; DROP TABLE meaning;
+             DROP TABLE meaning_model;
              DROP INDEX file_content; CREATE INDEX file_content ON file(content_id);
              PRAGMA user_version = 1;",
         )

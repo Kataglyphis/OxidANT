@@ -1,20 +1,21 @@
 //! The long job behind the search by meaning: every passage gets its points. It takes days for a large index, so it
-//! outlives a model server that starts again, and stops at one that only fails.
+//! outlives a model server that starts again, and stops at a model that only fails.
 
-use std::time::{Duration, Instant};
+use std::collections::HashMap;
+use std::time::Instant;
 
 use kataglyphis_text::TextError;
-use rusqlite::{params, Connection, Transaction};
+use rusqlite::{params, Connection, Row, ToSql, Transaction};
 
+use crate::gate::{Gate, LOOK_AGAIN};
 use crate::meaning::{keep, stored, MeaningModel, Pointed};
 use crate::patience::unless;
 use crate::shelf::Shelf;
+use crate::title::{path_of, renamed};
 use crate::{Control, Knowledge, KnowledgeError, LocalEmbedder};
 
 /// Passages in one request.
 const BATCH: usize = 16;
-/// How long a job that stands aside for an answer waits before it looks again.
-const LOOK_AGAIN: Duration = Duration::from_millis(200);
 /// So often something that may pass is tried in all.
 const TRIES: usize = 5;
 /// So many passages in a row without a point, and it is the model that is wrong for them.
@@ -34,10 +35,15 @@ pub struct Understood {
 }
 
 struct Passage {
+    /// Where it stands in the order of the work.
+    place: Place,
     id: i64,
     content: i64,
     text: String,
 }
+
+/// The number of an old path, 0 in the first round, and the number of the passage.
+type Place = (i64, i64);
 
 /// `text` in stretches of about one length, at most `longest` letters each, with the byte each begins at. The cuts lie
 /// between sentences where one ends nearby, else between words.
@@ -88,25 +94,51 @@ fn ends_sentence(before: &str, after: &str) -> bool {
 fn waiting(
     db: &Connection,
     shelf: Shelf,
-    after: i64,
+    after: Place,
     most: usize,
 ) -> Result<Vec<Passage>, KnowledgeError> {
-    let mut rows = db.prepare_cached(&format!(
-        "SELECT p.id, p.content_id, t.text FROM passage p CROSS JOIN content c ON c.id = p.content_id
+    let sql = format!(
+        "SELECT 0, p.id, p.content_id, t.text FROM passage p CROSS JOIN content c ON c.id = p.content_id
              CROSS JOIN {} t ON t.rowid = p.id
          WHERE p.id > ?1 AND c.shelf = ?2
              AND NOT EXISTS (SELECT 1 FROM meaning WHERE passage_id = p.id)
              AND NOT EXISTS (SELECT 1 FROM meaning_failed WHERE passage_id = p.id)
          ORDER BY p.id LIMIT ?3",
         shelf.table()
-    ))?;
-    let rows = rows.query_map(params![after, shelf.name(), most], |row| {
+    );
+    passages(db, &sql, params![after.1, shelf.name(), most])
+}
+
+/// The next passages whose points were made with a name their file has no more.
+fn waiting_for_a_title(
+    db: &Connection,
+    after: Place,
+    most: usize,
+) -> Result<Vec<Passage>, KnowledgeError> {
+    let sql = format!(
+        "SELECT t.id, p.id, p.content_id, ifnull((SELECT text FROM paper_text WHERE rowid = p.id),
+             (SELECT text FROM library_text WHERE rowid = p.id))
+         FROM {} AND (t.id, p.id) > (?1, ?2) ORDER BY t.id, p.id LIMIT ?3",
+        renamed()
+    );
+    passages(db, &sql, params![after.0, after.1, most])
+}
+
+fn passages(
+    db: &Connection,
+    sql: &str,
+    asked: &[&dyn ToSql],
+) -> Result<Vec<Passage>, KnowledgeError> {
+    let passage = |row: &Row<'_>| {
         Ok(Passage {
-            id: row.get(0)?,
-            content: row.get(1)?,
-            text: row.get(2)?,
+            place: (row.get(0)?, row.get(1)?),
+            id: row.get(1)?,
+            content: row.get(2)?,
+            text: row.get(3)?,
         })
-    })?;
+    };
+    let mut rows = db.prepare_cached(sql)?;
+    let rows = rows.query_map(asked, passage)?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
@@ -137,20 +169,12 @@ struct Work<'a> {
     embedder: &'a LocalEmbedder,
     model: MeaningModel,
     control: &'a Control,
+    gate: Gate,
     report: Understood,
     refused_in_a_row: usize,
 }
 
 impl Work<'_> {
-    /// Stands aside in a pause and while an answer is written; `false` once the user stops the job.
-    fn may_go_on(&self) -> bool {
-        let waits = || self.knowledge.answers.any() || self.control.is_paused();
-        while waits() && !self.control.is_stopped() {
-            std::thread::sleep(LOOK_AGAIN);
-        }
-        !self.control.is_stopped()
-    }
-
     /// Does `work` again after a failure that `may_pass`, each time after a longer wait. A stop ends the waiting.
     fn patiently<T>(
         &self,
@@ -198,47 +222,73 @@ impl Work<'_> {
 
     /// Returns once the model gives a point for a harmless text, or says why it does not.
     fn wait_for_model(&self) -> Result<(), KnowledgeError> {
-        let model_fails = |e: &KnowledgeError| matches!(e, KnowledgeError::Model(_));
-        let answers = self.patiently(model_fails, || {
+        // A server may start again, but a folder that is no model stays none.
+        let cannot_be = |why: &TextError| matches!(why, TextError::ModelLoadFailed(_));
+        let may_pass =
+            |e: &KnowledgeError| matches!(e, KnowledgeError::Model(why) if !cannot_be(why));
+        let answers = self.patiently(may_pass, || {
             // First: what answers after a pause may be a model that hands its texts on.
             self.model.must_be(&self.asked(LocalEmbedder::model)?)?;
             self.asked(|embedder| Ok(embedder.embed(&[PROBE.into()])?))
         });
         match answers {
             Ok(_) => Ok(()),
-            Err(KnowledgeError::Model(why)) => Err(KnowledgeError::MeaningFails(why.to_string())),
+            Err(KnowledgeError::Model(why)) if !cannot_be(&why) => {
+                Err(KnowledgeError::MeaningFails(why.to_string()))
+            }
             Err(e) => Err(e),
         }
     }
 
+    /// The path each text gets its title from, for a model that wants one.
+    fn paths(&self, passages: &[Passage]) -> Result<HashMap<i64, String>, KnowledgeError> {
+        let mut paths = HashMap::new();
+        if self.model.wants_title() {
+            let db = self.knowledge.reader()?;
+            for Passage { content, .. } in passages {
+                if !paths.contains_key(content) {
+                    paths.insert(*content, path_of(&db, *content)?);
+                }
+            }
+        }
+        Ok(paths)
+    }
+
     fn points(&self, passages: &[Passage]) -> Result<Vec<Pointed>, KnowledgeError> {
-        let texts = passages.iter().map(|passage| passage.text.as_str());
-        let cut: Vec<_> = texts
-            .map(|text| stretches(text, self.model.stretch))
-            .collect();
-        let texts = cut.iter().flatten();
-        let texts = texts.map(|(_, text)| format!("{}{text}", self.model.passage_prefix));
-        let texts: Vec<_> = texts.collect();
-        let points = self.asked(move |embedder| Ok(embedder.embed(&texts)?))?;
+        let paths = self.paths(passages)?;
+        let path = |passage: &Passage| paths.get(&passage.content);
+        let (mut cuts, mut texts) = (Vec::new(), Vec::new());
+        for passage in passages {
+            let cut = stretches(&passage.text, self.model.stretch);
+            let path = path(passage).map(String::as_str);
+            texts.extend(cut.iter().map(|(_, text)| self.model.passage(path, text)));
+            cuts.push(cut);
+        }
+        let gate = self.gate.clone();
+        let points = self.asked(move |embedder| Ok(embedder.embed_modestly(&texts, &gate)?))?;
         // Asked afterwards: these points may come from a model that was replaced a moment ago.
         self.model.must_be(&self.asked(LocalEmbedder::model)?)?;
         let mut points = points.into_iter();
-        let pointed = passages.iter().zip(&cut).map(|(passage, cut)| Pointed {
+        let pointed = passages.iter().zip(&cuts).map(|(passage, cut)| Pointed {
             passage: passage.id,
             content: passage.content,
+            path: path(passage).cloned(),
             points: cut.iter().map(|(at, _)| *at).zip(&mut points).collect(),
         });
         Ok(pointed.collect())
     }
 
-    /// Every passage of a shelf. A batch the model refuses is asked for again one by one, and a passage is given up when
+    /// Every passage `next` names. A batch the model refuses is asked for again one by one, and a passage is given up when
     /// it fails alone twice while the model answers otherwise.
-    fn shelf(&mut self, shelf: Shelf) -> Result<(), KnowledgeError> {
-        let (mut after, mut alone_until, mut failed_once) = (0, 0, None);
-        while self.may_go_on() {
+    fn all(
+        &mut self,
+        next: impl Fn(&Connection, Place, usize) -> Result<Vec<Passage>, KnowledgeError>,
+    ) -> Result<(), KnowledgeError> {
+        let (mut after, mut alone_until, mut failed_once) = ((0, 0), (0, 0), None);
+        while self.gate.may_go_on() {
             let most = if after < alone_until { 1 } else { BATCH };
-            let batch = waiting(&self.knowledge.reader()?, shelf, after, most)?;
-            let Some(last) = batch.last().map(|passage| passage.id) else {
+            let batch = next(&self.knowledge.reader()?, after, most)?;
+            let Some((last, id)) = batch.last().map(|passage| (passage.place, passage.id)) else {
                 break;
             };
             match self.points(&batch) {
@@ -258,7 +308,7 @@ impl Work<'_> {
                         failed_once = (batch.len() == 1).then_some(last);
                         continue;
                     }
-                    self.give_up(last, &why.to_string())?;
+                    self.give_up(id, &why.to_string())?;
                 }
                 Err(e) => return Err(e),
             }
@@ -287,7 +337,8 @@ impl Work<'_> {
 }
 
 impl Knowledge {
-    /// Gives every passage its points, papers before the library. It may be stopped, and goes on where it was.
+    /// Gives every passage its points, papers before the library, and at last new ones to what was renamed. It may be
+    /// stopped, and goes on where it was.
     pub fn understand(&self, control: &Control) -> Result<Understood, KnowledgeError> {
         let _job = self.job()?;
         let Some(mut work) = unless_stopped(control, self.work(control))? else {
@@ -300,7 +351,10 @@ impl Knowledge {
             known.must_be(&work.model)?;
         }
         for shelf in Shelf::BOTH {
-            work.shelf(shelf)?;
+            work.all(|db, after, most| waiting(db, shelf, after, most))?;
+        }
+        if work.model.wants_title() {
+            work.all(waiting_for_a_title)?;
         }
         work.report.stopped = control.is_stopped();
         Ok(work.report)
@@ -322,7 +376,8 @@ impl Knowledge {
             tx.execute("DELETE FROM meaning_failed", [])?;
             if stored(tx)?.is_some_and(|(known, _)| known.must_be(&work.model).is_err()) {
                 tx.execute_batch(
-                    "DELETE FROM meaning_signs; DELETE FROM meaning; DELETE FROM meaning_model;",
+                    "DELETE FROM meaning_signs; DELETE FROM meaning; DELETE FROM meaning_title;
+                     DELETE FROM meaning_model;",
                 )?;
             }
             Ok(())
@@ -336,6 +391,7 @@ impl Knowledge {
             embedder,
             model: asked(embedder, control, LocalEmbedder::model)?,
             control,
+            gate: Gate::new(self, control),
             report: Understood::default(),
             refused_in_a_row: 0,
         })

@@ -1,18 +1,19 @@
 //! Search by meaning: a model gives every stretch of a passage a point, and the stretches nearest to the question's point
 //! are its hits. "Der Vertrag endet" lies near "Vertragsende", which no search for words finds.
 
-use std::collections::{BTreeMap, BinaryHeap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashSet};
 use std::panic::resume_unwind;
 
 use rusqlite::blob::{Blob, ZeroBlob};
 use rusqlite::{params, Connection, OptionalExtension, MAIN_DB};
 
 use crate::shelf::{Shelf, Texts};
+use crate::title::{self, title};
 use crate::words::goes_on;
 use crate::{Knowledge, KnowledgeError, LocalEmbedder};
 
 /// The signs pick so many points of each shelf, and their bytes put these in order. Each costs a read somewhere on the disk.
-const CANDIDATES: usize = 300;
+const CANDIDATES: usize = 1_000;
 /// So many threads read the points: after a start of the computer a single one waits for the disk most of the time.
 const READERS: usize = 4;
 /// Points in one block of `meaning_signs`: four megabytes, which a disk reads without a jump.
@@ -54,6 +55,7 @@ pub(crate) struct MeaningModel {
     /// As its server reports it, empty when it reports none.
     pub(crate) digest: String,
     pub(crate) question_prefix: String,
+    /// What stands before a passage, with [`TITLE`] where the model wants one: so an index says how it was made.
     pub(crate) passage_prefix: String,
     /// A stretch less near than this to the question is about something else.
     pub(crate) near_enough: f32,
@@ -61,7 +63,20 @@ pub(crate) struct MeaningModel {
     pub(crate) stretch: usize,
 }
 
+/// The place of the title in a [`MeaningModel::passage_prefix`].
+const TITLE: &str = "{title}";
+
 impl MeaningModel {
+    pub(crate) fn wants_title(&self) -> bool {
+        self.passage_prefix.contains(TITLE)
+    }
+
+    /// A stretch as the model gets it; `path` leads to the file it stands in.
+    pub(crate) fn passage(&self, path: Option<&str>, stretch: &str) -> String {
+        let title = title(path.unwrap_or_default());
+        self.passage_prefix.replacen(TITLE, &title, 1) + stretch
+    }
+
     /// How near counts as a hit matters to a search and to no point, so it may change without days of work.
     fn makes_same_points(&self, other: &Self) -> bool {
         let near_enough = other.near_enough;
@@ -92,15 +107,20 @@ pub struct Meaning {
     /// The model that is set, by the same way of writing its name; another one finds nothing by meaning.
     pub asked: Option<String>,
     pub passages: u64,
+    /// Those with points that are up to date: after a renaming the old ones are used until there are new ones.
     pub understood: u64,
     /// Passages the model gives no point for, counted by its reason.
     pub failed: BTreeMap<String, u64>,
+    /// The points are of this model, but made in another way than today's. They have to be made anew.
+    pub is_outdated: bool,
 }
 
 /// A passage with its points, each with the byte its stretch begins at.
 pub(crate) struct Pointed {
     pub(crate) passage: i64,
     pub(crate) content: i64,
+    /// Where the file of its title lies, for a model that wants one.
+    pub(crate) path: Option<String>,
     pub(crate) points: Vec<(usize, Vec<f32>)>,
 }
 
@@ -302,7 +322,32 @@ impl<'a> Blocks<'a> {
     }
 }
 
-/// Writes the points of some passages of the index.
+/// How many numbers a point of the index has; its first ones, with `numbers` each, decide it.
+fn numbers_of(
+    db: &Connection,
+    model: &MeaningModel,
+    numbers: usize,
+) -> Result<usize, KnowledgeError> {
+    if let Some((known, numbers)) = stored(db)? {
+        known.must_be(model)?;
+        return Ok(numbers);
+    }
+    db.execute(
+        "INSERT INTO meaning_model VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            model.name,
+            model.digest,
+            model.question_prefix,
+            model.passage_prefix,
+            model.near_enough,
+            model.stretch,
+            numbers
+        ],
+    )?;
+    Ok(numbers)
+}
+
+/// Writes the points of some passages of the index, in the place of older ones.
 pub(crate) fn keep(
     db: &Connection,
     model: &MeaningModel,
@@ -312,55 +357,59 @@ pub(crate) fn keep(
     let Some(numbers) = points.clone().next().map(|(_, point)| point.len()) else {
         return Ok(());
     };
-    let known = match stored(db)? {
-        Some((known, numbers)) => {
-            known.must_be(model)?;
-            numbers
-        }
-        None => {
-            db.execute(
-                "INSERT INTO meaning_model VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
-                    model.name,
-                    model.digest,
-                    model.question_prefix,
-                    model.passage_prefix,
-                    model.near_enough,
-                    model.stretch,
-                    numbers
-                ],
-            )?;
-            numbers
-        }
-    };
+    let known = numbers_of(db, model, numbers)?;
     if points.clone().any(|(_, point)| point.len() != known) {
         return Err(KnowledgeError::MeaningChanged(model.name.clone()));
     }
     let next = "SELECT ifnull(max(id) + 1, 0) FROM meaning";
     let mut next: i64 = db.query_row(next, [], |row| row.get(0))?;
-    let mut row = db.prepare_cached("INSERT INTO meaning VALUES (?1, ?2, ?3, ?4)")?;
+    let mut row =
+        db.prepare_cached("INSERT OR REPLACE INTO meaning VALUES (?1, ?2, ?3, ?4, ?5)")?;
     let mut blocks = Blocks::new(db, known);
+    let mut renamed = BTreeSet::new();
     for passage in passages {
+        let path = passage.path.as_deref();
+        let title = path.map(|path| title::number(db, passage.content, path));
+        let title = title.transpose()?;
+        let mut old = points_of(db, passage.passage)?;
+        if !old.is_empty() {
+            renamed.insert(passage.content);
+        }
+        // A text is cut the same way every time, so the new points fill the places of the old ones.
+        if old.len() != passage.points.len() {
+            erase(db, &[passage.passage])?;
+            old.clear();
+        }
+        let mut old = old.into_iter();
         for (start, point) in &passage.points {
-            row.execute(params![next, passage.passage, start, small(point)])?;
+            let place = old.next().unwrap_or(next);
+            next = next.max(place + 1);
+            row.execute(params![place, passage.passage, start, small(point), title])?;
             let mut record = passage.content.to_le_bytes().to_vec();
             record.extend(signs(point));
-            blocks.write(next, &record)?;
-            next += 1;
+            blocks.write(place, &record)?;
         }
     }
-    Ok(())
+    renamed
+        .into_iter()
+        .try_for_each(|content| title::forget_unused(db, content))
+}
+
+/// The numbers of a passage's points, in the order of its stretches.
+fn points_of(db: &Connection, passage: i64) -> Result<Vec<i64>, KnowledgeError> {
+    let mut points =
+        db.prepare_cached("SELECT id FROM meaning WHERE passage_id = ?1 ORDER BY id")?;
+    let points = points.query_map([passage], |row| row.get(0))?;
+    Ok(points.collect::<Result<_, _>>()?)
 }
 
 /// Erases the points of `passages`, for their text goes too: from a point its words can be guessed.
 pub(crate) fn erase(db: &Connection, passages: &[i64]) -> Result<(), KnowledgeError> {
     if let Some((_, numbers)) = stored(db)? {
-        let mut points = db.prepare_cached("SELECT id FROM meaning WHERE passage_id = ?1")?;
         let mut blocks = Blocks::new(db, numbers);
         let nothing = vec![0; blocks.width];
         for passage in passages {
-            let points = points.query_map([passage], |row| row.get(0))?;
-            for point in points.collect::<Result<Vec<i64>, _>>()? {
+            for point in points_of(db, *passage)? {
                 blocks.write(point, &nothing)?;
             }
         }
@@ -401,6 +450,8 @@ impl Knowledge {
             asked.push(' ');
         }
         asked += &short(question);
+        // A job that makes points beside it would make this one later.
+        let _job_waits = self.answers.begin();
         let point = embedder.embed(&[asked])?.pop();
         let Some(point) = point.filter(|point| point.len() == numbers) else {
             return Err(KnowledgeError::MeaningChanged(model.name));
@@ -464,16 +515,29 @@ impl Knowledge {
     }
 
     pub fn meaning(&self) -> Result<Meaning, KnowledgeError> {
-        let db = self.reader()?;
+        let mut db = self.reader()?;
+        // One view of the index, so that the numbers belong together.
+        let db = db.transaction()?;
         let count = |sql: &str| db.query_row(sql, [], |row| row.get(0));
         let mut failed = db.prepare("SELECT why, count(*) FROM meaning_failed GROUP BY why")?;
         let failed = failed.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let with_points: u64 = count("SELECT count(DISTINCT passage_id) FROM meaning")?;
+        // After a renaming the model may give a passage no new point: then it counts as failed.
+        let failed_again: u64 = count(
+            "SELECT count(*) FROM meaning_failed f
+             WHERE EXISTS (SELECT 1 FROM meaning WHERE passage_id = f.passage_id)",
+        )?;
+        let renamed: u64 = count(&format!("SELECT count(*) FROM {}", title::renamed()))?;
+        let model = stored(&db)?.map(|(model, _)| model);
+        let asked = self.embedder.as_ref();
+        let is_outdated = asked.zip(model.as_ref());
         Ok(Meaning {
-            model: stored(&db)?.map(|(model, _)| model.name),
-            asked: self.embedder.as_ref().map(|asked| asked.name().into()),
+            asked: asked.map(|asked| asked.name().into()),
             passages: count("SELECT count(*) FROM passage")?,
-            understood: count("SELECT count(DISTINCT passage_id) FROM meaning")?,
+            understood: with_points - failed_again - renamed,
             failed: failed.collect::<Result<_, _>>()?,
+            is_outdated: is_outdated.is_some_and(|(asked, model)| asked.makes_others(model)),
+            model: model.map(|model| model.name),
         })
     }
 }

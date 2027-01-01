@@ -15,6 +15,8 @@ pdf_oxide = { version = "0.3.82", default-features = false, features = ["legacy-
 percent-encoding = "2"
 quick-xml = "0.43"
 zip = { version = "9", default-features = false, features = ["deflate"] }
+# The model for meaning inside the program runs on the chain's ONNX Runtime.
+kataglyphis_ort = { path = "../ort" }
 # The stop token, so an app stops a walk, a reading and an answer the same way.
 kataglyphis_text = { path = "../text" }
 regex = "1"
@@ -23,11 +25,17 @@ rusqlite = { version = "0.44", features = ["blob", "bundled", "fallible_uint", "
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
+# Its text becomes tokens. convert: the publisher's file has the older layout.
+tokenizers = { version = "1", default-features = false, features = ["bpe", "convert"] }
 unicode-normalization = "0.1"
 
 [target.'cfg(windows)'.dependencies]
-# Keeps the computer awake while it reads.
-windows-sys = { version = "0.101", features = ["Win32_System_Power"] }
+# Keeps the computer awake while it reads, and puts a long job behind its other work.
+windows-sys = { version = "0.101", features = ["Win32_System_Power", "Win32_System_Threading"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Puts a long job behind the computer's other work.
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = { workspace = true }

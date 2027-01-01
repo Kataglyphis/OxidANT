@@ -126,6 +126,7 @@ flake.lock
 !/resources/models/models.lock
 !/resources/models/llm.lock
 !/resources/models/speech.lock
+!/resources/models/meaning.lock
 # The viewer's scenes and the web demo's sky: resources/scenes/scenes.lock names them, fetch-models.sh --scenes unpacks them beside it.
 /resources/scenes/*
 !/resources/scenes/scenes.lock
