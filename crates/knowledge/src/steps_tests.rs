@@ -1,6 +1,7 @@
 //! The steps between a search and its answer: what each finds, what it never does, and how long it may take.
 
-use std::time::{Duration, Instant};
+use std::fs::File;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use kataglyphis_text::CancelToken;
 use rusqlite::{params, Connection};
@@ -240,11 +241,20 @@ fn a_name_that_only_begins_like_the_thing_is_not_counted() {
 
 #[test]
 fn a_folder_called_like_a_year_is_no_folder_of_anything() {
-    let lab = read(&[
+    let lab = Lab::new();
+    for (path, text) in [
         ("Garten/2026/Beet.txt", "Zwölf Tulpen am Zaun."),
         ("Garten/2026/Baum.txt", "Ein Apfelbaum."),
         ("Garten/2025/Beet.txt", "Acht Tulpen am Zaun."),
-    ]);
+    ] {
+        lab.write(path, text);
+        let file = File::options().write(true).open(lab.tree().join(path));
+        // Without a day in its name and text a file counts for the year it was written in.
+        let in_2026 = UNIX_EPOCH + Duration::from_secs(1_780_000_000);
+        file.unwrap().set_modified(in_2026).unwrap();
+    }
+    lab.look(lab.add());
+    lab.read();
     assert_eq!(
         steps(&lab, &["Wie viele Tulpen haben wir in 2026?"]).counted,
         None
