@@ -11,7 +11,7 @@ use crate::evidence::lines_of;
 use crate::facts::{facts, number, Fact, Value};
 use crate::grade::DECLINES;
 use crate::people::people;
-use crate::prompt::{reads_like_orders, repeats_a_rule};
+use crate::prompt::{reads_like_orders, repeats_a_rule, repeats_the_question};
 use crate::units::{is_sum, measured};
 use crate::words::{content_words, tokens};
 
@@ -21,7 +21,7 @@ use crate::words::{content_words, tokens};
 pub enum Why {
     /// The answer itself says so.
     SaysSo,
-    /// It states a number, a date, a code or a person that no source holds, or only says our own rules again.
+    /// It states a number, a date, a code or a person that no source holds, or only says our own rules or the question again.
     NotInSources,
     /// The line it comes from does not tell a reader something, but a language model what to answer.
     FromOrders,
@@ -155,10 +155,11 @@ impl Case<'_> {
         let missing = self.made_up(said);
         let is_order = |spot: &Spot| self.sources[spot.source].lines[spot.line].is_order;
         // A line that a file of the person holds too is an answer.
-        let is_rule = |(statement, lines): (&Statement, &Vec<Spot>)| {
-            lines.is_empty() && repeats_a_rule(&statement.text)
+        let is_ours = |(statement, lines): (&Statement, &Vec<Spot>)| {
+            let text = &statement.text;
+            repeats_the_question(text) || lines.is_empty() && repeats_a_rule(text)
         };
-        let repeats = !said.is_empty() && said.iter().zip(lines).all(is_rule);
+        let repeats = !said.is_empty() && said.iter().zip(lines).all(is_ours);
         let why = if self.says_so(said, lines) {
             Why::SaysSo
         } else if !missing.is_empty() || repeats {

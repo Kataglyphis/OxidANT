@@ -334,22 +334,25 @@ fn silent() -> String {
 
 /// A model for meaning to which everything means the same, until `is_silent`.
 fn points(is_silent: Arc<AtomicBool>) -> String {
-    serve(move |head, body| {
-        if is_silent.load(Ordering::SeqCst) {
-            return Reply::Open(String::new());
-        }
-        let Some(texts) = body["input"].as_array() else {
-            let is_show = head.starts_with("POST /api/show ");
-            let reply = if is_show {
-                json!({})
-            } else {
-                json!({ "models": [] })
-            };
-            return Reply::Whole(200, reply);
-        };
-        let points = (0..texts.len()).map(|at| json!({"index": at, "embedding": vec![1.0; 64]}));
-        Reply::Whole(200, json!({ "data": points.collect::<Vec<_>>() }))
+    serve(move |head, body| match is_silent.load(Ordering::SeqCst) {
+        true => Reply::Open(String::new()),
+        false => one_point(head, body),
     })
+}
+
+/// The same point for every text.
+fn one_point(head: &str, body: &Value) -> Reply {
+    let Some(texts) = body["input"].as_array() else {
+        let is_show = head.starts_with("POST /api/show ");
+        let reply = if is_show {
+            json!({})
+        } else {
+            json!({ "models": [] })
+        };
+        return Reply::Whole(200, reply);
+    };
+    let points = (0..texts.len()).map(|at| json!({"index": at, "embedding": vec![1.0; 64]}));
+    Reply::Whole(200, json!({ "data": points.collect::<Vec<_>>() }))
 }
 
 const LETTER: (&str, &str) = ("a/Strom.txt", "Der Stromvertrag endet am 31.12.2027.");
@@ -742,7 +745,7 @@ fn a_search_by_meaning_is_made_used_and_never_waited_for_in_vain() {
     );
     let state = || flat::meaning(lab.host.knowledge.meaning().unwrap());
     lab.write(LETTER.0, LETTER.1);
-    lab.add("a");
+    let id = lab.add("a");
     assert_eq!(lab.read_state(), KnowledgeJobState::Done);
     assert_eq!(state().state, KnowledgeMeaningState::Making);
     let other_words = "Bis zu welchem Tag zahlen wir den Versorger?";
@@ -760,6 +763,14 @@ fn a_search_by_meaning_is_made_used_and_never_waited_for_in_vain() {
     );
     assert_eq!(state().state, KnowledgeMeaningState::Ready);
     assert_eq!(lab.paths(other_words), ["Strom.txt"]);
+    // What comes later is counted on top of what was done.
+    lab.write("a/Gas.txt", "Der Gasvertrag läuft weiter.");
+    lab.host.look(id, Missing::Ask).unwrap();
+    assert_eq!(lab.end().state, KnowledgeJobState::Done);
+    assert_eq!(lab.read_state(), KnowledgeJobState::Done);
+    lab.host.understand(false).unwrap();
+    let end = lab.end();
+    assert_eq!((end.handled, end.total), (2, Some(2)));
     // From now on it takes every request and says nothing.
     is_silent.store(true, Ordering::SeqCst);
     let answers = model(&["Am 31.12.2027 [1]."]);

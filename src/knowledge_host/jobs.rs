@@ -27,7 +27,9 @@ pub(crate) type Watcher = Box<dyn Fn(&KnowledgeJob) -> bool + Send>;
 /// What a job tells about itself beside the files it has handled.
 #[derive(Default)]
 pub(super) struct Progress {
+    /// All there is to do, with what jobs `before` this one did of it: who ends a job and goes on starts at no 0.
     pub(super) total: Option<u64>,
+    pub(super) before: u64,
     pub(super) left_waiting: u64,
     pub(super) unreadable: u64,
     /// The sources that went away, and how much was handled then: a job that handles more runs again.
@@ -107,7 +109,8 @@ impl Running {
         let (files, time) = GUESS_AFTER;
         let can_guess =
             state == KnowledgeJobState::Running && handled >= files && progress.worked >= time;
-        let left = progress.total.map(|total| total.saturating_sub(handled));
+        let all = progress.before + handled;
+        let left = progress.total.map(|total| total.saturating_sub(all));
         let seconds_left = left.filter(|_| can_guess).map(|left| {
             let seconds = left as f64 * progress.worked.as_secs_f64() / handled as f64;
             count(seconds as u64)
@@ -116,7 +119,7 @@ impl Running {
             job: self.kind,
             source: self.source,
             state,
-            handled: count(handled),
+            handled: count(all),
             total: progress.total.map(count),
             seconds_left,
             missing: missing.unwrap_or_default(),

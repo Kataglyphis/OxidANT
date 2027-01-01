@@ -318,6 +318,36 @@ fn what_is_taken_out_during_a_reading_is_erased_after_it() {
 }
 
 #[test]
+fn what_was_taken_out_never_reaches_the_model_for_meaning() {
+    let (lab, much) = with_much_text(4);
+    let dir = lab.dir.clone();
+    drop(lab);
+    let asked = Arc::new(Mutex::new(String::new()));
+    let hears = asked.clone();
+    let model = serve(move |head, body| {
+        *lock(&hears) += &body.to_string();
+        one_point(head, body)
+    });
+    let lab = Lab::at(dir, Some(model));
+    lab.host.remove_source(much).unwrap();
+    // It makes the erasing end that has just begun.
+    lab.host.understand(false).unwrap();
+    let end = lab.end();
+    assert_eq!(
+        (end.job, end.state, end.handled, end.total),
+        (
+            KnowledgeJobKind::Understand,
+            KnowledgeJobState::Done,
+            1,
+            Some(1)
+        )
+    );
+    assert!(lock(&asked).contains("Stromvertrag"));
+    assert!(!lock(&asked).contains("zebra"));
+    assert_eq!(traces(&lab, "zebra"), 0);
+}
+
+#[test]
 fn what_is_left_out_is_erased_after_the_next_reading() {
     let lab = with_letter();
     lab.write("b/privat/1.txt", "zebra");

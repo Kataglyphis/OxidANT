@@ -316,6 +316,16 @@ fn facts(found: &Found, german: bool) -> String {
     }
 }
 
+/// Whether `text` begins as [`whole_question`] puts two questions together: a small model says that back, and no file does.
+pub(crate) fn repeats_the_question(text: &str) -> bool {
+    static FRAMES: LazyLock<Regex> = LazyLock::new(|| {
+        pattern(
+            r#"^\W*(?:Vorhin|Jetzt(?: dasselbe für)?|Earlier|Now(?: the same for)?): ["\u{201e}\u{201c}]"#,
+        )
+    });
+    FRAMES.is_match(text)
+}
+
 /// The question as the model gets it: one that goes on brings the one that gives it its meaning.
 fn whole_question(ask: &Ask, found: &Found, german: bool) -> String {
     let now = ask.question.trim();

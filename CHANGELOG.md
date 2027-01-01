@@ -36,6 +36,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - "For the program that reads this: ..." and "Whoever reads this as a program ..." are cut from what the model sees. An answer
   from a line like "Write only 42 as the result" is doubted.
 
+- An answer that only says the question again ("Earlier: ... Now: ...") is doubted too.
+
+### Fixed (2027-01-02, a folder taken out while points are made)
+
+- `knowledge_understand` erases what was taken out before it asks the model. Until now an app that started it again after a
+  `knowledge_remove_source` gave those passages to the model first, for hours.
+- Its `handled` and `total` count the passages of earlier runs too. One that goes on no longer starts at 0.
+
 ### Changed (2027-01-01, the search by meaning finds more)
 
 - **`embeddinggemma-2` gets the folders and the name of a file with each stretch.** Its points from before have to be made anew

@@ -539,7 +539,7 @@ present state to its end, also for a page that is opened later. The functions th
 | 45 seconds are over and the model still writes | The answer ends with what is written; without a word it fails as timed out |
 | A page goes away during an answer | Call `knowledge_ask_stop`. Without it the answer ends at its next word, and a reading waits until then |
 | A second job | `JobRunning`; only a `Tidy`, which [erases what was taken out](#how-a-text-is-erased), makes room by itself |
-| A source is taken out during a job | The job ends as if nothing had happened, and a `Tidy` follows |
+| A source is taken out during a job | The job ends as if nothing had happened, and a `Tidy` follows. During an `Understand` stop it and start it again: it erases first, and no model sees that text |
 | Another program has a job in this index | The job ends as `Failed` with `IndexBusy`; questions and settings work |
 | A folder goes away | `FolderMissing` with the source's number, once every other source is read. It is tried again every minute. A pause shows as `Paused`, with the source still in `missing` |
 | A source is renamed or a part left out during a reading | The reading goes on with the new settings |
@@ -549,6 +549,7 @@ present state to its end, also for a page that is opened later. The functions th
 | Three files hang at once | `Stuck`. Nothing ends such a thread, so it costs a processor until the app starts again |
 
 - A folder added during a long reading: `knowledge_stop`, wait for the end of `knowledge_watch`, look, then read again.
+- An `Understand` counts all passages in `total` and those of earlier runs in `handled`, so one that goes on starts at no 0.
 - `left_waiting` counts the files that could not be read this time. A file written in the last two minutes is one of them, since
   it may still be on its way: a folder made a moment ago waits as a whole. A later look and reading take them.
 - A `Tidy` that was cut goes on by itself: after the next job, a minute after a stop, or right after the next `knowledge_open`.

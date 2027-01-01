@@ -156,12 +156,20 @@ impl Host {
         let knowledge = self.knowledge.clone();
         self.jobs
             .start(KnowledgeJobKind::Understand, None, move |job| {
+                // First of all, or the model would work for hours on a folder that the user took out.
+                match knowledge.settle(&job.control) {
+                    Ok(_) | Err(KnowledgeError::IndexBusy) => {}
+                    Err(e) => return Err(e),
+                }
                 if again {
                     knowledge.forget_meaning(&job.control)?;
                 }
                 let before = knowledge.meaning()?;
-                let done = before.understood + before.failed.values().sum::<u64>();
-                job.progress().total = Some(before.passages.saturating_sub(done));
+                {
+                    let mut progress = job.progress();
+                    progress.before = before.understood + before.failed.values().sum::<u64>();
+                    progress.total = Some(before.passages);
+                }
                 knowledge.understand(&job.control)?;
                 Ok(job.ended())
             })
