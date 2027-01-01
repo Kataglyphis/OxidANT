@@ -215,6 +215,20 @@ club](#words-names-and-meaning) and 100 about a third made-up archive:
   it was 5.1 GB for most of the job, and 81 s.
 - Other processors, ARM64 among them, were not measured.
 
+The same program on an archive that nobody who worked on the search had read, with 100 questions, 90 of them with a file:
+
+| | Before this work | Words alone | Model inside |
+| --- | --- | --- | --- |
+| Right answers of 100, by the program's own rules | 60 | 62 | 76 |
+| Right file first, of 90 | 27 | 32 | 55 |
+| Right file among the five | 48 | 55 | 79 |
+
+- There meaning does give more right answers: against words alone 17 were won and 3 lost (sign test, p = 0.003).
+- Claude judged the answers blind too: 59 right before this work, 73 with the model inside. No person checked the verdicts.
+- It was the third round of measuring on this archive. An earlier round had already tried the double weight of meaning there, so
+  a fresh archive may give a little less.
+- Weakest are questions that need the next page of a file: 4 of 10 right.
+
 ## A folder or a network drive on a Windows PC
 
 1. Put `knowledge.exe` into a folder on the PC's own disk. The index goes to `%LOCALAPPDATA%`, also for files on a network drive.

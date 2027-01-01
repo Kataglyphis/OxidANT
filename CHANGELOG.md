@@ -32,6 +32,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - After a renaming only that text gets new points. Until then it is found by the old ones.
 - The search by meaning counts twice as much as the words, and looks at the 1,000 nearest points of each shelf instead of 300.
   Of 281 questions this and the titles answer 244 right instead of 240, which may be chance.
+- On an archive that nobody who worked on the search had read, 76 of 100 answers are right with the model inside, and 62 with
+  words alone.
 - Of bills that differ only by their date, the search by meaning puts the newest first too, unless the question names a time or
   asks for the first. The right file stands first for 173 of 256 questions instead of 165.
 - `knowledge remove` during a job of another program says that the next `look` erases the text. It ended with an error before.
