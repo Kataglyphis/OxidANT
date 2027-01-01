@@ -1,6 +1,6 @@
 //! The chain-built ONNX Runtime, for the detector (`kataglyphis_inference`) and for AccelerANTgine's engine
 //! (`kataglyphis_accel_bridge`): [`ort_runtime`] loads it, [`device`] puts a device's provider on a session,
-//! [`ort_plugin`] registers the vendors' plugin modules and [`session`] runs any model of float tensors.
+//! [`ort_plugin`] registers the vendors' plugin modules and [`session`] runs any model that gives float tensors.
 
 // The owner's hard gate on function size; clippy.toml holds the limit.
 #![warn(clippy::too_many_lines)]

@@ -2,12 +2,13 @@
 //! `ort::Error<SessionBuilder>` is not `Send + Sync`, so anyhow's `.context()` cannot take it.
 
 use std::ffi::{c_char, c_int, CString};
+use std::fmt::Debug;
 use std::ptr::NonNull;
 
 use anyhow::{bail, Context, Result};
 use ort::ep::ArbitrarilyConfigurableExecutionProvider;
 use ort::session::Session;
-use ort::value::{DynValue, TensorRef};
+use ort::value::{DynValue, PrimitiveTensorElementType, TensorRef};
 use ort::AsPointer;
 
 /// Maps `ort::Error<R>` for any `R` into `anyhow::Error` through its unconditional `Display`.
@@ -122,9 +123,9 @@ impl Provider for Dnnl {
 
 /// Every output of one run, without `Session::run`'s exclusive borrow: ONNX Runtime documents `Run` as safe from several
 /// threads, and the C++ engine ran it so on every provider but DirectML, for which the caller holds a lock.
-pub(crate) fn run_shared(
+pub(crate) fn run_shared<T: PrimitiveTensorElementType + Debug>(
     session: &Session,
-    inputs: &[(&str, TensorRef<'_, f32>)],
+    inputs: &[(&str, TensorRef<'_, T>)],
 ) -> ort::Result<Vec<DynValue>> {
     let c_names = |names: Vec<&str>| -> ort::Result<Vec<CString>> {
         names

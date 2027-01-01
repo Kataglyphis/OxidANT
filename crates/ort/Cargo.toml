@@ -3,7 +3,7 @@ name = "kataglyphis_ort"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The chain-built ONNX Runtime for the detector and for a host's engine: loading it, its devices and plugin modules, and a session over any model of float tensors."
+description = "The chain-built ONNX Runtime for the detector and for a host's engine: loading it, its devices and plugin modules, and a session over any model that gives float tensors."
 
 [dependencies]
 anyhow = { workspace = true }

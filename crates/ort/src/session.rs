@@ -1,6 +1,7 @@
 //! One ONNX Runtime session over a model file, on a device: built the same way for the detector here and for a host's
-//! engine, which gives any float inputs by name and reads every output ([`ModelSession`]).
+//! engine, which gives any float or whole-number inputs by name and reads every output ([`ModelSession`]).
 
+use std::fmt::Debug;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -8,7 +9,7 @@ use std::time::{Duration, Instant};
 use log::info;
 use ort::session::builder::SessionBuilder;
 use ort::session::Session;
-use ort::value::{DynValue, TensorRef, ValueType};
+use ort::value::{DynValue, PrimitiveTensorElementType, TensorRef, ValueType};
 
 use crate::device::{provider_label, providers_for_device, with_provider, Device};
 use crate::ort_ext::{run_shared, OrtResultExt, Provider};
@@ -198,11 +199,17 @@ fn keeping_the_compiled_model(
     Ok(builder)
 }
 
+/// What an input may hold: `f32`, or `i64` for the tokens of a text.
+pub trait Number: PrimitiveTensorElementType + Copy + Debug + 'static {}
+
+impl Number for f32 {}
+impl Number for i64 {}
+
 /// One named input: `values` in row-major order, as many as `shape` has elements.
 #[derive(Debug, Clone, Copy)]
-pub struct Input<'a> {
+pub struct Input<'a, T = f32> {
     pub name: &'a str,
-    pub values: &'a [f32],
+    pub values: &'a [T],
     pub shape: &'a [usize],
 }
 
@@ -300,8 +307,8 @@ impl ModelSession {
         self.intra_threads
     }
 
-    /// Runs the model on `inputs`, which are borrowed, never copied, and returns every output.
-    pub fn run(&self, inputs: &[Input]) -> Result<Outputs, RunError> {
+    /// Runs the model on `inputs`, all of one type and borrowed, never copied, and returns every output.
+    pub fn run<T: Number>(&self, inputs: &[Input<T>]) -> Result<Outputs, RunError> {
         let mut tensors = Vec::with_capacity(inputs.len());
         for input in inputs {
             let elements = input

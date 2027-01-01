@@ -100,6 +100,43 @@ fn inputs_go_by_name_and_every_output_comes_back_in_the_model_s_order() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// Two inputs of whole numbers, as a language model takes them, and floats as the answer.
+fn token_ids(folder: &Path) -> PathBuf {
+    let row = |name| value(name, INT64, &[DYNAMIC, DYNAMIC]);
+    let graph = [
+        bytes(1, &node("Mul", &["ids", "mask"], &["kept"], &[])),
+        bytes(1, &node("Cast", &["kept"], &["point"], &[int("to", FLOAT)])),
+        bytes(2, b"tokens"),
+        bytes(11, &row("ids")),
+        bytes(11, &row("mask")),
+        bytes(12, &value("point", FLOAT, &[DYNAMIC, DYNAMIC])),
+    ]
+    .concat();
+    let path = folder.join("tokens.onnx");
+    std::fs::write(&path, file(&graph, &[])).unwrap();
+    path
+}
+
+#[test]
+fn whole_numbers_go_in_where_the_model_takes_them() {
+    let folder = folder("tokens");
+    let session = ModelSession::load(&token_ids(&folder), Device::Cpu, &SETTINGS).unwrap();
+    let row = |name, values: &'static [i64]| Input {
+        name,
+        values,
+        shape: &[1, 3],
+    };
+    let point = session.run(&[row("ids", &[2, 262_143, 1]), row("mask", &[1, 1, 0])]);
+    assert_eq!(point.unwrap().get(0).unwrap().1, [2.0, 262_143.0, 0.0]);
+    let floats = [1.0; 3];
+    let wrong = session.run(&[
+        input("ids", &floats, &[1, 3]),
+        input("mask", &floats, &[1, 3]),
+    ]);
+    assert!(matches!(wrong.unwrap_err(), RunError::Run(_)));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 #[test]
 fn a_run_refuses_what_the_model_cannot_take_or_a_host_cannot_read() {
     let folder = folder("refusals");
