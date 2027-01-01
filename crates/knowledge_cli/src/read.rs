@@ -117,6 +117,10 @@ pub fn in_process(knowledge: &Knowledge) -> Result<ExitCode> {
         report.errors,
         report.left_waiting
     );
+    if report.left_waiting > 0 && report.ended == Ended::Done {
+        // A file written a moment ago may still be on its way, so a folder just copied waits as a whole.
+        println!("these are still being written or would not open: read again in two minutes");
+    }
     // Exiting frees the threads that hang; nothing else can.
     std::process::exit(i32::from(match report.ended {
         Ended::Stopped => STOPPED,

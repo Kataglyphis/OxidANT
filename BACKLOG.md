@@ -70,7 +70,7 @@ its open work is here.
       ModelANT's future release `embeddinggemma_2-v1` with the hash of a build on Windows
       ([docs/knowledge.md](docs/knowledge.md#the-model-for-meaning-inside-the-program)). Next: ModelANT builds it in the Linux
       image and releases it with its licence and Google's Prohibited Use Policy, and the lock takes that hash. Then
-      `fetch-models.sh` and `Get-Models.ps1` fetch it for the test steps, and `inside_tests.rs` reads the contract from the ModelANT
+      the test steps fetch it (`fetch-models.sh --meaning`, `Get-Models.ps1 -Meaning`), and `inside_tests.rs` reads the contract from the ModelANT
       gitlink instead of its copy. Done when an app's download works and a missing model fails the lanes' tests.
 - [ ] **Your own files: the model for meaning on other processors** (S, ★★). It was measured on one x64 desktop under Windows
       ([docs/knowledge.md](docs/knowledge.md#the-model-for-meaning-inside-the-program)). Its weights are whole numbers of 8 bits,

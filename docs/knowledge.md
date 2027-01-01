@@ -177,6 +177,7 @@ has beside it. Nobody has to set up a server.
 
 - `resources/models/meaning.lock` names the archive. `knowledge_meaning_catalog()` offers it to an app, which fetches it
   [like a language model](text.md#downloading-a-model). The program takes the unpacked folder: `--meaning-dir`. The folder keeps its name.
+  `fetch-models.sh --meaning --dest models` (Windows: `Get-Models.ps1 -Meaning -Destination models`) unpacks it.
 - The model is under Apache-2.0, and Google asks its users to follow the Prohibited Use Policy of Gemma too. An app shows both
   where it offers the model.
 - Its points and those of `embeddinggemma-2` in a llama-server are one model's: an index made with one is searched with the
@@ -546,8 +547,8 @@ present state to its end, also for a page that is opened later. The functions th
 | Three files hang at once | `Stuck`. Nothing ends such a thread, so it costs a processor until the app starts again |
 
 - A folder added during a long reading: `knowledge_stop`, wait for the end of `knowledge_watch`, look, then read again.
-- `left_waiting` counts the files that could not be read this time, such as one still being written. A later look and reading
-  take them.
+- `left_waiting` counts the files that could not be read this time. A file written in the last two minutes is one of them, since
+  it may still be on its way: a folder made a moment ago waits as a whole. A later look and reading take them.
 - A `Tidy` that was cut goes on by itself: after the next job, a minute after a stop, or right after the next `knowledge_open`.
   `knowledge_watch` shows one that follows a job only when it fails, and until then how that job ended.
 - Before the app exits, call `knowledge_stop` and wait for the end of `knowledge_watch`. Then no file loses an attempt.

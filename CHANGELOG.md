@@ -20,6 +20,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   model in a server ([figures](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/knowledge.md#the-model-for-meaning-inside-the-program)).
 - `knowledge_meaning_catalog()` lists the models for it, from `resources/models/meaning.lock`. An app fetches one with the
   calls it has for language models. `text_model_catalog()` does not list them. ModelANT has not released the archive yet.
+- `fetch-models.sh --meaning` and `Get-Models.ps1 -Meaning` fetch and unpack that archive.
+- `knowledge read` says why files are left waiting: one written in the last two minutes may still be on its way.
 - The making of the points goes behind every other work on the computer, and waits for a question after the stretch at hand. A
   stop waits for no stretch. With a server it waits after each 16 passages, as before.
 - `kataglyphis_ort::session` takes inputs of whole numbers (`i64`) too. `ModelSession::run_large` gives the memory of a large

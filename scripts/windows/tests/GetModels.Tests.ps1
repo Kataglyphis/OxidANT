@@ -37,6 +37,17 @@ Describe 'Get-Models.ps1 leaves -dml rows to -IncludeDirectML' {
     & $getModels -Lock $plain -Destination (Join-Path $TestDrive 'out')
     Should -Invoke python -Times 1 -Exactly -ParameterFilter { $args -contains '--lock' -and $args -notcontains '--only' }
   }
+  It 'unpacks the model for meaning from meaning.lock outside resources with -Meaning' {
+    $meaningLock = Join-Path $root 'resources/models/meaning.lock'
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $meaningLock) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../../resources/models/meaning.lock') -Destination $meaningLock
+    & $getModels -Meaning
+    Should -Invoke python -Times 1 -Exactly -ParameterFilter {
+      $joined = $args -join ' '
+      $args -contains '--extract' -and $args -notcontains '--only' -and $joined -match 'models[\\/]meaning\.lock' -and
+        $joined -match '--dest \S*target[\\/]llm-models'
+    }
+  }
   It 'takes the photos from frames.lock and unpacks them with -Frames' {
     $framesLock = Join-Path $root 'crates/inference/tests/frames/frames.lock'
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $framesLock) | Out-Null

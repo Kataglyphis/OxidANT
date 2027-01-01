@@ -79,6 +79,23 @@ fn nothing_is_read_before_the_source_is_approved() {
 }
 
 #[test]
+fn a_file_written_a_moment_ago_waits_and_the_program_says_why() {
+    let dir = tempfile::tempdir().unwrap();
+    let tree = dir.path().join("Haus");
+    fs::create_dir(&tree).unwrap();
+    fs::write(
+        tree.join("Strom.txt"),
+        "Der Stromvertrag endet am 31.12.2027.",
+    )
+    .unwrap();
+    let run = |args: &[&str]| knowledge(dir.path()).args(args).assert().success();
+    run(&["add", tree.to_str().unwrap()]);
+    run(&["look"]);
+    run(&["approve", "1"]);
+    run(&["read"]).stdout(contains("1 left waiting").and(contains("again in two minutes")));
+}
+
+#[test]
 fn a_question_is_answered_from_the_folder() {
     let dir = looked_at();
     knowledge(dir.path())

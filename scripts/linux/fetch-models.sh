@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetches each file models.lock (--llm: llm.lock, --scenes: scenes.lock, --frames: frames.lock, all unpacked; --detector-m: detector-m.lock) names into --dest (default: beside the lock), checked by SHA-256, through a cache: the hub's fetcher.
+# Fetches each file models.lock (--llm: llm.lock, --meaning: meaning.lock, --scenes: scenes.lock, --frames: frames.lock, all unpacked; --detector-m: detector-m.lock) names into --dest (default: beside the lock), checked by SHA-256, through a cache: the hub's fetcher.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -26,6 +26,11 @@ case "${1-}" in
             fi
             ;;
         esac
+        ;;
+    --meaning)
+        shift
+        lock="${root}/resources/models/meaning.lock"
+        extract=(--extract)
         ;;
     --scenes)
         shift

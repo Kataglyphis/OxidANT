@@ -1,5 +1,5 @@
 #requires -Version 7.0
-# Puts every file resources\models\models.lock (-Scenes: resources\scenes\scenes.lock, -Frames: crates\inference\tests\frames\frames.lock, -DetectorM: crates\inference\models\detector-m.lock) names into -Destination, checked by SHA-256, through a cache: the hub's fetcher.
+# Puts every file resources\models\models.lock (-Meaning: resources\models\meaning.lock, -Scenes: resources\scenes\scenes.lock, -Frames: crates\inference\tests\frames\frames.lock, -DetectorM: crates\inference\models\detector-m.lock) names into -Destination, checked by SHA-256, through a cache: the hub's fetcher.
 [CmdletBinding()]
 param(
   # Default: the lock's own directory, where the app and the packaging steps look.
@@ -7,6 +7,8 @@ param(
   [string]$Lock = (Join-Path $PSScriptRoot '..\..\resources\models\models.lock'),
   # Each file is an archive unpacking to <name>\, as llm.lock's GenAI model directories are.
   [switch]$Extract,
+  # The model for the search by meaning, unpacked into target\llm-models, outside resources\, which Build-Windows.ps1 bundles.
+  [switch]$Meaning,
   # The WebGPU viewer's scenes, unpacked beside scenes.lock; never part of a package.
   [switch]$Scenes,
   # The labelled photos the detector is measured on, unpacked beside frames.lock, outside resources\, which Build-Windows.ps1 bundles.
@@ -36,6 +38,11 @@ function Get-OnlyNonDirectML {
 $fetcher = Join-Path $PSScriptRoot '..\..\third_party\ANTfrastructure\linux\scripts\lib\fetch-data-lock.py'
 if (-not (Test-Path -LiteralPath $fetcher -PathType Leaf)) {
   throw "No hub fetcher at ${fetcher}: git submodule update --init third_party/ANTfrastructure"
+}
+if ($Meaning) {
+  $Lock = Join-Path $PSScriptRoot '..\..\resources\models\meaning.lock'
+  $Extract = $true
+  if (-not $Destination) { $Destination = Join-Path $PSScriptRoot '..\..\target\llm-models' }
 }
 if ($Scenes) {
   $Lock = Join-Path $PSScriptRoot '..\..\resources\scenes\scenes.lock'
