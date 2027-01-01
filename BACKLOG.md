@@ -184,6 +184,11 @@ its open work is here.
 - [ ] **Your own files: what is not read yet** (L, ★★). Scanned pages (`page_todo` lists them), photos, sound and film; files over
       256 MB; archives, `pst` among them. A file a cloud drive keeps only as a placeholder is downloaded when it is read: ask first.
       Each kind is done when a test file of it answers a question.
+  - Scans come first. Candidate since 2027-01-02: PP-OCRv6 small (Apache-2.0, 10 MB to find the lines and 21 MB to read them, both
+    as ONNX from PaddlePaddle). Its alphabet has the umlauts, ß, €, § and °, but no `„`. Its makers give 0.6 s per picture on a
+    processor. `pdf_oxide` already hands out a page's pictures; its own text recognition links other runtimes, so ours runs the models.
+  - Measure on made-up German scans before it is built in: the words it gets right, the time per page on the processor and on
+    DirectML, a crooked and an upside-down page.
 - [ ] **Watch the weekly riscv64 GPU run's 180 minutes** (M, ★★). Four of the last five runs were cut off at the
       old 120. Run 50570110338 (2026-12-20) had only come to `feature_matrix`, the renderer's twelfth test file.
       Done when a scheduled run is green; if one hits the limit again, shards split the suites, as
