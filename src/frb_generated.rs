@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1893896712;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 352132796;
 
 // Section: executor
 
@@ -1445,6 +1445,35 @@ fn wire__crate__api__knowledge__knowledge_meaning_impl(
                 })(
                 ))
             }
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_meaning_catalog_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_meaning_catalog",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::knowledge::knowledge_meaning_catalog())?;
+                std::result::Result::Ok(output_ok)
+            })())
         },
     )
 }
@@ -3680,9 +3709,11 @@ impl SseDecode for crate::api::knowledge::KnowledgeMeaningModel {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_baseUrl = <String>::sse_decode(deserializer);
         let mut var_model = <String>::sse_decode(deserializer);
+        let mut var_modelDir = <Option<String>>::sse_decode(deserializer);
         return crate::api::knowledge::KnowledgeMeaningModel {
             base_url: var_baseUrl,
             model: var_model,
+            model_dir: var_modelDir,
         };
     }
 }
@@ -5080,62 +5111,62 @@ fn pde_ffi_dispatcher_primary_impl(
         42 => {
             wire__crate__api__knowledge__knowledge_meaning_impl(port, ptr, rust_vec_len, data_len)
         }
-        43 => wire__crate__api__knowledge__knowledge_model_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__knowledge__knowledge_open_impl(port, ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__knowledge__knowledge_page_impl(port, ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__knowledge__knowledge_read_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__knowledge__knowledge_remove_source_impl(
+        44 => wire__crate__api__knowledge__knowledge_model_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__knowledge__knowledge_open_impl(port, ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__knowledge__knowledge_page_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__knowledge__knowledge_read_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__knowledge__knowledge_remove_source_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        49 => wire__crate__api__knowledge__knowledge_rename_source_impl(
+        50 => wire__crate__api__knowledge__knowledge_rename_source_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        50 => {
+        51 => {
             wire__crate__api__knowledge__knowledge_sources_impl(port, ptr, rust_vec_len, data_len)
         }
-        52 => wire__crate__api__knowledge__knowledge_understand_impl(
+        53 => wire__crate__api__knowledge__knowledge_understand_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        53 => wire__crate__api__knowledge__knowledge_unread_impl(port, ptr, rust_vec_len, data_len),
-        54 => wire__crate__api__knowledge__knowledge_unread_files_impl(
+        54 => wire__crate__api__knowledge__knowledge_unread_impl(port, ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__knowledge__knowledge_unread_files_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        55 => wire__crate__api__knowledge__knowledge_watch_impl(port, ptr, rust_vec_len, data_len),
-        56 => wire__crate__api__webcam__list_cameras_impl(port, ptr, rust_vec_len, data_len),
-        63 => {
+        56 => wire__crate__api__knowledge__knowledge_watch_impl(port, ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__webcam__list_cameras_impl(port, ptr, rust_vec_len, data_len),
+        64 => {
             wire__crate__api__profiling__profiling_operators_impl(port, ptr, rust_vec_len, data_len)
         }
-        68 => {
+        69 => {
             wire__crate__api__speech__speech_model_download_impl(port, ptr, rust_vec_len, data_len)
         }
-        70 => {
+        71 => {
             wire__crate__api__webcam__start_webcam_inference_impl(port, ptr, rust_vec_len, data_len)
         }
-        74 => wire__crate__api__text__text_embed_impl(port, ptr, rust_vec_len, data_len),
-        75 => wire__crate__api__text__text_generate_impl(port, ptr, rust_vec_len, data_len),
-        79 => wire__crate__api__text_models__text_model_download_impl(
+        75 => wire__crate__api__text__text_embed_impl(port, ptr, rust_vec_len, data_len),
+        76 => wire__crate__api__text__text_generate_impl(port, ptr, rust_vec_len, data_len),
+        80 => wire__crate__api__text_models__text_model_download_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        81 => {
+        82 => {
             wire__crate__api__text_models__text_model_size_impl(port, ptr, rust_vec_len, data_len)
         }
-        82 => wire__crate__api__text__text_providers_impl(port, ptr, rust_vec_len, data_len),
-        83 => wire__crate__api__speech__transcribe_wav_impl(port, ptr, rust_vec_len, data_len),
+        83 => wire__crate__api__text__text_providers_impl(port, ptr, rust_vec_len, data_len),
+        84 => wire__crate__api__speech__transcribe_wav_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -5178,33 +5209,36 @@ fn pde_ffi_dispatcher_sync_impl(
         35 => wire__crate__api__knowledge__knowledge_ask_impl(ptr, rust_vec_len, data_len),
         36 => wire__crate__api__knowledge__knowledge_ask_stop_impl(ptr, rust_vec_len, data_len),
         37 => wire__crate__api__knowledge__knowledge_default_dir_impl(ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__knowledge__knowledge_pause_impl(ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__knowledge__knowledge_stop_impl(ptr, rust_vec_len, data_len),
-        57 => wire__crate__api__onnx__profile_detector_image_impl(ptr, rust_vec_len, data_len),
-        58 => wire__crate__api__onnx__profile_person_detection_impl(ptr, rust_vec_len, data_len),
-        59 => wire__crate__api__profiling__profiling_clock_us_impl(ptr, rust_vec_len, data_len),
-        60 => wire__crate__api__profiling__profiling_drain_impl(ptr, rust_vec_len, data_len),
-        61 => wire__crate__api__profiling__profiling_drain_load_impl(ptr, rust_vec_len, data_len),
-        62 => wire__crate__api__profiling__profiling_marker_impl(ptr, rust_vec_len, data_len),
-        64 => {
+        43 => {
+            wire__crate__api__knowledge__knowledge_meaning_catalog_impl(ptr, rust_vec_len, data_len)
+        }
+        47 => wire__crate__api__knowledge__knowledge_pause_impl(ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__knowledge__knowledge_stop_impl(ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__onnx__profile_detector_image_impl(ptr, rust_vec_len, data_len),
+        59 => wire__crate__api__onnx__profile_person_detection_impl(ptr, rust_vec_len, data_len),
+        60 => wire__crate__api__profiling__profiling_clock_us_impl(ptr, rust_vec_len, data_len),
+        61 => wire__crate__api__profiling__profiling_drain_impl(ptr, rust_vec_len, data_len),
+        62 => wire__crate__api__profiling__profiling_drain_load_impl(ptr, rust_vec_len, data_len),
+        63 => wire__crate__api__profiling__profiling_marker_impl(ptr, rust_vec_len, data_len),
+        65 => {
             wire__crate__api__profiling__profiling_set_recording_impl(ptr, rust_vec_len, data_len)
         }
-        65 => wire__crate__api__profiling__profiling_threads_impl(ptr, rust_vec_len, data_len),
-        66 => wire__crate__api__speech__speech_model_bytes_impl(ptr, rust_vec_len, data_len),
-        67 => wire__crate__api__speech__speech_model_cancel_impl(ptr, rust_vec_len, data_len),
-        69 => wire__crate__api__speech__speech_model_installed_impl(ptr, rust_vec_len, data_len),
-        71 => wire__crate__api__webcam__stop_webcam_inference_impl(ptr, rust_vec_len, data_len),
-        72 => wire__crate__api__text__text_cancel_impl(ptr, rust_vec_len, data_len),
-        73 => wire__crate__api__text__text_default_options_impl(ptr, rust_vec_len, data_len),
-        76 => wire__crate__api__text__text_local_available_impl(ptr, rust_vec_len, data_len),
-        77 => wire__crate__api__text_models__text_model_cancel_impl(ptr, rust_vec_len, data_len),
-        78 => wire__crate__api__text_models__text_model_catalog_impl(ptr, rust_vec_len, data_len),
-        80 => wire__crate__api__text_models__text_model_installed_impl(ptr, rust_vec_len, data_len),
-        84 => wire__crate__api__onnx__use_app_model_impl(ptr, rust_vec_len, data_len),
-        85 => {
+        66 => wire__crate__api__profiling__profiling_threads_impl(ptr, rust_vec_len, data_len),
+        67 => wire__crate__api__speech__speech_model_bytes_impl(ptr, rust_vec_len, data_len),
+        68 => wire__crate__api__speech__speech_model_cancel_impl(ptr, rust_vec_len, data_len),
+        70 => wire__crate__api__speech__speech_model_installed_impl(ptr, rust_vec_len, data_len),
+        72 => wire__crate__api__webcam__stop_webcam_inference_impl(ptr, rust_vec_len, data_len),
+        73 => wire__crate__api__text__text_cancel_impl(ptr, rust_vec_len, data_len),
+        74 => wire__crate__api__text__text_default_options_impl(ptr, rust_vec_len, data_len),
+        77 => wire__crate__api__text__text_local_available_impl(ptr, rust_vec_len, data_len),
+        78 => wire__crate__api__text_models__text_model_cancel_impl(ptr, rust_vec_len, data_len),
+        79 => wire__crate__api__text_models__text_model_catalog_impl(ptr, rust_vec_len, data_len),
+        81 => wire__crate__api__text_models__text_model_installed_impl(ptr, rust_vec_len, data_len),
+        85 => wire__crate__api__onnx__use_app_model_impl(ptr, rust_vec_len, data_len),
+        86 => {
             wire__crate__api__webcam__webcam_inference_available_impl(ptr, rust_vec_len, data_len)
         }
-        86 => wire__crate__api__webcam__webcam_status_impl(ptr, rust_vec_len, data_len),
+        87 => wire__crate__api__webcam__webcam_status_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -6025,6 +6059,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeMeaningMo
         [
             self.base_url.into_into_dart().into_dart(),
             self.model.into_into_dart().into_dart(),
+            self.model_dir.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -7585,6 +7620,7 @@ impl SseEncode for crate::api::knowledge::KnowledgeMeaningModel {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.base_url, serializer);
         <String>::sse_encode(self.model, serializer);
+        <Option<String>>::sse_encode(self.model_dir, serializer);
     }
 }
 
