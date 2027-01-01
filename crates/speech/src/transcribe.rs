@@ -207,6 +207,7 @@ pub fn default_model_dir() -> Result<PathBuf, Error> {
         std::env::var_os("STT_MODEL_DIR"),
         std::env::var_os("XDG_CACHE_HOME"),
         std::env::var_os("HOME"),
+        std::env::var_os("LOCALAPPDATA"),
     )
 }
 
@@ -214,6 +215,7 @@ fn model_dir_from(
     model_dir: Option<OsString>,
     cache_home: Option<OsString>,
     home: Option<OsString>,
+    local_app_data: Option<OsString>,
 ) -> Result<PathBuf, Error> {
     if let Some(dir) = model_dir {
         return Ok(PathBuf::from(dir));
@@ -221,9 +223,14 @@ fn model_dir_from(
     cache_home
         .map(PathBuf::from)
         .or_else(|| home.map(|home| PathBuf::from(home).join(".cache")))
+        // Windows sets neither of the two outside a Unix shell.
+        .or_else(|| local_app_data.map(PathBuf::from))
         .map(|cache| cache.join(MODEL_SUBDIR))
         .ok_or_else(|| {
-            Error::Model("set STT_MODEL_DIR: neither XDG_CACHE_HOME nor HOME is set".to_owned())
+            Error::Model(
+                "set STT_MODEL_DIR: none of XDG_CACHE_HOME, HOME and LOCALAPPDATA is set"
+                    .to_owned(),
+            )
         })
 }
 
@@ -253,17 +260,18 @@ mod tests {
     fn the_model_dir_comes_from_the_environment_in_order() {
         let at_cache = PathBuf::from("/cache").join(MODEL_SUBDIR);
         let at_home = PathBuf::from("/home/u/.cache").join(MODEL_SUBDIR);
-        assert_eq!(
-            model_dir_from(os("/m"), os("/cache"), os("/home/u")).unwrap(),
-            PathBuf::from("/m")
-        );
-        assert_eq!(
-            model_dir_from(None, os("/cache"), os("/home/u")).unwrap(),
-            at_cache
-        );
-        assert_eq!(model_dir_from(None, None, os("/home/u")).unwrap(), at_home);
+        let at_local = PathBuf::from("/local").join(MODEL_SUBDIR);
+        let (cache, home, local) = (os("/cache"), os("/home/u"), os("/local"));
+        let found = |model, cache: &Option<_>, home: &Option<_>, local: &Option<_>| {
+            model_dir_from(model, cache.clone(), home.clone(), local.clone())
+        };
+        let named = found(os("/m"), &cache, &home, &local).unwrap();
+        assert_eq!(named, PathBuf::from("/m"));
+        assert_eq!(found(None, &cache, &home, &local).unwrap(), at_cache);
+        assert_eq!(found(None, &None, &home, &local).unwrap(), at_home);
+        assert_eq!(found(None, &None, &None, &local).unwrap(), at_local);
         assert!(matches!(
-            model_dir_from(None, None, None),
+            found(None, &None, &None, &None),
             Err(Error::Model(_))
         ));
     }
