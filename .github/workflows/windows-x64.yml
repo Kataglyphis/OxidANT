@@ -63,8 +63,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The programs divide by the number of jobs, so another part here is all a further split needs.
-        part: [1, 2, 3]
+        # Invoke-HostTests.ps1 divides the programs by the time they take, so another part here is all a further split needs.
+        part: [1, 2, 3, 4]
     steps:
       - name: Check out this repository, whose sources and fixtures the tests read
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

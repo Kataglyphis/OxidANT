@@ -28,9 +28,9 @@ crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md | long-share | 20.0
 crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md | ids-per-k | 1.0
 crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md | bold-per-k | 7.0
 docs/ci.md | avg-sentence | 18.9
-docs/ci.md | long-share | 11.8
+docs/ci.md | long-share | 11.7
 docs/ci.md | ids-per-k | 0.0
-docs/ci.md | bold-per-k | 7.3
+docs/ci.md | bold-per-k | 7.2
 docs/crates.md | avg-sentence | 15.8
 docs/crates.md | long-share | 4.2
 docs/crates.md | ids-per-k | 0.0
