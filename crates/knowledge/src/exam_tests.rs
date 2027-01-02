@@ -149,7 +149,7 @@ fn a_model_that_fails_costs_its_question_and_one_that_is_gone_the_measurement() 
         let fails = prompt.contains("Eins") || prompt.contains("Vier");
         if fails { "" } else { "1.187,64 €" }.into()
     });
-    assert!(measured.is_ok());
+    measured.unwrap();
     assert_eq!(seen[0], (String::new(), Some(Miss::NoWords)));
     assert_eq!((seen[1].1, seen[3].1), (None, Some(Miss::NoWords)));
     let (measured, seen) = graded(&questions, |_| String::new());
