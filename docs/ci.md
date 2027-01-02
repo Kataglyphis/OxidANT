@@ -34,8 +34,8 @@ CI runs in the family's three tiers
 Runner slots are what is scarce, so a PR gets the cheap signal and the heavy work runs once a night.
 
 - Tier 1, every PR and every push to `develop`. The gates, and one Linux x64 build: the ORT check,
-  the debug build, cargo audit and deny, the [quick tests](../third_party/ANTfrastructure/docs/quick-and-full-tests.md) and the three wasm parity checks.
-  Fmt and clippy, the Windows target's included, run beside it in the job `lint`.
+  cargo audit and deny, and the [quick tests](../third_party/ANTfrastructure/docs/quick-and-full-tests.md).
+  Fmt and clippy, the Windows target's included, the debug build and the three wasm parity checks run beside it in the job `lint`.
   Your own machine can run both first, and GitHub then skips them ([the build on your machine](#the-build-on-your-machine)).
   `scripts/nightly-tests.txt` names the slow tests that wait for the night.
   It and the riscv64 lane build with line tables only and no incremental caches: full debug info filled the runner's disk.
@@ -313,10 +313,10 @@ half, `bash scripts/linux/ci-container-steps.sh riscv64-test`, runs `cargo test 
 - **Every container step of the Linux lanes is one named step of `scripts/linux/ci-container-steps.sh`**; `reusable-linux.yml` runs exactly `bash scripts/linux/ci-container-steps.sh <step>`, so reproduce one the same way inside the image. Packaging is the exception: `scripts/linux/package-linux.sh`, run `--privileged` for flatpak-builder.
 - The x64 lane runs the Windows type check on every push, after fmt-clippy in the job `lint`. It installs nothing,
   and the arm64 lane skips it.
-- `lint` keeps its own compiler cache, `<arch>-lint`: clippy's objects are of no use to the build job, and the two
-  together outgrow one cache. Every container step ends with its cache counts, and a line that says
-  `cache full` means the cap is too small for that job. The `size` input of `.github/actions/cargo-cache` sets it, and the
-  build job takes 2500M. The rustdoc log, the release build and coverage compile without the cache
+- `lint` keeps its own compiler cache, `<arch>-lint`: the tests read no object of clippy's, the debug build's or the
+  browser modules', and all together outgrow one cache. Every container step ends with its cache counts, and a line that says
+  `cache full` means the cap is too small for that job. `CARGO_CACHE_SIZE` and `LINT_CACHE_SIZE` in
+  `reusable-linux.yml` set the two. The rustdoc log, the release build and coverage compile without the cache
   (`NO_COMPILER_CACHE`). No pull request reads their objects. They would push out the ones it reads.
 - The docs site is `docs.yml`'s, not a lane's. The nightly run checks it after a red lane too, and then does not publish it. How the
   site is built and checked: the hub's [docs sites](../third_party/ANTfrastructure/docs/docs-sites.md). Two rules
