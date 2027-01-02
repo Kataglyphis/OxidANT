@@ -43,8 +43,9 @@ env:
   # Full debug info and incremental caches filled the disk (run 51123040261).
   CONTAINER_ENV: >-
     -e CARGO_TERM_COLOR=always -e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_DEV_DEBUG=line-tables-only
-  # One build job compiles 1213 crates, about 2 GB; at 1500M only the last 935 stayed and no run had a hit (run 53008328870).
-  CARGO_CACHE_SIZE: 2500M
+  # Above what one run of the job writes, or each run evicts what the next one reads (run 53008328870); the cold sizes are run 53221262444's.
+  CARGO_CACHE_SIZE: 1800M
+  LINT_CACHE_SIZE: 2200M
   # For what a pull request never compiles: its 1543 objects pushed the build's own out of the cache each night (run 53069058634).
   NO_COMPILER_CACHE: -e RUSTC_WRAPPER=
 
@@ -100,12 +101,6 @@ jobs:
           extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh ort-chain-only'
 
-      - name: Debug build
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
-        with:
-          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
-          script: bash -lc 'bash scripts/linux/ci-container-steps.sh debug'
-
       # Gating: .cargo/audit.toml and deny.toml's [advisories].ignore must agree.
       - name: Security checks (cargo audit + cargo deny)
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
@@ -119,27 +114,6 @@ jobs:
         with:
           extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }} -e TEST_TIER=${{ inputs.full && 'full' || 'quick' }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh test'
-
-      # Gating: vision_core as the browser's wasm module, ModelANT's contract in node equal to native bit for bit.
-      - name: vision_core on wasm32 against native
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
-        with:
-          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
-          script: bash -lc 'bash scripts/linux/ci-container-steps.sh vision-web'
-
-      # Gating: the ESP32 protocol as the browser's wasm module for Web Serial, its cases equal to native bit for bit.
-      - name: The ESP32 protocol on wasm32 against native
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
-        with:
-          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
-          script: bash -lc 'bash scripts/linux/ci-container-steps.sh esp32-web'
-
-      # Gating: the browser's tokenizer as a wasm module, text-generation-v1's prompt ids equal to native and to GenAI.
-      - name: The tokenizer on wasm32 against native and GenAI
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
-        with:
-          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
-          script: bash -lc 'bash scripts/linux/ci-container-steps.sh text-web'
 
       - name: Rustdoc warnings log
         if: inputs.full
@@ -225,9 +199,9 @@ jobs:
           key: ${{ inputs.arch }}-cargo
           save: ${{ steps.cc.outputs.path }}
 
-  # Its own runner: in the build job clippy held the tests up for 17 minutes, and they read nothing it makes.
+  # Its own runner: in the build job these steps held the tests up for half an hour, and the tests read nothing they make.
   lint:
-    name: Format and clippy (${{ inputs.arch }})
+    name: Format, clippy, debug build, browser modules (${{ inputs.arch }})
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 90
     permissions:
@@ -248,6 +222,7 @@ jobs:
         uses: ./.github/actions/cargo-cache
         with:
           key: ${{ inputs.arch }}-lint
+          size: ${{ env.LINT_CACHE_SIZE }}
 
       # Gating, never continue-on-error.
       - name: Check formatting and clippy
@@ -263,6 +238,33 @@ jobs:
         with:
           extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh clippy-windows'
+
+      - name: Debug build
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
+          script: bash -lc 'bash scripts/linux/ci-container-steps.sh debug'
+
+      # Gating: vision_core as the browser's wasm module, ModelANT's contract in node equal to native bit for bit.
+      - name: vision_core on wasm32 against native
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
+          script: bash -lc 'bash scripts/linux/ci-container-steps.sh vision-web'
+
+      # Gating: the ESP32 protocol as the browser's wasm module for Web Serial, its cases equal to native bit for bit.
+      - name: The ESP32 protocol on wasm32 against native
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
+          script: bash -lc 'bash scripts/linux/ci-container-steps.sh esp32-web'
+
+      # Gating: the browser's tokenizer as a wasm module, text-generation-v1's prompt ids equal to native and to GenAI.
+      - name: The tokenizer on wasm32 against native and GenAI
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
+          script: bash -lc 'bash scripts/linux/ci-container-steps.sh text-web'
 
       - name: Save the cargo and compiler cache
         if: always() && steps.cc.outputs.path != ''
