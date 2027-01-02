@@ -44,7 +44,7 @@ env:
   CONTAINER_ENV: >-
     -e CARGO_TERM_COLOR=always -e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_DEV_DEBUG=line-tables-only
   # One build job compiles 1213 crates, about 2 GB; at 1500M only the last 935 stayed and no run had a hit (run 53008328870).
-  CARGO_CACHE_SIZE: 2500M
+  CARGO_CACHE_SIZE: 9000M
   # For what a pull request never compiles: its 1543 objects pushed the build's own out of the cache each night (run 53069058634).
   NO_COMPILER_CACHE: -e RUSTC_WRAPPER=
 
@@ -88,7 +88,7 @@ jobs:
         id: cc
         uses: ./.github/actions/cargo-cache
         with:
-          key: ${{ inputs.arch }}-cargo
+          key: ${{ inputs.arch }}-probecargo
           size: ${{ env.CARGO_CACHE_SIZE }}
 
       # Each container step below reproduces by hand as `bash scripts/linux/ci-container-steps.sh <step>` in the family image.
@@ -195,7 +195,7 @@ jobs:
         if: always() && steps.cc.outputs.path != ''
         uses: ./.github/actions/cargo-cache
         with:
-          key: ${{ inputs.arch }}-cargo
+          key: ${{ inputs.arch }}-probecargo
           save: ${{ steps.cc.outputs.path }}
 
   # Its own runner: in the build job clippy held the tests up for 17 minutes, and they read nothing it makes.
@@ -220,7 +220,8 @@ jobs:
         id: cc
         uses: ./.github/actions/cargo-cache
         with:
-          key: ${{ inputs.arch }}-lint
+          key: ${{ inputs.arch }}-probelint
+          size: 9000M
 
       # Gating, never continue-on-error.
       - name: Check formatting and clippy
@@ -268,7 +269,7 @@ jobs:
         if: always() && steps.cc.outputs.path != ''
         uses: ./.github/actions/cargo-cache
         with:
-          key: ${{ inputs.arch }}-lint
+          key: ${{ inputs.arch }}-probelint
           save: ${{ steps.cc.outputs.path }}
 
   # Its own runner: tarpaulin builds and runs every test a second time, and behind the build job the two passed its limit (run 52037739714).
@@ -294,7 +295,7 @@ jobs:
         id: cc
         uses: ./.github/actions/cargo-cache
         with:
-          key: ${{ inputs.arch }}-cargo
+          key: ${{ inputs.arch }}-probecargo
 
       - name: Run coverage
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
