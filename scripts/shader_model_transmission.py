@@ -20,11 +20,11 @@ class Glass:
     bend: Real
     absorption: Vec
     through: Vec
-    dispersion: Real = Real(0.0)
+    dispersion: Real
 
 
 def no_glass() -> Glass:
-    return Glass(Real(0.0), Real(0.0), Real(0.0), Real(1.0), Vec(0.0, 0.0, 0.0), Vec(0.0, 0.0, 0.0))
+    return Glass(Real(0.0), Real(0.0), Real(0.0), Real(1.0), Vec(0.0, 0.0, 0.0), Vec(0.0, 0.0, 0.0), Real(0.0))
 
 
 def lay_glass(glass: Vec, absorption: Vec, roughness: Real, front_face: bool) -> Glass:
