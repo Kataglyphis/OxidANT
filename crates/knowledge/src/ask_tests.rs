@@ -656,6 +656,18 @@ fn a_prompt_the_model_calls_too_long_is_halved_once() {
 }
 
 #[test]
+fn a_model_without_a_word_to_one_short_source_is_named_as_the_reason() {
+    let lab = read(&[("Strom.txt", "Der Stromvertrag endet 2027.")]);
+    let server = server(&[(200, chat_stream(&[], "stop", 1))]);
+    let asked = question("Wann endet der Stromvertrag?");
+    let (answered, ..) = ask(&lab, &server.base_url, &asked);
+    let Err(KnowledgeError::Model(TextError::GenerationFailed(why))) = answered else {
+        panic!("{answered:?}");
+    };
+    assert!(!why.is_empty());
+}
+
+#[test]
 fn a_model_in_ollamas_cloud_is_refused_before_it_reads_a_word() {
     let lab = read(&[("Strom.txt", "Der Stromvertrag endet 2027.")]);
     let shown =

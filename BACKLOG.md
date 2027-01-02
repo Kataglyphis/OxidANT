@@ -184,11 +184,15 @@ its open work is here.
 - [ ] **Your own files: what is not read yet** (L, ★★). Scanned pages (`page_todo` lists them), photos, sound and film; files over
       256 MB; archives, `pst` among them. A file a cloud drive keeps only as a placeholder is downloaded when it is read: ask first.
       Each kind is done when a test file of it answers a question.
-  - Scans come first. Candidate since 2027-01-02: PP-OCRv6 small (Apache-2.0, 10 MB to find the lines and 21 MB to read them, both
-    as ONNX from PaddlePaddle). Its alphabet has the umlauts, ß, €, § and °, but no `„`. Its makers give 0.6 s per picture on a
-    processor. `pdf_oxide` already hands out a page's pictures; its own text recognition links other runtimes, so ours runs the models.
-  - Measure on made-up German scans before it is built in: the words it gets right, the time per page on the processor and on
-    DirectML, a crooked and an upside-down page.
+  - Scans come first, with PP-OCRv6 (Apache-2.0, ONNX files from PaddlePaddle): the small model finds the lines (10 MB), the medium
+    one reads them (77 MB). Its alphabet has the umlauts, ß, €, § and °, but no `„`. `pdf_oxide` already hands out a page's
+    pictures; its own text recognition links other runtimes, so ours runs the models.
+  - Measured on 2027-01-02 with three made-up German pages at 200 dpi, each clean, crooked by 2 degrees and badly copied, on 8
+    processor threads: the medium reader got 95 to 100 % of the words in 0.8 to 1.5 s a page, the small one (21 MB) 85 to 100 %
+    in 0.3 to 0.4 s. The small one mostly loses spaces. Both took about 1 GB of memory.
+  - A page on its side or its head gives nonsense, but the reader says so: its certainty is 0.6 to 0.8 there and 0.98 or more
+    on a page the right way up. So a page below 0.9 is turned and read again.
+  - Left: real scans, the time on DirectML, and tables, whose columns a line by line reading mixes up.
 - [ ] **Watch the weekly riscv64 GPU run's 180 minutes** (M, ★★). Four of the last five runs were cut off at the
       old 120. Run 50570110338 (2026-12-20) had only come to `feature_matrix`, the renderer's twelfth test file.
       Done when a scheduled run is green; if one hits the limit again, shards split the suites, as

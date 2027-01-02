@@ -391,8 +391,12 @@ impl Knowledge {
             speech.end();
             let is_late = Instant::now() + EARLY >= until;
             if speech.was_too_long(&result) && allowed.is_none() && !is_late {
-                allowed = Some(source_tokens / 2);
-                continue;
+                let half = Some(source_tokens / 2);
+                // Half of one short source is none: then a model without a word failed by itself, and that is the reason.
+                if result.is_err() || fit(ask, found, half).is_ok() {
+                    allowed = half;
+                    continue;
+                }
             }
             let result = result?;
             if let Some(why) = result.no_words("max_new_tokens") {
