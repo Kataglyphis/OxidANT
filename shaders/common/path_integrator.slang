@@ -575,6 +575,13 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
         s.normal = facing_normal(s, v);
         // The fit once per hit: both lights and the bounce share it.
         SurfaceLayers layers = s.layers;
+        // Behind dispersing glass a path carries one colour, at the brightness of all three.
+        if (!ends && layers.dispersion > 0.0)
+        {
+            uint color = drawn_color(throughput, rng_next(rng));
+            take_color(layers, color);
+            throughput = only_color(color) * (throughput.r + throughput.g + throughput.b);
+        }
         float2 energy = layers_toward(layers, s.normal, v, s.roughness);
         film_toward(layers, surface_reflectance(s.albedo, s.metallic, s.dielectric), s.normal, v);
         s.layers = layers;

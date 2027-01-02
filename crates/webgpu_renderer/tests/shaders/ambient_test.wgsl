@@ -97,6 +97,7 @@ struct SurfaceLayers_0
      through_alpha_0 : f32,
      thickness_0 : f32,
      bend_0 : f32,
+     dispersion_0 : f32,
      absorption_0 : vec3<f32>,
      through_0 : vec3<f32>,
      film_0 : f32,
@@ -390,6 +391,7 @@ fn no_layers_0() -> SurfaceLayers_0
     layers_8.transmission_0 = 0.0f;
     layers_8.through_alpha_0 = 0.0f;
     layers_8.thickness_0 = 0.0f;
+    layers_8.dispersion_0 = 0.0f;
     layers_8.bend_0 = 1.0f;
     layers_8.absorption_0 = _S22;
     layers_8.through_0 = _S22;

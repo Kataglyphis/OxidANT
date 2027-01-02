@@ -70,6 +70,7 @@ fn layered() -> CpuMaterial {
             thickness: 0.3,
             attenuation_color: [0.9, 0.7, 0.5],
             attenuation_distance: 1.5,
+            dispersion: 0.3,
             iridescence: 0.45,
             iridescence_ior: 1.6,
             iridescence_thickness: 320.0,
@@ -240,6 +241,7 @@ fn values_stay_within_their_limits_unless_the_file_is_past_them() {
             thickness: 50.0,
             attenuation_color: [2.0, 0.5, -1.0],
             attenuation_distance: -4.0,
+            dispersion: 90.0,
             iridescence: -1.0,
             iridescence_ior: 9.0,
             iridescence_thickness: 1e6,
@@ -261,6 +263,7 @@ fn values_stay_within_their_limits_unless_the_file_is_past_them() {
     );
     assert_eq!(held.layers.attenuation_color, [1.0, 0.5, 0.0]);
     assert_eq!(held.layers.attenuation_distance, 0.0);
+    assert_eq!(held.layers.dispersion, 1.0);
     assert_eq!(held.layers.film(), [0.0, 3.0, 1600.0, 0.0]);
     let glass = MaterialValues { ior: 0.5, ..file };
     edits.set_material(&scene, 0, &glass);

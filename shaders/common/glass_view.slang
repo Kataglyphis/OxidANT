@@ -34,14 +34,12 @@ float4 behind_at<P : IPictureBehind>(P picture, float2 uv, float level)
     return 0.25 * taps;
 }
 
-// What `s` shows, its layers as layers_toward left them for `v`: bent, blurred by its lobe, and absorbed.
-float3 seen_through_glass<P : IPictureBehind>(P picture, GlassView view, SurfacePoint s, float3 v, float2 energy)
+// The picture where the way through `layers` from `position` ends, blurred by their lobe.
+float3 behind_bent<P : IPictureBehind>(P picture, GlassView view, float3 position, SurfaceLayers layers)
 {
-    SurfaceLayers layers = s.layers;
-    float4 reflectance = reflectance_toward(layers, s.albedo, s.metallic, s.dielectric, s.n, v);
     uint3 size = picture.size();
     // Where the light comes into the body on its far side: all that lies behind is taken for as far as that.
-    float4 clip = mul(view.view_proj, float4(s.position - layers.through * layers.thickness, 1.0));
+    float4 clip = mul(view.view_proj, float4(position - layers.through * layers.thickness, 1.0));
     float near = gtao_nearness(clip.z / max(clip.w, 1e-6), view.farthest);
     float2 uv = fullscreen_ndc_to_uv(clip.xy / max(clip.w, 1e-6));
     // Bent to a surface before the glass, the way straight on stands in: the depth test says that is behind.
@@ -53,7 +51,27 @@ float3 seen_through_glass<P : IPictureBehind>(P picture, GlassView view, Surface
     float widest = behind_level(layers, focal, 1.0);
     float level = behind_level(layers, focal,
         1.0 - gtao_nearness(behind_at(picture, uv, 0.5 * widest).a, view.farthest) / near);
-    float3 behind = behind_at(picture, uv, min(level, float(size.z) - 1.0)).rgb;
+    return behind_at(picture, uv, min(level, float(size.z) - 1.0)).rgb;
+}
+
+// What `s` shows, its layers as layers_toward left them for `v`: bent, blurred by its lobe, and absorbed.
+float3 seen_through_glass<P : IPictureBehind>(P picture, GlassView view, SurfacePoint s, float3 v, float2 energy)
+{
+    SurfaceLayers layers = s.layers;
+    float4 reflectance = reflectance_toward(layers, s.albedo, s.metallic, s.dielectric, s.n, v);
+    float3 behind = float3(0.0);
+    // Dispersing glass shows each colour from a place of its own.
+    uint ways = layers.dispersion > 0.0 ? ALL_COLORS : 1u;
+    for (uint way = 0u; way < ways; way++)
+    {
+        SurfaceLayers bent = layers;
+        if (ways > 1u)
+        {
+            take_color(bent, way);
+            glass_toward(bent, s.n, v);
+        }
+        behind += behind_bent(picture, view, s.position, bent) * only_color(ways > 1u ? way : ALL_COLORS);
+    }
     // The picture has the air's light before the glass in it already, which the glass keeps nothing of.
     return layered_view_through(s.albedo, s.metallic, reflectance, energy, layers) * max(behind - view.air, float3(0.0));
 }

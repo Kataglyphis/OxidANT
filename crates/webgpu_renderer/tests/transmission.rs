@@ -10,7 +10,7 @@ use kataglyphis_webgpu_renderer::render::forward::RasterPath;
 use kataglyphis_webgpu_renderer::render::ibl::half_to_f32;
 use kataglyphis_webgpu_renderer::render::tracer::RenderMode;
 use kataglyphis_webgpu_renderer::scene::{
-    AlphaMode, CpuMaterial, CpuPrimitive, CpuScene, MaterialLayers, Vertex,
+    AlphaMode, CpuMaterial, CpuPrimitive, CpuScene, MaterialLayers, SpecularFactors, Vertex,
 };
 use kataglyphis_webgpu_renderer::{ForwardRenderer, GpuContext, OrbitCamera};
 
@@ -411,6 +411,62 @@ fn a_slab_shifts_what_lies_behind_it() {
 }
 
 /// The mean of the middle eight rows, over which the ray tracer dithers the few rays it sends through frosted glass.
+/// A dispersing slab shows each colour where a slab of that colour's index shows it, alike in every mode.
+#[test]
+fn a_dispersing_slab_spreads_the_colours_of_an_edge() {
+    let Some(mut rig) = Rig::new() else {
+        return;
+    };
+    // KHR_materials_dispersion: red and blue lie (1.5 - 1) * 0.025 * 20 off the middle index.
+    const INDICES: [f32; 3] = [1.25, 1.5, 1.75];
+    let thickness = 0.6f32;
+    let camera = view(0.7);
+    let mut shown = |mode: Mode, ior: f32, dispersion: f32| {
+        let layers = MaterialLayers {
+            dispersion,
+            ..body(thickness)
+        };
+        let specular = SpecularFactors {
+            ior,
+            ..SpecularFactors::default()
+        };
+        let material = CpuMaterial {
+            specular,
+            dielectric: specular.reflectance(),
+            ..glass([1.0; 3], 0.0, layers)
+        };
+        let [front, back] = slab(material, 3.0, thickness);
+        let far = -thickness - 0.01;
+        let fields = [
+            card(paint([0.0; 3]), 20.0, (-20.3, far), false),
+            card(paint([1.0; 3]), 20.0, (19.7, far), false),
+        ];
+        rig.show([front, back].into_iter().chain(fields));
+        let picture = rig.settled(mode, &camera);
+        let row = (SIZE / 2 * SIZE) as usize;
+        let row = &picture[row..row + SIZE as usize];
+        // A mean, as the brightest pixel of a path-traced row is its noisiest.
+        let lit = &row[row.len() * 3 / 4..];
+        let bright = lit.iter().sum::<Vec3>() / lit.len() as f32;
+        // The dark columns left of the edge, for each colour.
+        Vec3::splat(SIZE as f32) - row.iter().map(|c| *c / bright).sum::<Vec3>()
+    };
+    for mode in MODES {
+        let spread = shown(mode, 1.5, 20.0);
+        let alone = INDICES.map(|index| shown(mode, index, 0.0));
+        let expected = Vec3::new(alone[0].x, alone[1].y, alone[2].z);
+        eprintln!("the edge behind a dispersing slab, {mode:?}: {spread}, not {expected}");
+        assert!(
+            (expected.x - expected.z).abs() > 3.0,
+            "nothing to see: {expected}"
+        );
+        assert!(
+            (spread - expected).abs().max_element() < 0.5,
+            "{mode:?}: the edges at {spread}, not {expected}"
+        );
+    }
+}
+
 fn middle_rows(picture: &[Vec3]) -> Vec<Vec3> {
     let rows = SIZE / 2 - 4..SIZE / 2 + 4;
     let column = |x: u32| rows.clone().map(move |y| picture[(y * SIZE + x) as usize]);

@@ -12,15 +12,17 @@ const SHEEN: &str = "KHR_materials_sheen";
 const ANISOTROPY: &str = "KHR_materials_anisotropy";
 const TRANSMISSION: &str = "KHR_materials_transmission";
 const VOLUME: &str = "KHR_materials_volume";
+const DISPERSION: &str = "KHR_materials_dispersion";
 const IRIDESCENCE: &str = "KHR_materials_iridescence";
 
 /// The extensions read here, which a file may name as required.
-pub(crate) const EXTENSIONS: [&str; 6] = [
+pub(crate) const EXTENSIONS: [&str; 7] = [
     CLEARCOAT,
     SHEEN,
     ANISOTROPY,
     TRANSMISSION,
     VOLUME,
+    DISPERSION,
     IRIDESCENCE,
 ];
 
@@ -158,6 +160,10 @@ pub(crate) fn material_layers(material: &gltf::Material) -> MaterialLayers {
         layers.attenuation_distance = volume.upwards("attenuationDistance", 0.0);
         volume.report_unread(&["thicknessTexture"]);
     }
+    // A thin wall bends nothing, so it has no colours to spread.
+    if let Some(prism) = Extension::of(material, DISPERSION).filter(|_| layers.thickness > 0.0) {
+        layers.dispersion = prism.upwards("dispersion", 0.0);
+    }
     if let Some(film) = Extension::of(material, IRIDESCENCE) {
         layers.iridescence = film.factor("iridescenceFactor");
         layers.iridescence_ior = film.upwards("iridescenceIor", layers.iridescence_ior);
@@ -250,6 +256,30 @@ mod tests {
         let bare = layers_of(r#"{"extensions":{"KHR_materials_transmission":{}}}"#);
         assert_eq!(bare, MaterialLayers::NONE);
         assert_eq!(pane.glass(0.0)[1], 1.0, "an infinite index bends nothing");
+    }
+
+    #[test]
+    fn a_dispersion_is_read_for_a_body_alone() {
+        let read = |thickness: &str, dispersion: &str| {
+            layers_of(&format!(
+                r#"{{"extensions":{{"KHR_materials_transmission":{{"transmissionFactor":1}},
+                "KHR_materials_volume":{{"thicknessFactor":{thickness}}},
+                "KHR_materials_dispersion":{{{dispersion}}}}}}}"#
+            ))
+        };
+        assert_eq!(
+            read("0.5", r#""dispersion":0.33"#).glass(1.5),
+            [1.0, 1.5, 0.5, 0.33]
+        );
+        // Values over 1 are for effect, and the extension allows them.
+        assert_eq!(read("0.5", r#""dispersion":5"#).dispersion, 5.0);
+        assert_eq!(read("0.5", "").dispersion, 0.0);
+        assert_eq!(read("0.5", r#""dispersion":-1"#).dispersion, 0.0);
+        assert_eq!(
+            read("0", r#""dispersion":0.33"#).dispersion,
+            0.0,
+            "a thin wall"
+        );
     }
 
     #[test]

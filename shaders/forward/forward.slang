@@ -340,7 +340,7 @@ MaterialSample sample_material(VsOut In, bool isFrontFace)
     m.surface.roughness = roughness_over_pixel(m.surface.roughness, ddx(n), ddy(n));
     m.surface.layers = material_layers(prim.lobes, prim.sheen, nGeom, In.worldTangent, front);
     // The file's roughness: light that goes through a wall is not turned with its normals over the pixel.
-    lay_glass(m.surface.layers, float4(prim.glass.xy, In.thickness, 0.0), prim.absorption, roughness, front);
+    lay_glass(m.surface.layers, float4(prim.glass.xy, In.thickness, prim.glass.w), prim.absorption, roughness, front);
     lay_film(m.surface.layers, prim.film);
     float3 coatNormal = m.surface.layers.coat_normal;
     m.surface.layers.coat_roughness =

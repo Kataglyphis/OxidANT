@@ -34,6 +34,9 @@ def evaluate_transmission(i: Values) -> dict[str, list[float]]:
         "through_density": flat(tr.through_density(glass, n, l)),
         "body_left": flat(tr.body_left(sm.vec3(i["absorption"][:3]), one(i, "way"))),
         "behind_level": flat(tr.behind_level(glass, one(i, "focal"), one(i, "beyond"))),
+        "take_color": flat(sm.Vec(*[tr.take_color(glass, channel).bend for channel in range(3)])),
+        "only_color": [1.0, 1.0, 1.0],
+        "drawn_color": [tr.drawn_color(sm.vec3(i["albedo"]), one(i, "beyond"))],
     }
 
 
@@ -64,6 +67,10 @@ def transmission_cases() -> list[tuple[str, Values]]:
         ("a tinted dielectric seen from inside", {**inside, "dielectric": [0.09, 0.02, 0.0, 0.5]}),
         ("light mirrored by a lobe a thousandth wide", {"alpha": [0.001], "l": unit(-0.3001, 0.8, -0.5)}),
         ("a view past the horizon keeps the floor", {"v": unit(1.0, -0.05, 0.1)}),
+        ("a flint body", {**body, "glass": [1.0, 1.8, 0.5, 0.8], "beyond": [0.1]}),
+        ("a flint body seen from inside", {**inside, "glass": [1.0, 1.8, 0.5, 0.8], "beyond": [0.95]}),
+        ("a body so dispersing that red is not bent at all", {**body, "glass": [1.0, 1.5, 0.5, 60.0]}),
+        ("a thin wall disperses nothing", {"glass": [1.0, 1.5, 0.0, 0.8]}),
         ("nothing lies past the surface", {"beyond": [0.0]}),
     ]
     draw = Draw(53)
@@ -83,8 +90,8 @@ MODULES = [
         out("lay_glass", 4, SMOOTH), out("lay_glass.absorption", 3, SMOOTH), out("glass_toward", 3, CHAINED),
         out("goes_through", 1), out("medium_along", 3, SMOOTH), out("dielectric_seen", 4, CHAINED), out("through_share", 3, CHAINED),
         out("narrow_mirror_density", 1, CHAINED), out("through_density", 1, CHAINED), out("body_left", 3, SMOOTH),
-        out("behind_level", 1, CHAINED),
+        out("behind_level", 1, CHAINED), out("take_color", 3, SMOOTH), out("only_color", 3, SMOOTH), out("drawn_color", 1),
     ], evaluate_transmission, transmission_cases(), {
         "a body, frosted", "a body of clear glass", "a thin wall, frosted", "a thin wall of clear glass", "total reflection",
-        "seen from inside", "a frosted lobe", "no density", "no microfacet mirrors it"}),
+        "seen from inside", "a frosted lobe", "no density", "dispersed", "no microfacet mirrors it"}),
 ]

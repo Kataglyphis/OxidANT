@@ -16,6 +16,7 @@ void lay_glass(inout SurfaceLayers layers, float4 glass, float4 absorption, floa
     bool body = glass.x > 0.0 && glass.z > 0.0;
     layers.transmission = glass.x;
     layers.thickness = glass.z;
+    layers.dispersion = body ? glass.w : 0.0;
     layers.bend = !body ? 1.0 : (front_face ? glass.y : 1.0 / glass.y);
     // Behind a body's far side lies the air again.
     layers.absorption = front_face ? absorption.rgb : float3(0.0);
@@ -23,6 +24,34 @@ void lay_glass(inout SurfaceLayers layers, float4 glass, float4 absorption, floa
     float turned = body ? 0.5 * abs(1.0 - 1.0 / layers.bend) : 1.0;
     float alpha = roughness * roughness * turned;
     layers.through_alpha = roughness > MIN_ROUGHNESS && alpha > CLEAR_ALPHA ? alpha : 0.0;
+}
+
+// Leaves the glass as the light of one channel finds it, from red, which bends least, to blue; glass_toward has to follow.
+void take_color(inout SurfaceLayers layers, uint channel)
+{
+    if (layers.dispersion <= 0.0)
+        return;
+    bool outside = layers.bend >= 1.0;
+    float index = outside ? layers.bend : 1.0 / layers.bend;
+    index = max(index + (float(channel) - 1.0) * (0.025 * layers.dispersion) * (index - 1.0), 1.0);
+    layers.bend = outside ? index : 1.0 / index;
+}
+
+// The light of one channel alone, and of all three for any other number.
+static const uint ALL_COLORS = 3u;
+
+float3 only_color(uint channel)
+{
+    bool all_colors = channel >= ALL_COLORS;
+    return float3(all_colors || channel == 0u ? 1.0 : 0.0, all_colors || channel == 1u ? 1.0 : 0.0,
+        all_colors || channel == 2u ? 1.0 : 0.0);
+}
+
+// The channel that a path of this throughput goes on with through dispersing glass, each as often as it is bright.
+uint drawn_color(float3 throughput, float u)
+{
+    float place = u * (throughput.r + throughput.g + throughput.b);
+    return place < throughput.r ? 0u : (place < throughput.r + throughput.g ? 1u : 2u);
 }
 
 // Fills in the way back along which the light comes that goes straight through to the viewer; none past total reflection.

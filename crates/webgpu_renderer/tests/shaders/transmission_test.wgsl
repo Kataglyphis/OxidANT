@@ -65,6 +65,7 @@ struct SurfaceLayers_0
      through_alpha_0 : f32,
      thickness_0 : f32,
      bend_0 : f32,
+     dispersion_0 : f32,
      absorption_0 : vec3<f32>,
      through_0 : vec3<f32>,
      film_0 : f32,
@@ -91,6 +92,7 @@ fn no_layers_0() -> SurfaceLayers_0
     layers_0.transmission_0 = 0.0f;
     layers_0.through_alpha_0 = 0.0f;
     layers_0.thickness_0 = 0.0f;
+    layers_0.dispersion_0 = 0.0f;
     layers_0.bend_0 = 1.0f;
     layers_0.absorption_0 = _S2;
     layers_0.through_0 = _S2;
@@ -116,6 +118,15 @@ fn lay_glass_0( layers_1 : ptr<function, SurfaceLayers_0>,  glass_0 : vec4<f32>,
     (*layers_1).transmission_0 = _S4;
     (*layers_1).thickness_0 = glass_0.z;
     var turned_0 : f32;
+    if(body_0)
+    {
+        turned_0 = glass_0.w;
+    }
+    else
+    {
+        turned_0 = 0.0f;
+    }
+    (*layers_1).dispersion_0 = turned_0;
     if(!body_0)
     {
         turned_0 = 1.0f;
@@ -385,20 +396,131 @@ fn behind_level_0( layers_8 : SurfaceLayers_0,  focal_0 : f32,  beyond_1 : f32) 
     return log2(1.0f + 1.2000000476837158f * focal_0 * (_S17 * _S18) * saturate(beyond_1));
 }
 
+fn take_color_0( layers_9 : ptr<function, SurfaceLayers_0>,  channel_0 : u32)
+{
+    if((((*layers_9).dispersion_0) <= 0.0f))
+    {
+        return;
+    }
+    var outside_1 : bool = (((*layers_9).bend_0) >= 1.0f);
+    var index_0 : f32;
+    if(outside_1)
+    {
+        index_0 = (*layers_9).bend_0;
+    }
+    else
+    {
+        index_0 = 1.0f / (*layers_9).bend_0;
+    }
+    var _S19 : f32 = max(index_0 + (f32(channel_0) - 1.0f) * (0.02500000037252903f * (*layers_9).dispersion_0) * (index_0 - 1.0f), 1.0f);
+    if(outside_1)
+    {
+        index_0 = _S19;
+    }
+    else
+    {
+        index_0 = 1.0f / _S19;
+    }
+    (*layers_9).bend_0 = index_0;
+    return;
+}
+
+fn only_color_0( channel_1 : u32) -> vec3<f32>
+{
+    var all_colors_0 : bool = (channel_1 >= u32(3));
+    var _S20 : bool;
+    if(all_colors_0)
+    {
+        _S20 = true;
+    }
+    else
+    {
+        _S20 = channel_1 == u32(0);
+    }
+    var _S21 : f32;
+    if(_S20)
+    {
+        _S21 = 1.0f;
+    }
+    else
+    {
+        _S21 = 0.0f;
+    }
+    if(all_colors_0)
+    {
+        _S20 = true;
+    }
+    else
+    {
+        _S20 = channel_1 == u32(1);
+    }
+    var _S22 : f32;
+    if(_S20)
+    {
+        _S22 = 1.0f;
+    }
+    else
+    {
+        _S22 = 0.0f;
+    }
+    if(all_colors_0)
+    {
+        _S20 = true;
+    }
+    else
+    {
+        _S20 = channel_1 == u32(2);
+    }
+    var _S23 : f32;
+    if(_S20)
+    {
+        _S23 = 1.0f;
+    }
+    else
+    {
+        _S23 = 0.0f;
+    }
+    return vec3<f32>(_S21, _S22, _S23);
+}
+
+fn drawn_color_0( throughput_0 : vec3<f32>,  u_1 : f32) -> u32
+{
+    var _S24 : f32 = throughput_0.x;
+    var _S25 : f32 = _S24 + throughput_0.y;
+    var place_0 : f32 = u_1 * (_S25 + throughput_0.z);
+    var _S26 : u32;
+    if((place_0 < _S24))
+    {
+        _S26 = u32(0);
+    }
+    else
+    {
+        if((place_0 < _S25))
+        {
+            _S26 = u32(1);
+        }
+        else
+        {
+            _S26 = u32(2);
+        }
+    }
+    return _S26;
+}
+
 @compute
 @workgroup_size(1, 1, 1)
 fn transmission_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
 {
-    var _S19 : u32 = tid_0.x;
-    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S19);
+    var _S27 : u32 = tid_0.x;
+    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S27);
     var n_6 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var v_1 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var l_4 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var glass_1 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_1));
     var absorption_3 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_1));
     var roughness_1 : f32 = VectorInputs_f32_0(&(inputs_1));
-    var _S20 : u32 = VectorInputs_u32_0(&(inputs_1));
-    var front_0 : bool = _S20 != u32(0);
+    var _S28 : u32 = VectorInputs_u32_0(&(inputs_1));
+    var front_0 : bool = _S28 != u32(0);
     var dielectric_1 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_1));
     var albedo_1 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var metallic_1 : f32 = VectorInputs_f32_0(&(inputs_1));
@@ -407,30 +529,51 @@ fn transmission_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var way_0 : f32 = VectorInputs_f32_0(&(inputs_1));
     var focal_1 : f32 = VectorInputs_f32_0(&(inputs_1));
     var beyond_2 : f32 = VectorInputs_f32_0(&(inputs_1));
-    var layers_9 : SurfaceLayers_0 = no_layers_0();
-    lay_glass_0(&(layers_9), glass_1, absorption_3, roughness_1, front_0);
-    glass_toward_0(&(layers_9), n_6, v_1);
-    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S19);
-    VectorOutputs_put_3(&(outputs_1), vec4<f32>(layers_9.transmission_0, layers_9.through_alpha_0, layers_9.thickness_0, layers_9.bend_0));
-    VectorOutputs_put_2(&(outputs_1), layers_9.absorption_0);
-    VectorOutputs_put_2(&(outputs_1), layers_9.through_0);
-    var _S21 : u32;
-    if(goes_through_0(layers_9, n_6, l_4))
+    var layers_10 : SurfaceLayers_0 = no_layers_0();
+    lay_glass_0(&(layers_10), glass_1, absorption_3, roughness_1, front_0);
+    glass_toward_0(&(layers_10), n_6, v_1);
+    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S27);
+    VectorOutputs_put_3(&(outputs_1), vec4<f32>(layers_10.transmission_0, layers_10.through_alpha_0, layers_10.thickness_0, layers_10.bend_0));
+    VectorOutputs_put_2(&(outputs_1), layers_10.absorption_0);
+    VectorOutputs_put_2(&(outputs_1), layers_10.through_0);
+    var color_0 : u32;
+    if(goes_through_0(layers_10, n_6, l_4))
     {
-        _S21 = u32(1);
+        color_0 = u32(1);
     }
     else
     {
-        _S21 = u32(0);
+        color_0 = u32(0);
     }
-    VectorOutputs_put_0(&(outputs_1), _S21);
-    VectorOutputs_put_2(&(outputs_1), medium_along_0(layers_9, n_6, l_4, vec3<f32>(alpha_2)));
-    VectorOutputs_put_3(&(outputs_1), dielectric_seen_0(dielectric_1, layers_9, n_6));
-    VectorOutputs_put_2(&(outputs_1), through_share_0(albedo_1, metallic_1, dielectric_1, energy_3, layers_9));
+    VectorOutputs_put_0(&(outputs_1), color_0);
+    VectorOutputs_put_2(&(outputs_1), medium_along_0(layers_10, n_6, l_4, vec3<f32>(alpha_2)));
+    VectorOutputs_put_3(&(outputs_1), dielectric_seen_0(dielectric_1, layers_10, n_6));
+    VectorOutputs_put_2(&(outputs_1), through_share_0(albedo_1, metallic_1, dielectric_1, energy_3, layers_10));
     VectorOutputs_put_1(&(outputs_1), narrow_mirror_density_0(n_6, v_1, l_4, alpha_2));
-    VectorOutputs_put_1(&(outputs_1), through_density_0(layers_9, n_6, l_4));
+    VectorOutputs_put_1(&(outputs_1), through_density_0(layers_10, n_6, l_4));
     VectorOutputs_put_2(&(outputs_1), body_left_0(absorption_3.xyz, way_0));
-    VectorOutputs_put_1(&(outputs_1), behind_level_0(layers_9, focal_1, beyond_2));
+    VectorOutputs_put_1(&(outputs_1), behind_level_0(layers_10, focal_1, beyond_2));
+    var _S29 : vec3<f32> = vec3<f32>(0.0f);
+    color_0 = u32(0);
+    var bends_0 : vec3<f32> = _S29;
+    loop
+    {
+        if((color_0 < u32(3)))
+        {
+        }
+        else
+        {
+            break;
+        }
+        var one_0 : SurfaceLayers_0 = layers_10;
+        take_color_0(&(one_0), color_0);
+        var bends_1 : vec3<f32> = bends_0 + vec3<f32>(one_0.bend_0) * only_color_0(color_0);
+        color_0 = color_0 + u32(1);
+        bends_0 = bends_1;
+    }
+    VectorOutputs_put_2(&(outputs_1), bends_0);
+    VectorOutputs_put_2(&(outputs_1), only_color_0(u32(3)));
+    VectorOutputs_put_0(&(outputs_1), drawn_color_0(albedo_1, beyond_2));
     return;
 }
 

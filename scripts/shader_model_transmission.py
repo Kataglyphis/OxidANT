@@ -20,10 +20,11 @@ class Glass:
     bend: Real
     absorption: Vec
     through: Vec
+    dispersion: Real
 
 
 def no_glass() -> Glass:
-    return Glass(Real(0.0), Real(0.0), Real(0.0), Real(1.0), Vec(0.0, 0.0, 0.0), Vec(0.0, 0.0, 0.0))
+    return Glass(Real(0.0), Real(0.0), Real(0.0), Real(1.0), Vec(0.0, 0.0, 0.0), Vec(0.0, 0.0, 0.0), Real(0.0))
 
 
 def lay_glass(glass: Vec, absorption: Vec, roughness: Real, front_face: bool) -> Glass:
@@ -35,7 +36,29 @@ def lay_glass(glass: Vec, absorption: Vec, roughness: Real, front_face: bool) ->
     clear = not roughness.v > sm.val(sm.MIN_ROUGHNESS) or below(alpha, CLEAR_ALPHA, "a clear body's lobe")
     visit(("a body" if body else "a thin wall") + (" of clear glass" if clear else ", frosted"))
     return Glass(glass.x, Real(0.0) if clear else alpha, glass.z, bend, absorption.xyz if front_face else Vec(0.0, 0.0, 0.0),
-                 Vec(0.0, 0.0, 0.0))
+                 Vec(0.0, 0.0, 0.0), glass.w if body else Real(0.0))
+
+
+def take_color(glass: Glass, channel: int) -> Glass:
+    """KHR_materials_dispersion: red and blue lie half a spread of (index - 1) * 0.05 * dispersion off the middle index."""
+    if not glass.dispersion.v > 0.0:
+        return glass
+    inside = glass.bend.v < 1.0
+    index = 1.0 / glass.bend if inside else glass.bend
+    offset = (index - 1.0) * 0.05 * glass.dispersion * 0.5
+    index = [index - offset, index, index + offset][channel]
+    visit("dispersed")
+    if below(index, 1.0, "no colour bends the other way"):
+        index = Real(1.0)
+    return replace(glass, bend=1.0 / index if inside else index)
+
+
+def drawn_color(throughput: Vec, u: Real) -> int:
+    shares = [throughput.x, throughput.y, throughput.z]
+    place = u * (shares[0] + shares[1] + shares[2])
+    if below(place, shares[0], "red or not"):
+        return 0
+    return 1 if below(place, shares[0] + shares[1], "green or blue") else 2
 
 
 def glass_toward(glass: Glass, n: Vec, v: Vec) -> Glass:

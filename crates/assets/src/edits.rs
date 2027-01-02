@@ -212,6 +212,11 @@ impl MaterialValues {
         up_from(self.normal_scale, 2.0)
     }
 
+    /// The dispersions an editor offers for a material whose file has these values.
+    pub fn dispersion_range(&self) -> RangeInclusive<f32> {
+        up_from(self.layers.dispersion, 1.0)
+    }
+
     /// The thicknesses an editor offers for a material whose file has these values.
     pub fn thickness_range(&self) -> RangeInclusive<f32> {
         up_from(self.layers.thickness, 1.0)
@@ -272,6 +277,11 @@ impl MaterialValues {
                     layers.attenuation_distance,
                     of_file.attenuation_distance,
                     &file.attenuation_distance_range(),
+                ),
+                dispersion: held(
+                    layers.dispersion,
+                    of_file.dispersion,
+                    &file.dispersion_range(),
                 ),
                 iridescence: unit(layers.iridescence, of_file.iridescence),
                 iridescence_ior: held(layers.iridescence_ior, of_file.iridescence_ior, &IOR_RANGE),
@@ -356,6 +366,10 @@ impl EditableMaterial {
     /// Only light that goes through a body has a way in it to lose some on.
     pub fn has_volume(&self) -> bool {
         self.has_transmission() && self.file.layers.thickness > 0.0
+    }
+
+    pub fn has_dispersion(&self) -> bool {
+        self.has_volume() && self.file.layers.dispersion > 0.0
     }
 
     pub fn has_iridescence(&self) -> bool {
@@ -556,7 +570,7 @@ fn identity(material: &CpuMaterial) -> Vec<usize> {
         .chain(layers.sheen())
         .chain([layers.transmission, layers.thickness])
         .chain(layers.attenuation_color)
-        .chain([layers.attenuation_distance])
+        .chain([layers.attenuation_distance, layers.dispersion])
         .chain(layers.film());
     let mut identity: Vec<usize> = floats.map(|value| value.to_bits() as usize).collect();
     identity.extend([

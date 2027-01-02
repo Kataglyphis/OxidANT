@@ -264,6 +264,8 @@ pub struct MaterialLayers {
     /// What is left of white light after `attenuation_distance` inside, in the scene's units; 0 stands for an infinite one.
     pub attenuation_color: [f32; 3],
     pub attenuation_distance: f32,
+    /// KHR_materials_dispersion: how far the body spreads the colours it bends, as 20 over its Abbe number.
+    pub dispersion: f32,
     /// KHR_materials_iridescence: how much of the highlight a thin film on the base gives its colours.
     pub iridescence: f32,
     /// The film's index of refraction, and how many nanometres thick it is.
@@ -287,6 +289,7 @@ impl MaterialLayers {
         thickness: 0.0,
         attenuation_color: [1.0; 3],
         attenuation_distance: 0.0,
+        dispersion: 0.0,
         iridescence: 0.0,
         iridescence_ior: 1.3,
         iridescence_thickness: 400.0,
@@ -310,11 +313,16 @@ impl MaterialLayers {
         [r, g, b, self.sheen_roughness]
     }
 
-    /// `transmission.slang`'s `lay_glass` first row: transmission, the index it bends light by and the thickness.
+    /// `transmission.slang`'s `lay_glass` first row: transmission, the index it bends light by, the thickness and the dispersion.
     #[must_use]
     pub fn glass(&self, ior: f32) -> [f32; 4] {
         // An infinite index mirrors all light, so nothing is left to bend.
-        [self.transmission, ior.max(1.0), self.thickness, 0.0]
+        [
+            self.transmission,
+            ior.max(1.0),
+            self.thickness,
+            self.dispersion,
+        ]
     }
 
     /// The second row: how much of each colour a unit of the volume absorbs (Beer and Lambert).

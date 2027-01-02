@@ -28,6 +28,8 @@ struct SurfaceLayers
     // KHR_materials_volume's thickness, 0 for a thin wall, the index behind the surface over the viewer's side's, 1 for that.
     float thickness;
     float bend;
+    // KHR_materials_dispersion's 20 over the Abbe number, 0 where the glass bends every colour alike.
+    float dispersion;
     // How much of each colour a unit behind the surface absorbs, and glass_toward's way.
     float3 absorption;
     float3 through;
@@ -79,6 +81,7 @@ SurfaceLayers no_layers()
     layers.transmission = 0.0;
     layers.through_alpha = 0.0;
     layers.thickness = 0.0;
+    layers.dispersion = 0.0;
     layers.bend = 1.0;
     layers.absorption = float3(0.0);
     layers.through = float3(0.0);

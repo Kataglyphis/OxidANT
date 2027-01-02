@@ -59,6 +59,7 @@ struct SurfaceLayers_0
      through_alpha_0 : f32,
      thickness_0 : f32,
      bend_0 : f32,
+     dispersion_0 : f32,
      absorption_0 : vec3<f32>,
      through_0 : vec3<f32>,
      film_0 : f32,
@@ -85,6 +86,7 @@ fn no_layers_0() -> SurfaceLayers_0
     layers_0.transmission_0 = 0.0f;
     layers_0.through_alpha_0 = 0.0f;
     layers_0.thickness_0 = 0.0f;
+    layers_0.dispersion_0 = 0.0f;
     layers_0.bend_0 = 1.0f;
     layers_0.absorption_0 = _S2;
     layers_0.through_0 = _S2;
@@ -223,6 +225,15 @@ fn lay_glass_0( layers_3 : ptr<function, SurfaceLayers_0>,  glass_0 : vec4<f32>,
     (*layers_3).transmission_0 = _S14;
     (*layers_3).thickness_0 = glass_0.z;
     var turned_0 : f32;
+    if(body_0)
+    {
+        turned_0 = glass_0.w;
+    }
+    else
+    {
+        turned_0 = 0.0f;
+    }
+    (*layers_3).dispersion_0 = turned_0;
     if(!body_0)
     {
         turned_0 = 1.0f;

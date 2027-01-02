@@ -108,6 +108,7 @@ float4 ray_trace_pixel(uint2 pixel)
     float3 color = float3(0.0);
     float depth = FAR_DEPTH;
     uint rays = 1u;
+    uint colors = 1u;
     // One closest-hit call site: a frosted pane's other rays start at the eye again.
     for (uint i = 0u; i < rays; i++)
     {
@@ -121,6 +122,8 @@ float4 ray_trace_pixel(uint2 pixel)
         float3 air = float3(0.0);
         // What lies before the first glass is the same for all its rays, so the first one counts it.
         bool shared = true;
+        // Glass that does not disperse takes no notice of it.
+        uint channel = i % ALL_COLORS;
         for (uint layer = 0u; layer < BLEND_LAYERS; layer++)
         {
             TraceHit hit = trace_closest(ray);
@@ -154,12 +157,14 @@ float4 ray_trace_pixel(uint2 pixel)
             }
             if (shared)
             {
-                rays = s.layers.through_alpha > 0.0 ? GLASS_RAYS : 1u;
-                left /= float(rays);
+                colors = glass_colors(s.layers);
+                channel = colors > 1u ? channel : ALL_COLORS;
+                rays = colors * (s.layers.through_alpha > 0.0 ? GLASS_RAYS : 1u);
+                left *= only_color(channel) * (float(colors) / float(rays));
                 shared = false;
             }
             air = seen_at(volume, fog, float3(0.0), s.position);
-            GlassWay way = behind_glass(s, -ray.direction, energy, glass_draw(i, turn));
+            GlassWay way = behind_glass(s, -ray.direction, energy, glass_draw(i / colors, turn), channel);
             left *= way.left;
             medium = way.crossed ? way.absorption : medium;
             cone = bounced_cone(cone, hit.t, CLEAR_DENSITY);
