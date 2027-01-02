@@ -399,11 +399,7 @@ impl Knowledge {
                 }
             }
             let result = result?;
-            if let Some(why) = result.no_words("max_new_tokens") {
-                let failed = match is_late {
-                    true => TextError::EndpointTimedOut(why),
-                    false => TextError::GenerationFailed(why),
-                };
+            if let Some(failed) = without_a_word(&result, is_late) {
                 return Err(failed.into());
             }
             let is_done = result.finish_reason == FinishReason::Stop && !is_late;
@@ -429,6 +425,15 @@ impl Knowledge {
             });
         }
     }
+}
+
+/// Why a reply has no words, as the error it is.
+fn without_a_word(result: &GenerationResult, is_late: bool) -> Option<TextError> {
+    let why = result.no_words("max_new_tokens")?;
+    Some(match is_late {
+        true => TextError::EndpointTimedOut(why),
+        false => TextError::GenerationFailed(why),
+    })
 }
 
 #[cfg(test)]
