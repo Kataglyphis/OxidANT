@@ -64,6 +64,19 @@ if [ -n "${RUSTC_WRAPPER:-}" ] && [ -z "${CI_STEP_CHILD:-}" ]; then
 fi
 # A full disk stops whichever build comes next, so the log shows what each step used.
 echo "free disk before ${step}: $(df -BG --output=avail . | tail -n 1)" >&2
+# PROBE, never merged: how busy the cores are while this step runs.
+probe_cpu() {
+    local -a a b; local i ta tb
+    read -ra a < /proc/stat
+    while sleep 10; do
+        read -ra b < /proc/stat
+        ta=0; tb=0
+        for i in 1 2 3 4 5 6 7 8; do ta=$((ta + a[i])); tb=$((tb + b[i])); done
+        echo "PROBE-CPU ${step} busy $((100 - 100 * (b[4] + b[5] - a[4] - a[5]) / (tb - ta)))% mem $(free -m | awk '/^Mem/{print $3}')M load $(cut -d' ' -f1 /proc/loadavg)" >&2
+        a=("${b[@]}")
+    done
+}
+probe_cpu &
 
 case "$step" in
     debug)     antfrastructure_exec "${RUST_DRIVERS}/cargo_debug.sh" "$@" ;;
@@ -84,7 +97,7 @@ case "$step" in
         bash "${SCRIPT_DIR}/fetch-models.sh" --meaning
         # Xvfb omits its readiness signal when xvfb-run is PID 1, so retain this parent shell.
         rc=0
-        xvfb-run -a bash "$(antfrastructure_path "${RUST_DRIVERS}/cargo_test.sh")" "$@" || rc=$?
+        xvfb-run -a bash "$(antfrastructure_path "${RUST_DRIVERS}/cargo_test.sh")" --no-fail-fast "$@" || rc=$?
         [ "${rc}" = 0 ] || exit "${rc}"
         # The driver tests the dev profile only, and the probes must record nothing in a release build.
         cargo test --locked --release -p kataglyphis_probes
