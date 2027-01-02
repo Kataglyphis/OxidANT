@@ -40,4 +40,14 @@ void transmission_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(through_density(layers, n, l));
     outputs.put(body_left(absorption.rgb, way));
     outputs.put(behind_level(layers, focal, beyond));
+    float3 bends = float3(0.0);
+    for (uint color = 0u; color < ALL_COLORS; color++)
+    {
+        SurfaceLayers one = layers;
+        take_color(one, color);
+        bends += one.bend * only_color(color);
+    }
+    outputs.put(bends);
+    outputs.put(only_color(ALL_COLORS));
+    outputs.put(drawn_color(albedo, beyond));
 }

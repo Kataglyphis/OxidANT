@@ -573,6 +573,12 @@ than light it mirrors. At the least roughness the glass is clear: a bounce goes 
 The path tracer follows all of this. A light or a lamp inside the body is drawn from its skin and loses what the body absorbs on
 the way, as a bounce to it does. Radiance is not scaled by the index inside a body, which cancels out on the way back out.
 
+Dispersion (`KHR_materials_dispersion`) gives a body an index for each colour: red `(ior - 1) * 0.025 * dispersion` less
+than the file's, blue as much more. A thin wall disperses nothing. Raster reads the picture once for each colour. The ray
+tracer sends each colour on alone, three rays through clear glass and 24 through frosted. It picks them at the first glass,
+so a dispersing body seen through a plain one shows none. A path carries one colour from the first dispersing surface on, at
+the brightness of all three. Shadow rays go straight, so a shadow has no coloured edge.
+
 The ray tracer sends a ray on through up to eight glass or blended surfaces, and eight rays through a frosted one. The
 file's alpha wins over its transmission on a BLEND material, which draws as it always did. It mirrors the sky on
 glass, as it does on all else, and the scene only past total reflection inside a body. Raster draws glass after everything

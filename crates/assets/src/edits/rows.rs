@@ -265,6 +265,15 @@ impl EditableMaterial {
                 .told("How far into the body that is; at 0 nothing is lost"),
             ]);
         }
+        if self.has_dispersion() {
+            let range = self.file.dispersion_range();
+            rows.push(
+                MaterialRow::slider("Dispersion", range, (2, ""), |v| {
+                    Field::Number(&mut v.layers.dispersion)
+                })
+                .told("How far the body spreads the colors it bends: 20 over its Abbe number"),
+            );
+        }
         rows
     }
 

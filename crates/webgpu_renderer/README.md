@@ -39,7 +39,7 @@ multiple-scattering energy compensation from a fitted spline, so a white surface
 returns all of a uniform sky at any roughness) with base color / metallic-roughness / normal / emissive / occlusion maps,
 `KHR_materials_unlit`, alpha OPAQUE/MASK/BLEND, double-sided materials,
 CPU-generated mip chains. `KHR_materials_emissive_strength`, `_ior` and `_specular` are read. `_clearcoat`, `_sheen` and
-`_anisotropy` lie on top. `_iridescence` colours what the base mirrors. `_transmission` and `_volume` let light through. These give their factors. Their textures are not
+`_anisotropy` lie on top. `_iridescence` colours what the base mirrors. `_transmission` and `_volume` let light through. `_dispersion` spreads its colours. These give their factors. Their textures are not
 read. Two raster paths, switched at run time like the C++
 engine's (`ForwardRenderer::raster_path`): forward, and deferred, whose
 single-sample G-buffer (normal + metallic, albedo + occlusion, roughness +

@@ -16,6 +16,12 @@ bool looks_through(TracedSurface s)
     return !s.unlit && s.layers.transmission > 0.0 && s.coverage == 1.0;
 }
 
+// The ways each of those rays is split into: dispersing glass sends every colour on alone.
+uint glass_colors(SurfaceLayers layers)
+{
+    return layers.dispersion > 0.0 ? ALL_COLORS : 1u;
+}
+
 // The numbers that turn ray `ray` of a pixel in a frosted lobe. The pixel moves both: fixed widths would never reach its tail.
 float2 glass_draw(uint ray, float turn)
 {
@@ -46,10 +52,16 @@ struct GlassWay
     float3 absorption;
 };
 
-// The way through the glass at `s`, which toward_eye has seen; all light turns back past total reflection.
-GlassWay behind_glass(TracedSurface s, float3 v, float2 energy, float2 u)
+// The way of `color`, a channel or ALL_COLORS, through the glass at `s`, which toward_eye has seen; past total reflection it turns back.
+GlassWay behind_glass(TracedSurface s, float3 v, float2 energy, float2 u, uint color)
 {
     SurfaceLayers layers = s.layers;
+    if (layers.dispersion > 0.0 && color < ALL_COLORS)
+    {
+        take_color(layers, color);
+        glass_toward(layers, s.normal, v);
+        s.layers = layers;
+    }
     s.dielectric = dielectric_seen(s.dielectric, layers, s.normal);
     GlassWay way;
     way.left = float3(1.0);
